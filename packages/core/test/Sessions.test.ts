@@ -16,7 +16,6 @@ import * as DateTime from "effect/DateTime";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
-import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
 import * as Logger from "effect/Logger";
 import * as LayerMap from "effect/LayerMap";
@@ -24,8 +23,8 @@ import * as Option from "effect/Option";
 import * as Redacted from "effect/Redacted";
 import * as References from "effect/References";
 import * as Ref from "effect/Ref";
-import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
+import * as TestEvents from "../../test/src/TestEvents.ts";
 import * as Persistence from "../src/Persistence.ts";
 import * as AuditLog from "../src/AuditLog.ts";
 import * as AuthEvents from "../src/AuthEvents.ts";
@@ -920,21 +919,12 @@ const reuseSuite = (
       () =>
         Effect.gen(function* () {
           const sessions = yield* Sessions.Sessions;
-          const events = yield* AuthEvents.AuthEvents;
 
           // TIR-008: the reuse is followed by the family's own `auth.session.revoked` (reuseDetected).
-          const reused = yield* Effect.forkChild(
-            events.stream.pipe(
-              Stream.filter(AuthEvents.is(["auth.session.reuse", "auth.session.revoked"])),
-              Stream.filter(
-                (event) =>
-                  event._tag === "auth.session.reuse" ||
-                  (event._tag === "auth.session.revoked" && event.reason === "reuseDetected"),
-              ),
-              Stream.take(2),
-              Stream.runCollect,
-            ),
-            { startImmediately: true },
+          const isReuse = AuthEvents.is("auth.session.reuse");
+          const isRevoked = AuthEvents.is("auth.session.revoked");
+          const recording = yield* TestEvents.record(
+            (event) => isReuse(event) || (isRevoked(event) && event.reason === "reuseDetected"),
           );
 
           // A family of three: A -> B -> C, each rotation superseding the
@@ -960,7 +950,8 @@ const reuseSuite = (
           const secondReplay = yield* sessions.verify(a.token).pipe(Effect.flip);
           assert.strictEqual(secondReplay._tag, "Sessions/NotFound");
 
-          const collected = yield* Fiber.join(reused);
+          yield* recording.waitFor(() => true, { nth: 2 });
+          const collected = (yield* recording.events).map((event) => AuthEvents.payloadOf(event));
           assert.deepStrictEqual(
             collected.map((event) => event._tag),
             ["auth.session.reuse", "auth.session.revoked"],
@@ -976,6 +967,7 @@ const reuseSuite = (
             assert.isNull(revoked.sessionId);
           }
         }).pipe(
+          Effect.scoped,
           Effect.provideService(Api.AuthRequestContext, Api.AuthRequestContext.noRequest),
           Effect.provide(layer),
         ),
@@ -1015,19 +1007,11 @@ const reuseSuite = (
       () =>
         Effect.gen(function* () {
           const sessions = yield* Sessions.Sessions;
-          const events = yield* AuthEvents.AuthEvents;
-          const seen = yield* Ref.make<ReadonlyArray<string>>([]);
-          yield* Effect.forkChild(
-            events.stream.pipe(
-              Stream.filter(AuthEvents.is(["auth.session.reuse", "auth.session.revoked"])),
-              Stream.runForEach((event) =>
-                event._tag === "auth.session.reuse" ||
-                (event._tag === "auth.session.revoked" && event.scope === "family")
-                  ? Ref.update(seen, (all) => [...all, event._tag])
-                  : Effect.void,
-              ),
-            ),
-            { startImmediately: true },
+          const isRevoked = AuthEvents.is("auth.session.revoked");
+          const isFamilyRevoke = (event: AuthEvents.PublishedAny) =>
+            isRevoked(event) && event.scope === "family";
+          const recording = yield* TestEvents.record(
+            (event) => event._tag === "auth.session.reuse" || isFamilyRevoke(event),
           );
           const a = yield* sessions.issue({ userId });
           yield* sessions.issue({ userId, supersedes: a.session.id });
@@ -1039,11 +1023,13 @@ const reuseSuite = (
             ],
             { concurrency: "unbounded" },
           );
-          for (let i = 0; i < 20; i++) yield* Effect.yieldNow;
-          const tags = yield* Ref.get(seen);
+          yield* recording.waitFor("auth.session.reuse");
+          yield* recording.waitFor(isFamilyRevoke);
+          const tags = (yield* recording.events).map((event) => event._tag);
           assert.strictEqual(tags.filter((tag) => tag === "auth.session.reuse").length, 1);
           assert.strictEqual(tags.filter((tag) => tag === "auth.session.revoked").length, 1);
         }).pipe(
+          Effect.scoped,
           Effect.provideService(Api.AuthRequestContext, Api.AuthRequestContext.noRequest),
           Effect.provide(layer),
         ),
@@ -1056,15 +1042,7 @@ const reuseSuite = (
       () =>
         Effect.gen(function* () {
           const sessions = yield* Sessions.Sessions;
-          const events = yield* AuthEvents.AuthEvents;
-          const superseded = yield* Ref.make(0);
-          yield* Effect.forkChild(
-            events.stream.pipe(
-              Stream.filter(AuthEvents.is("auth.session.superseded")),
-              Stream.runForEach(() => Ref.update(superseded, (n) => n + 1)),
-            ),
-            { startImmediately: true },
-          );
+          const recording = yield* TestEvents.record(AuthEvents.is("auth.session.superseded"));
           const victim = yield* sessions.issue({ userId });
           const attackerId = Users.UserId("22222222-2222-2222-2222-222222222222");
           const mine = yield* sessions.issue({ userId: attackerId, supersedes: victim.session.id });
@@ -1072,9 +1050,9 @@ const reuseSuite = (
           const stillLive = yield* sessions.verify(victim.token);
           assert.strictEqual(stillLive.session.id, victim.session.id);
           assert.isTrue(yield* sessions.isLive(userId, victim.session.id));
-          for (let i = 0; i < 20; i++) yield* Effect.yieldNow;
-          assert.strictEqual(yield* Ref.get(superseded), 0);
+          yield* recording.refute("auth.session.superseded");
         }).pipe(
+          Effect.scoped,
           Effect.provideService(Api.AuthRequestContext, Api.AuthRequestContext.noRequest),
           Effect.provide(layer),
         ),
@@ -1108,21 +1086,10 @@ const eventsSuite = (
     body: Effect.Effect<A, E, Sessions.Sessions | Api.AuthRequestContext>,
   ) =>
     Effect.gen(function* () {
-      const events = yield* AuthEvents.AuthEvents;
-      const seen = yield* Ref.make<ReadonlyArray<AuthEvents.AuthEvent>>([]);
-      yield* Effect.forkChild(
-        events.stream.pipe(
-          Stream.filter((event) => event._tag.startsWith("auth.session.")),
-          Stream.runForEach((event) =>
-            Ref.update(seen, (all) => [...all, AuthEvents.payloadOf(event)]),
-          ),
-        ),
-        { startImmediately: true },
-      );
+      const recording = yield* TestEvents.record((event) => event._tag.startsWith("auth.session."));
       yield* body;
-      for (let i = 0; i < 20; i++) yield* Effect.yieldNow;
-      return yield* Ref.get(seen);
-    });
+      return (yield* recording.events).map((event) => AuthEvents.payloadOf(event));
+    }).pipe(Effect.scoped);
 
   describe(name, () => {
     it.effect("ESA-006: issue publishes exactly one auth.session.issued with the family id", () =>
@@ -1433,17 +1400,7 @@ const capSuite = (
       () =>
         Effect.gen(function* () {
           const sessions = yield* Sessions.Sessions;
-          const events = yield* AuthEvents.AuthEvents;
-          const seen = yield* Ref.make<ReadonlyArray<AuthEvents.AuthEvent>>([]);
-          yield* Effect.forkChild(
-            events.stream.pipe(
-              Stream.filter(AuthEvents.is("auth.session.revoked")),
-              Stream.runForEach((event) =>
-                Ref.update(seen, (all) => [...all, AuthEvents.payloadOf(event)]),
-              ),
-            ),
-            { startImmediately: true },
-          );
+          const recording = yield* TestEvents.record(AuthEvents.is("auth.session.revoked"));
           const a = yield* sessions.issue({ userId });
           yield* TestClock.adjust(Duration.millis(10));
           const b = yield* sessions.issue({ userId });
@@ -1463,8 +1420,8 @@ const capSuite = (
           const failure = yield* sessions.verify(b.token).pipe(Effect.flip);
           assert.strictEqual(failure._tag, "Sessions/NotFound");
 
-          for (let i = 0; i < 20; i++) yield* Effect.yieldNow;
-          const revoked = yield* Ref.get(seen);
+          yield* recording.waitFor("auth.session.revoked");
+          const revoked = (yield* recording.events).map((event) => AuthEvents.payloadOf(event));
           assert.deepStrictEqual(revoked, [
             {
               _tag: "auth.session.revoked",
@@ -1475,6 +1432,7 @@ const capSuite = (
             },
           ]);
         }).pipe(
+          Effect.scoped,
           Effect.provideService(Api.AuthRequestContext, Api.AuthRequestContext.noRequest),
           Effect.provide(cappedLayer),
         ),
@@ -1547,21 +1505,10 @@ const graceSuite = (
     body: Effect.Effect<A, E, Sessions.Sessions | Api.AuthRequestContext>,
   ) =>
     Effect.gen(function* () {
-      const events = yield* AuthEvents.AuthEvents;
-      const seen = yield* Ref.make<ReadonlyArray<AuthEvents.AuthEvent>>([]);
-      yield* Effect.forkChild(
-        events.stream.pipe(
-          Stream.filter((event) => event._tag.startsWith("auth.session.")),
-          Stream.runForEach((event) =>
-            Ref.update(seen, (all) => [...all, AuthEvents.payloadOf(event)]),
-          ),
-        ),
-        { startImmediately: true },
-      );
+      const recording = yield* TestEvents.record((event) => event._tag.startsWith("auth.session."));
       yield* body;
-      for (let i = 0; i < 20; i++) yield* Effect.yieldNow;
-      return yield* Ref.get(seen);
-    });
+      return (yield* recording.events).map((event) => AuthEvents.payloadOf(event));
+    }).pipe(Effect.scoped);
 
   describe(name, () => {
     it.effect(
@@ -1788,29 +1735,20 @@ describe("Sessions rotation loser (S-6)", () => {
   // call that lost the swap to a row that has meanwhile expired.
   it.effect("a loser that finds the row expired publishes auth.session.expired (idle)", () =>
     Effect.gen(function* () {
-      const events = yield* AuthEvents.AuthEvents;
-      const seen = yield* Ref.make<ReadonlyArray<AuthEvents.AuthEvent>>([]);
-      yield* Effect.forkChild(
-        events.stream.pipe(
-          Stream.filter(AuthEvents.is("auth.session.expired")),
-          Stream.runForEach((event) =>
-            Ref.update(seen, (all) => [...all, AuthEvents.payloadOf(event)]),
-          ),
-        ),
-        { startImmediately: true },
-      );
+      const recording = yield* TestEvents.record(AuthEvents.is("auth.session.expired"));
       const { sessions, issued } = yield* dueForTouch;
       const failure = yield* sessions.verify(issued.token).pipe(Effect.flip);
-      for (let i = 0; i < 20; i++) yield* Effect.yieldNow;
+      yield* recording.waitFor("auth.session.expired");
       assert.strictEqual(failure._tag, "SessionExpired");
       assert.strictEqual(failure.message, "awthaq: session idle-expired");
-      const published = yield* Ref.get(seen);
+      const published = (yield* recording.events).map((event) => AuthEvents.payloadOf(event));
       assert.strictEqual(published.length, 1);
       assert.deepStrictEqual(
         published.map((event) => event._tag === "auth.session.expired" && event.kind),
         ["idle"],
       );
     }).pipe(
+      Effect.scoped,
       Effect.provideService(Api.AuthRequestContext, Api.AuthRequestContext.noRequest),
       Effect.provide(
         Sessions.layer.pipe(
