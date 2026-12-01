@@ -5,16 +5,16 @@ milestone_name: Architecture Deepening, batch 4
 current_phase: 08
 current_phase_name: Baseline and go/no-go measurements
 status: executing
-stopped_at: Completed 08-04-PLAN.md
-last_updated: "2026-12-01T21:44:45.356Z"
+stopped_at: Completed 08-05-PLAN.md
+last_updated: "2026-12-01T21:53:17.523Z"
 last_activity: 2026-12-01
 last_activity_desc: Phase 08 execution started
-state_head: 12a59e82d51281ae63562402929c31426788e993
+state_head: 791fdacf769067b9d21dd660645d6e943adad653
 progress:
   total_phases: 7
   completed_phases: 0
   total_plans: 7
-  completed_plans: 3
+  completed_plans: 4
   percent: 0
 ---
 
@@ -30,7 +30,7 @@ See: .planning/PROJECT.md (updated 2026-12-01)
 ## Current Position
 
 Phase: 08 (Baseline and go/no-go measurements) — EXECUTING
-Plan: 4 of 7
+Plan: 5 of 7
 Status: Ready to execute
 Last activity: 2026-12-01 — Phase 08 execution started
 
@@ -61,6 +61,7 @@ Progress: [░░░░░░░░░░] 0%
 | Phase 08 P01 | 25min | 3 tasks | 1 files |
 | Phase 08 P02 | 10 min | 3 tasks | 2 files |
 | Phase 08 P04 | 28 min | 3 tasks | 2 files |
+| Phase 08 P05 | 40 min | 3 tasks | 2 files |
 
 ## Accumulated Context
 
@@ -78,6 +79,7 @@ Recent decisions affecting current work:
 - [Phase 08]: BASE-02 red on both cases (member-create and team-create orphan after organization delete): LIVE-01/03 start, Phase 11 keeps main scope
 - [Phase 08]: 08-04: BASE-04 listing count is 30 (21 ordered, 9 with no order); ORD-02 covers all nine unordered listings, not the four named
 - [Phase 08]: 08-04: census cross-check counts a hit only inside a table row so recorded output cannot satisfy it
+- [Phase 08]: 08-05: core/test may use the @awthaq/test recorder through ../../test/src/ (post-baseline probe held every gate); BASE-05 site count is 59 (42 adopt, 17 exempt), 47/58/59 are different greps and not site counts
 
 ### Pending Todos
 
@@ -102,8 +104,8 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-12-01T21:44:45.337Z
-Stopped at: Completed 08-04-PLAN.md
+Last session: 2026-12-01T21:53:17.503Z
+Stopped at: Completed 08-05-PLAN.md
 Resume file: None
 
 ## Operator Next Steps
