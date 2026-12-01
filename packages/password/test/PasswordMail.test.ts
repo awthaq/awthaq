@@ -1,13 +1,12 @@
 // verification-token-delivery + mail-delivery-reliability: MLO-009, ARF-009,
 // EOTS-010, EEM-002, ERS-002 as seen from the password plugin.
-import { TestAuth, TestMailbox } from "@awthaq/test";
+import { TestAuth, TestEvents, TestMailbox } from "@awthaq/test";
 import { AuthEvents, Users } from "@awthaq/core";
 import { Mailer } from "@awthaq/ports";
 import { assert, describe, it } from "@effect/vitest";
 import * as DateTime from "effect/DateTime";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
-import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Redacted from "effect/Redacted";
@@ -139,18 +138,10 @@ describe("EEM-002/ERS-002: delivery failure policy", () => {
     () =>
       Effect.gen(function* () {
         const password = yield* Password.Password;
-        const events = yield* AuthEvents.AuthEvents;
-        const failed = yield* Effect.forkChild(
-          events.stream.pipe(
-            Stream.filter(AuthEvents.is("auth.mail.failed")),
-            Stream.take(1),
-            Stream.runCollect,
-          ),
-          { startImmediately: true },
-        );
+        const recording = yield* TestEvents.record(AuthEvents.is("auth.mail.failed"));
         yield* password.signUp({ email, password: strongPassword });
-        const collected = yield* Fiber.join(failed);
-        const serialized = JSON.stringify(collected);
+        const failed = yield* recording.waitFor("auth.mail.failed");
+        const serialized = JSON.stringify([failed]);
         assert.include(serialized, "verify-email");
         assert.notInclude(serialized, email);
       }).pipe(
