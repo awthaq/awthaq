@@ -30,7 +30,7 @@ Composition is checked by the compiler: a missing plugin, port or duplicate slot
 - Brownfield monorepo, `packages/*` plus `features/` (BDD) and `spec/` (ADR-EA-NNN, BEH-EA-NNN, traceability).
 - `.planning/NN-name/PLAN.md` holds the earlier numbered deepening plans (01-30); `.planning/IMPLEMENTING.md` is their agent process. GSD artifacts now sit beside them.
 - Decisions live in `spec/decisions/`; the domain glossary is `spec/overview.md`. Architecture vocabulary: module, interface, implementation, depth, seam, adapter, leverage, locality.
-- The v1.1 review report is `/var/folders/vn/44p0pxgs4z98v7cl11l4_r4c0000gp/T/architecture-review-20261201-203215.html` (a temp file; its six candidates are restated in Current Milestone and REQUIREMENTS.md). Evidence for candidates 3 and 6 is from code reading, not reproduced.
+- The v1.1 review report is `/var/folders/vn/44p0pxgs4z98v7cl11l4_r4c0000gp/T/architecture-review-20261201-203215.html` (a temp file; its six candidates are restated in Current Milestone and REQUIREMENTS.md). Candidates 3 and 6 were reproduced in Phase 8 (BASE-02 and BASE-03 both red, held as expected-failure tests).
 
 ## Constraints
 
@@ -61,6 +61,7 @@ Composition is checked by the compiler: a missing plugin, port or duplicate slot
 | One `CoreTables` catalogue in `@awthaq/sql` (name, owner, tenancy `partitioned|directory|none`, `replicated`, sealed view over `CoreSealedColumns`, optional reason; no column types or DDL) is the single list; `TenantScope` lists, `Auth.ts` Derived-parent check (stamped view), `LaggingReplica.coreTables` and the BDD stamped-table assertion project from it; `auth_relay_cursor` and `rate_limit_buckets` are classified `none`, not replicated, with reasons | Two real hand copies and two unclassified core tables remained, so the roadmap's minimal-fix branch did not apply; a drift guard (SQLite and Postgres) fails when a core migration creates an unclassified table, and the sealed AADs are pinned by inline literals | ✓ Phase 5 |
 | Record-store scaffolding: `StoreFailure.labelled(store)` (16 modules) and `Keyset.chronological` (11 sites) shipped; `tenant-visibility`, `wire-row` and `sqlstore-make` not pursued; Track A closed in ADR-EA-041 Rev 1.7 and ADR-EA-046 released; `*Shape`, labels, `Ref` counts and lock keys unchanged | A per-helper go/no-go rule fixed before measurement (at least 5 files, deletion test, behaviour-preserving) kept only the helpers that earn their place; declaration hashes and order pins prove no contract change; memory-twin id order is now code-unit (canonical uuidv7 ids identical), accepted by the user; F1/F2 tie-break gaps recorded open | ✓ Phase 6 |
 | World scaffold is a small `captureEvents` helper (Admin, Password, Domain) composing with `TestAuth.layer`, not a wrapper; all 31 Worlds classified (3 scaffolded, 5 hand-wired exempt, 23 no repeated tail) and guarded; `server/Credentials.ts` split into five `internal/` modules behind a 30-name facade | Census showed `lazyApp` and `TestClock` were already single `TestAuth` calls and a wrapper would restate 8 type parameters and risk erasing the missing-service compile error; the facade split is verbatim (probe diff empty, runtime-name pin, behavioural suites unedited); WORLD-01 wording reworded after research and accepted by the user; helper kept for locality (net about +1 line) | ✓ Phase 7 |
+| Measure before changing `src`: baseline, go/no-go rules committed before the race and outcome tests, censuses with cross-check scripts, a collation probe and a lock-order draft; `scripts/test-pg.sh` defaults to Debian `postgres:16` with `--shm-size=1g` | Two milestone premises were code-reading claims; fixing the rule before measuring prevents fitting it to the result | ✓ Phase 8 (BASE-02 red: Phase 11 keeps LIVE-01/03; BASE-03 red: RES-01 in Phase 14; 30 listings, 9 unordered; 59 capture sites, 42 adopt; PG `en_US.utf8` differs from JS order, `COLLATE "C"` matches; gate lock `organization_live:org:<id>` first) |
 
 ## Current Milestone: v1.1 Architecture Deepening, batch 4
 
@@ -70,7 +71,7 @@ Composition is checked by the compiler: a missing plugin, port or duplicate slot
 - One declared order per Records listing: `Keyset` declaration drives the memory comparator and the SQL `ORDER BY`/seek, unpaged lists included; an undeclared order fails the records contract
 - `DomainClaims` as the only email-domain index (drop the OIDC and SAML domain tables; `Sso` routes through it)
 - A live-organization write gate shared by the connection lifecycle, SCIM and every organization child write (red Postgres race test first)
-- An event recorder in `@awthaq/test` beside `TestMailbox`, adopted by the 58 hand-written capture sites
+- An event recorder in `@awthaq/test` beside `TestMailbox`, adopted by the 42 "adopt" sites of the 59 hand-written capture sites (BASE-05)
 - A tenancy catalogue in `@awthaq/sql` that validates declarations and derives coverage; `Auth.make` only calls it
 - Credentials resolves a whole request in one call (principal, session, optional user facts, rotation to deliver); `@awthaq/web` stops decorating `PrincipalResolver`
 
@@ -92,4 +93,4 @@ This document evolves at phase transitions and milestone boundaries.
 4. Update Context with current state
 
 ---
-*Last updated: 2026-12-01 after starting milestone v1.1*
+*Last updated: 2026-12-01 after Phase 8*

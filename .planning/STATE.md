@@ -25,7 +25,7 @@ progress:
 See: .planning/PROJECT.md (updated 2026-12-01)
 
 **Core value:** Composition is checked by the compiler: a missing plugin, port or duplicate slot is a compile error, not a runtime surprise.
-**Current focus:** Phase 08 — Baseline and go/no-go measurements
+**Current focus:** Phase 9 — Event recorder
 
 ## Current Position
 
@@ -94,11 +94,13 @@ None yet.
 
 ### Blockers/Concerns
 
-- [Phase 8]: Local `test:pg` uses `postgres:16-alpine` (no `en_US.utf8`) while CI is Debian `postgres:16`; collation drift is invisible locally. BASE-01 decides the default; until then pass the Debian image explicitly (v1.0: container `awthaq-p3-pg`, port 55433, `AWTHAQ_POSTGRES_URL`, `--shm-size=1g` for full-suite runs)
-- [Phase 8]: Nothing Postgres was executed during research (Docker was not running); the C3 orphan race and the C6 outage swallow are code-reading findings until BASE-02 and BASE-03 run
-- [Phase 8]: knip baseline is already dirty (untracked `.claude/`, `.reports/`, unlisted deps in the sql fixture); record it, do not "fix" it by adding `@awthaq/core` to sql (cycle)
-- [Phase 10-13]: Hosted CI may be unavailable (no git remote in AGENTS.md); record "CI confirmation open" with the local Debian run as v1.0 did
-- [Phase 11]: LIVE-01/03 are contingent on BASE-02 going red; otherwise only LIVE-02 (SCIM tidy-up) proceeds
+- [Phase 8 baseline]: `pnpm format:check` and `pnpm knip` exit 1 on the untouched tree because of untracked tool directories (`.codex/`, `.claude/`, `.reports/`); compare gates against `08-BASELINE.md`, not against exit 0. Do not "fix" knip by adding `@awthaq/core` to sql (cycle)
+- [Phase 8 baseline]: phase-close counts in `08-BASELINE.md` predate the two WR-01 control cases (+2 passed on Postgres, +2 skipped on SQLite, all in `OrganizationLiveGate.sql.test.ts`)
+- [Phase 9]: use the BASE-05 table (`08-CAPTURE-SITES.md`, 59 sites, 42 adopt); `core/test` reaches the recorder through `../../test/src/`; `core/test/AuthEvents.test.ts` stays exempt
+- [Phase 11]: two held `it.effect.fails` race cases in `OrganizationLiveGate.sql.test.ts` turn green under LIVE-03; the unheld controls prove the hook is reached
+- [Phase 13]: ORD-02 covers 9 unordered listings (not 4); `WebhookRecords.ts` `localeCompare` (:560, :800) and the `kid` tie-break in `SigningKeyRecords.findCurrent` are flagged
+- [Phase 14]: RES-01 flips the held `it.fails` case in `packages/web/test/Session.test.ts` (BASE-03); cause is `Effect.option` at `Session.ts:110`
+- [Phase 10-13]: Hosted CI may be unavailable (no git remote); record "CI confirmation open" with the local Debian `postgres:16` run, as Phase 8 did
 - [Known open from v1.0]: worker-keyed schema collisions when two vitest processes share a database, and load-induced timing flakes; new race and recorder tests are flake candidates, assert counts never timing
 
 ## Deferred Items
@@ -111,10 +113,10 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-12-01T22:17:39.872Z
+Last session: 2026-12-01T22:30:00.070Z
 Stopped at: Phase 08 complete, ready to plan Phase 9
 Resume file: None
 
 ## Operator Next Steps
 
-- Plan the first phase with /gsd-plan-phase 8 (or /gsd-discuss-phase 8 first)
+- Plan Phase 9 with /gsd-plan-phase 9 (or /gsd-discuss-phase 9 first)
