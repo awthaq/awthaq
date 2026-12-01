@@ -7,6 +7,7 @@
 // this rollback is the only thing standing between a crash and a half-erased account.
 import { Api } from "@awthaq/api";
 import * as TestEncryption from "../../test/src/TestEncryption.ts";
+import * as TestEvents from "../../test/src/TestEvents.ts";
 import { SqlTransaction } from "@awthaq/ports";
 import { CoreMigrations } from "@awthaq/sql";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
@@ -17,7 +18,6 @@ import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
-import * as Stream from "effect/Stream";
 import * as Migrator from "effect/sql/Migrator";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as Persistence from "../src/Persistence.ts";
@@ -467,7 +467,7 @@ describe("AccountErasure over SQLite: atomicity", () => {
         const auditLog = yield* AuditLog.AuditLog;
         const sql = yield* SqlClient.SqlClient;
         const { user } = yield* seedUser("late-failure@example.com");
-        const stream = yield* events.subscribe;
+        const recording = yield* TestEvents.record();
         yield* sql.unsafe(
           `CREATE TRIGGER fail_user_delete BEFORE DELETE ON users BEGIN SELECT RAISE(ABORT, 'injected'); END`,
         );
@@ -481,8 +481,8 @@ describe("AccountErasure over SQLite: atomicity", () => {
         assert.deepStrictEqual(yield* auditLog.list({ eventTag: "auth.session.revoked" }), []);
         // ...and the bus agrees: the next thing a subscriber is handed is the sentinel.
         yield* events.publish({ _tag: "auth.token.replay", identifier: "sentinel" });
-        const [first] = yield* stream.pipe(Stream.take(1), Stream.runCollect);
-        assert.strictEqual(first?._tag, "auth.token.replay");
+        const first = yield* recording.waitFor(() => true);
+        assert.strictEqual(first._tag, "auth.token.replay");
       }).pipe(
         Effect.provideService(Api.AuthRequestContext, Api.AuthRequestContext.noRequest),
         Effect.provide(layer),
