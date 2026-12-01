@@ -1,7 +1,7 @@
 // WORLD-01 / WORLD-02: not a Gherkin feature — a repository guard that lives beside the suite (the
 // `*.steps.test.ts` name is what the runner and both tsconfigs already pick up).
 //
-// Every `*World.ts` is classified: `scaffolded` (its events subscriber is the shared `captureEvents`),
+// Every `*World.ts` is classified: `scaffolded` (its events subscriber is `TestEvents.record` from `@awthaq/test`),
 // `hand-wired` (the wiring is the thing under test; the header says `Hand-wired on purpose`) or
 // `no-tail` (nothing the scaffold must delete here). The map below is the machine copy of
 // `.planning/milestones/v1.0-phases/07-world-scaffold-and-credentials-split-optional/07-WORLD-TABLE.md`; this guard
@@ -111,22 +111,21 @@ describe("World classification", () => {
           `${name}: scaffolded but still subscribes inline (\`.stream\`, \`.subscribe\`, \`.on\` or \`.onBatch\`)`,
         );
       }
-      if (kind === "scaffolded" && !/\bcaptureEvents\(/.test(code)) {
-        offenders.push(`${name}: scaffolded but never calls captureEvents(`);
+      if (kind === "scaffolded" && !/\bTestEvents\.record\(/.test(code)) {
+        offenders.push(`${name}: scaffolded but never calls TestEvents.record(`);
       }
-      const importsScaffold = /\bimport\b[^;]*?\bfrom\s*["']\.\/shared\/EventCapture\.ts["']/.test(
-        code,
-      );
-      if (importsScaffold !== (kind === "scaffolded")) {
+      const importsRecorder =
+        /\bimport\b[^;]*?\bTestEvents\b[^;]*?\bfrom\s*["']@awthaq\/test["']/.test(code);
+      if (importsRecorder !== (kind === "scaffolded")) {
         offenders.push(
-          `${name}: ${kind} but ${importsScaffold ? "imports" : "does not import"} ./shared/EventCapture.ts`,
+          `${name}: ${kind} but ${importsRecorder ? "imports" : "does not import"} TestEvents from @awthaq/test`,
         );
       }
     }
 
     expect(
       offenders,
-      "classify the new World in this map and in 07-WORLD-TABLE.md (only scaffolded Worlds import the scaffold)",
+      "classify the new World in this map and in 07-WORLD-TABLE.md (only scaffolded Worlds use TestEvents)",
     ).toEqual([]);
   });
 });

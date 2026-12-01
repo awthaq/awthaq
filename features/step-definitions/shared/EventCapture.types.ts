@@ -1,18 +1,16 @@
-// WORLD-01/WORLD-02, D-03: what `captureEvents` must not change about a World's composition. Typechecked
+// WORLD-01/WORLD-02, D-03: what a World's recorder tap (`Layer.effectDiscard(TestEvents.record())`) must not change about a World's composition. Typechecked
 // (the `features` project of `tsc -b tsconfig.json` is the assertion; `tsconfig.test.json` does not include
 // this file), never run. It carries no gate marker, so no scenario reads it.
-//   1. a complete composition with the helper in `taps` is still closed;
+//   1. a complete composition with the recorder tap in `taps` is still closed;
 //   2. leaving a required service out of a scaffolded World still does not serve (the missing-service gate
 //      DomainWorld relies on: the breach `HttpClient`). Dropping a plugin from the `Auth.make` tuple is not a
 //      compile error and never was.
-import { Auth, AuthEvents } from "@awthaq/core";
+import { Auth } from "@awthaq/core";
 import { Password } from "@awthaq/password";
-import { TestAuth } from "@awthaq/test";
+import { TestAuth, TestEvents } from "@awthaq/test";
 import * as Layer from "effect/Layer";
-import * as Ref from "effect/Ref";
-import { captureEvents } from "./EventCapture.ts";
 
-const helper = captureEvents(Ref.makeUnsafe<ReadonlyArray<AuthEvents.PublishedAny>>([]));
+const helper = Layer.effectDiscard(TestEvents.record());
 const built = Auth.make([Password.Password]);
 
 const closed = TestAuth.layer(built, {

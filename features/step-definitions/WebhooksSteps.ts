@@ -8,6 +8,7 @@
 // an endpoint the gate then refuses to show; endpoints a scenario is *about* are registered through
 // the service.
 import { SealedColumn } from "@awthaq/sql";
+import { TestEvents } from "@awthaq/test";
 import { Auth, AuthEvents, DataExport, Erasure, EventRelay, Sessions, Users } from "@awthaq/core";
 import { Tenant } from "@awthaq/ports";
 import {
@@ -26,10 +27,9 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Redacted from "effect/Redacted";
-import * as Ref from "effect/Ref";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
-import * as Stream from "effect/Stream";
+import * as Scope from "effect/Scope";
 import {
   ADMIN,
   advance,
@@ -1063,15 +1063,9 @@ export const webhooksSteps = defineSteps<World>(({ Given, When, Then }) => {
 
   When("the administrator attempts every webhooks operation", function* () {
     const world = yield* World;
-    const seen = yield* Ref.make<ReadonlyArray<string>>([]);
-    yield* run(
-      Effect.flatMap(AuthEvents.AuthEvents, (events) =>
-        events.stream.pipe(
-          Stream.filter(AuthEvents.is("auth.admin.actionDenied")),
-          Stream.runForEach((event) => Ref.update(seen, (all) => [...all, event.action])),
-          Effect.forkIn(world.scope, { startImmediately: true }),
-        ),
-      ),
+    // Recorded in the scenario's scope, as the fork was; `run` needs only the app's services, so the scope is explicit.
+    const denied = yield* run(
+      TestEvents.record(AuthEvents.is("auth.admin.actionDenied")).pipe(Scope.provide(world.scope)),
     );
     const results = [
       yield* service((webhooks) =>
@@ -1093,7 +1087,10 @@ export const webhooksSteps = defineSteps<World>(({ Given, When, Then }) => {
       "denials",
       results.filter((result) => failureTag(result) === "WebhooksActionDenied").length,
     );
-    yield* world.out.set("denialActions", yield* Ref.get(seen));
+    yield* world.out.set(
+      "denialActions",
+      (yield* denied.events).map((event) => event.action),
+    );
   });
   Then("all {int} are refused as WebhooksActionDenied", function* (count: number) {
     const world = yield* World;
