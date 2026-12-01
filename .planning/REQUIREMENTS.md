@@ -11,7 +11,7 @@ Every phase keeps the v1.0 discipline: pins and red tests commit before any `src
 
 ### Baseline and go/no-go measurements
 
-- [ ] **BASE-01**: Maintainer has a recorded gate baseline (test counts, coverage floors, knip, circular) on an untouched tree, and a decision on whether `scripts/test-pg.sh` defaults to the Debian `postgres:16` image CI uses
+- [x] **BASE-01**: Maintainer has a recorded gate baseline (test counts, coverage floors, knip, circular) on an untouched tree, and a decision on whether `scripts/test-pg.sh` defaults to the Debian `postgres:16` image CI uses
 - [ ] **BASE-02**: A deterministic Postgres race test (member-create and team-create vs organization-delete, driven by `Rendezvous`) records whether an orphan child row is possible today; its outcome is the go/no-go for LIVE-*, with the shrink rule fixed before it runs
 - [ ] **BASE-03**: A test records whether `@awthaq/web` `getSession` turns a `Users` `StoreUnavailable` into a signed-out answer today (go/no-go for RES-01)
 - [ ] **BASE-04**: A census lists every `ORDER BY` and memory sort in `packages/*/src` Records modules with direction, tie-break and memory twin, the four unordered listings, and each queue/CTE/"latest one" read proposed as exempt with a reason; it settles the listing count
@@ -104,7 +104,7 @@ Which phases cover which requirements. Updated during roadmap creation.
 
 | Requirement | Phase | Status |
 |-------------|-------|--------|
-| BASE-01 | Phase 8 | Pending |
+| BASE-01 | Phase 8 | Complete |
 | BASE-02 | Phase 8 | Pending |
 | BASE-03 | Phase 8 | Pending |
 | BASE-04 | Phase 8 | Pending |

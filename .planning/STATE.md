@@ -2,19 +2,19 @@
 gsd_state_version: "1.0"
 milestone: v1.1
 milestone_name: Architecture Deepening, batch 4
-current_phase: 8
+current_phase: 08
 current_phase_name: Baseline and go/no-go measurements
 status: executing
-stopped_at: Roadmap created; ready to plan Phase 8
-last_updated: "2026-12-01T21:06:50.978Z"
+stopped_at: Completed 08-01-PLAN.md
+last_updated: "2026-12-01T21:25:57.089Z"
 last_activity: 2026-12-01
-last_activity_desc: Roadmap created for milestone v1.1 (7 phases, 34/34 requirements mapped)
-state_head: 5e5a4da6224d2883180fc8422ee4e548d8b02daa
+last_activity_desc: Phase 08 execution started
+state_head: ff056e9a808de2249e48819df81a87160a17438f
 progress:
   total_phases: 7
   completed_phases: 0
   total_plans: 7
-  completed_plans: 0
+  completed_plans: 1
   percent: 0
 ---
 
@@ -25,14 +25,14 @@ progress:
 See: .planning/PROJECT.md (updated 2026-12-01)
 
 **Core value:** Composition is checked by the compiler: a missing plugin, port or duplicate slot is a compile error, not a runtime surprise.
-**Current focus:** Phase 8 — Baseline and go/no-go measurements
+**Current focus:** Phase 08 — Baseline and go/no-go measurements
 
 ## Current Position
 
-Phase: 8 (Baseline and go/no-go measurements) — READY TO EXECUTE
-Plan: — (not yet planned)
+Phase: 08 (Baseline and go/no-go measurements) — EXECUTING
+Plan: 2 of 7
 Status: Ready to execute
-Last activity: 2026-12-01 — Roadmap created for milestone v1.1 (7 phases, 34/34 requirements mapped)
+Last activity: 2026-12-01 — Phase 08 execution started
 
 Progress: [░░░░░░░░░░] 0%
 
@@ -54,6 +54,11 @@ Progress: [░░░░░░░░░░] 0%
 - Trend: -
 
 *Updated after each plan completion*
+**Per-Plan Metrics:**
+
+| Plan | Duration | Tasks | Files |
+|------|----------|-------|-------|
+| Phase 08 P01 | 25min | 3 tasks | 1 files |
 
 ## Accumulated Context
 
@@ -67,6 +72,7 @@ Recent decisions affecting current work:
 - [Roadmap]: RES-01 lands even if RES-02..04 are dropped; cut order if scope shrinks is RES-02..04 first
 - [Roadmap]: Phases run sequentially in one checkout (`workflow.use_worktrees=false`); Phases 10, 11, 13 share files; each SQL phase (10, 11, 12, 13) is its own PR with a CI Postgres confirmation
 - [Decided 2026-12-01]: claim table keeps `UNIQUE(domain, protocol)`; gate lock shared for writers and exclusive for delete; suspension takes no gate lock; `COLLATE "C"` stays locked out; web propagates `StoreUnavailable`; web's rotation rule everywhere
+- [Phase 08]: scripts/test-pg.sh will default to Debian postgres:16 with --shm-size=1g (plan 08-07)
 
 ### Pending Todos
 
@@ -91,8 +97,8 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-12-01
-Stopped at: Roadmap created; ready to plan Phase 8
+Last session: 2026-12-01T21:25:57.071Z
+Stopped at: Completed 08-01-PLAN.md
 Resume file: None
 
 ## Operator Next Steps
