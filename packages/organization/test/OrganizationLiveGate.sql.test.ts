@@ -18,6 +18,7 @@ import * as OrganizationActor from "../src/OrganizationActor.ts";
 import * as OrganizationDirectory from "../src/OrganizationDirectory.ts";
 import * as OrganizationHooks from "../src/OrganizationHooks.ts";
 import * as OrganizationMembers from "../src/OrganizationMembers.ts";
+import * as OrganizationTeams from "../src/OrganizationTeams.ts";
 
 const built = Auth.make([Organization.Organization]);
 const actor = OrganizationActor.application("OrganizationLiveGate.sql.test");
@@ -98,6 +99,59 @@ describe.skipIf(process.env["AWTHAQ_POSTGRES_URL"] === undefined)(
       },
       // A create that fails before the hook would wait on `first` forever, and `it.effect` runs under TestClock, so
       // `Effect.timeout` never fires: the Vitest timeout interrupts it instead.
+      { timeout: 30_000 },
+    );
+
+    // LIVE-03 turns this green: flip it.effect.fails to it.effect in the same commit as the gate.
+    it.effect.fails(
+      "team-create parked past its liveness check while the organization is deleted leaves no team row and is refused",
+      () => {
+        const first = Effect.runSync(Rendezvous.make(2));
+        const second = Effect.runSync(Rendezvous.make(2));
+        const hold = <A>(input: A) =>
+          first.arrive.pipe(Effect.andThen(second.arrive), Effect.as(input));
+        return Effect.gen(function* () {
+          const directory = yield* OrganizationDirectory.OrganizationDirectory;
+          const teams = yield* OrganizationTeams.OrganizationTeams;
+          const org = yield* directory.create(actor, {
+            owner: Users.UserId("owner-gate-team"),
+            name: "gate-team",
+            slug: "gate-team",
+          });
+          const creating = yield* Effect.forkChild(
+            Effect.exit(teams.create(actor, { organizationId: org.id, name: "gate-team" })),
+          );
+          yield* first.arrive;
+          const deleted = outcome(
+            yield* Effect.exit(directory.delete(actor, { organizationId: org.id })),
+          );
+          yield* second.arrive;
+          const create = outcome(yield* Fiber.join(creating));
+          const childRows = yield* countRows("organization_team", `"organizationId" = '${org.id}'`);
+          const orgRows = yield* countRows("organization_org", `id = '${org.id}'`);
+          assert.deepStrictEqual(
+            { create, deleted, childRows, orgRows },
+            { create: "OrganizationNotFound", deleted: "ok", childRows: 0, orgRows: 0 },
+          );
+        }).pipe(
+          Effect.provide(
+            TestAuth.layer(built, {
+              records: "sql",
+              suite: "organization_LiveGate_team",
+              // The default config has teams off, and `TeamsDisabled` before the hook would hang the test on `first`.
+              services: Organization.config({
+                teams: {
+                  enabled: true,
+                  maximumTeams: Number.POSITIVE_INFINITY,
+                  maximumMembersPerTeam: Number.POSITIVE_INFINITY,
+                  allowRemovingAllTeams: false,
+                },
+              }),
+              taps: OrganizationHooks.BeforeCreateTeam.tap(hold),
+            }),
+          ),
+        );
+      },
       { timeout: 30_000 },
     );
   },
