@@ -6,15 +6,15 @@ findings:
   - id: WR-01
     severity: warning
     disposition: fixed
-    title: "A hang before the veto hook makes a held SQL case pass for the wrong reason"
+    title: "A hang before the veto hook makes the held SQL cases pass for the wrong reason"
   - id: IN-01
     severity: info
     disposition: fixed
-    title: "test-pg.sh header implies CI uses a 1 GB /dev/shm"
+    title: "The test-pg.sh header implies CI has a 1 GB /dev/shm, but CI does not set one"
   - id: IN-02
     severity: info
     disposition: skipped
-    title: "Repeated ghost-user getSession boilerplate in the BASE-03 cases"
+    title: "The session-issuing boilerplate is repeated verbatim three times"
 open: 0
 total: 3
 recorded: 2026-12-01T23:55:00.000Z
