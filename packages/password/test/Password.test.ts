@@ -10,16 +10,14 @@
 // business-logic mock).
 import { Accounts, AuditLog, Auth, AuthEvents, MailDispatch, Sessions, Users } from "@awthaq/core";
 import { Mailer, PasswordHasher, RateLimiter } from "@awthaq/ports";
-import { SignInProbe, TestAuth, TestMailbox } from "@awthaq/test";
+import { SignInProbe, TestAuth, TestEvents, TestMailbox } from "@awthaq/test";
 import { assert, describe, it } from "@effect/vitest";
 import * as DateTime from "effect/DateTime";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
-import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Redacted from "effect/Redacted";
-import * as Stream from "effect/Stream";
 import * as Tracer from "effect/Tracer";
 import * as TestClock from "effect/testing/TestClock";
 import * as HttpClient from "effect/http/HttpClient";
@@ -243,20 +241,12 @@ describe("Password", () => {
         const password = yield* Password.Password;
         const users = yield* Users.Users;
         const sessions = yield* Sessions.Sessions;
-        const events = yield* AuthEvents.AuthEvents;
         yield* signUpAndVerify(password, { email, password: strongPassword });
         const user = Option.getOrThrow(yield* users.findByEmail(email));
         const before = (yield* sessions.list(user.id)).length;
 
         yield* users.setStatus(user.id, "suspended", { reason: "fraud" });
-        const collected = yield* Effect.forkChild(
-          events.stream.pipe(
-            Stream.filter(AuthEvents.is("auth.user.signInFailed")),
-            Stream.take(2),
-            Stream.runCollect,
-          ),
-        );
-        yield* Effect.yieldNow;
+        const recording = yield* TestEvents.record(AuthEvents.is("auth.user.signInFailed"));
 
         const refused = yield* password
           .signIn({ email, password: strongPassword })
@@ -271,9 +261,8 @@ describe("Password", () => {
           .pipe(Effect.flip);
         assert.strictEqual(wrong._tag, "InvalidCredentials");
 
-        const reasons = Array.from(yield* Fiber.join(collected)).map((event) =>
-          event._tag === "auth.user.signInFailed" ? event.reason : "?",
-        );
+        yield* recording.waitFor(() => true, { nth: 2 });
+        const reasons = (yield* recording.events).map((event) => event.reason);
         assert.deepStrictEqual(reasons, ["suspended", "invalidCredentials"]);
 
         yield* users.setStatus(user.id, "active");
@@ -303,32 +292,21 @@ describe("Password", () => {
     () =>
       Effect.gen(function* () {
         const password = yield* Password.Password;
-        const events = yield* AuthEvents.AuthEvents;
         yield* password.signUp({ email, password: strongPassword });
 
-        const failed = yield* Effect.forkChild(
-          events.stream.pipe(
-            Stream.filter(AuthEvents.is("auth.user.signInFailed")),
-            Stream.take(1),
-            Stream.runCollect,
-          ),
-          { startImmediately: true },
-        );
+        const recording = yield* TestEvents.record(AuthEvents.is("auth.user.signInFailed"));
 
         yield* password
           .signIn({ email, password: Redacted.make("totally wrong password") })
           .pipe(Effect.flip);
 
-        const collected = yield* Fiber.join(failed);
-        assert.strictEqual(collected.length, 1);
-        const [event] = collected;
-        assert.strictEqual(event?._tag, "auth.user.signInFailed");
-        if (event?._tag === "auth.user.signInFailed") {
-          assert.strictEqual(event.strategy, "password");
-          assert.strictEqual(event.reason, "invalidCredentials");
-          assert.notProperty(event, "userId");
-          assert.notProperty(event, "email");
-        }
+        const event = yield* recording.waitFor("auth.user.signInFailed");
+        assert.strictEqual((yield* recording.events).length, 1);
+        assert.strictEqual(event._tag, "auth.user.signInFailed");
+        assert.strictEqual(event.strategy, "password");
+        assert.strictEqual(event.reason, "invalidCredentials");
+        assert.notProperty(event, "userId");
+        assert.notProperty(event, "email");
       }).pipe(TestAuth.withoutRequest, Effect.provide(TestLayer)),
   );
 
@@ -337,28 +315,17 @@ describe("Password", () => {
     () =>
       Effect.gen(function* () {
         const password = yield* Password.Password;
-        const events = yield* AuthEvents.AuthEvents;
         yield* password.signUp({ email, password: strongPassword });
         // No verifyEmail call — the account stays unverified.
 
-        const failed = yield* Effect.forkChild(
-          events.stream.pipe(
-            Stream.filter(AuthEvents.is("auth.user.signInFailed")),
-            Stream.take(1),
-            Stream.runCollect,
-          ),
-          { startImmediately: true },
-        );
+        const recording = yield* TestEvents.record(AuthEvents.is("auth.user.signInFailed"));
 
         yield* password.signIn({ email, password: strongPassword }).pipe(Effect.flip);
 
-        const collected = yield* Fiber.join(failed);
-        assert.strictEqual(collected.length, 1);
-        const [event] = collected;
-        assert.strictEqual(event?._tag, "auth.user.signInFailed");
-        if (event?._tag === "auth.user.signInFailed") {
-          assert.strictEqual(event.reason, "emailNotVerified");
-        }
+        const event = yield* recording.waitFor("auth.user.signInFailed");
+        assert.strictEqual((yield* recording.events).length, 1);
+        assert.strictEqual(event._tag, "auth.user.signInFailed");
+        assert.strictEqual(event.reason, "emailNotVerified");
       }).pipe(TestAuth.withoutRequest, Effect.provide(TestLayer)),
   );
 
@@ -499,16 +466,8 @@ describe("Password", () => {
     () =>
       Effect.gen(function* () {
         const password = yield* Password.Password;
-        const events = yield* AuthEvents.AuthEvents;
 
-        const issuedEvents = yield* Effect.forkChild(
-          events.stream.pipe(
-            Stream.filter(AuthEvents.is("auth.session.issued")),
-            Stream.take(2),
-            Stream.runCollect,
-          ),
-          { startImmediately: true },
-        );
+        const recording = yield* TestEvents.record(AuthEvents.is("auth.session.issued"));
 
         const signedUp = yield* signUpAndVerify(password, {
           email,
@@ -519,7 +478,8 @@ describe("Password", () => {
           password: strongPassword,
         });
 
-        const collected = yield* Fiber.join(issuedEvents);
+        yield* recording.waitFor(() => true, { nth: 2 });
+        const collected = yield* recording.events;
         assert.strictEqual(collected.length, 2);
         const [fromSignUp, fromSignIn] = collected;
         assert.strictEqual(fromSignUp?._tag, "auth.session.issued");
@@ -671,7 +631,6 @@ describe("Password", () => {
     () =>
       Effect.gen(function* () {
         const password = yield* Password.Password;
-        const events = yield* AuthEvents.AuthEvents;
 
         const issued = yield* signUpAndVerify(password, {
           email,
@@ -684,21 +643,15 @@ describe("Password", () => {
         });
         const resetToken = Redacted.make(TestMailbox.secret(resetMail));
 
-        const captured = yield* Effect.forkChild(
-          events.stream.pipe(
-            Stream.filter(
-              AuthEvents.is([PasswordEvents.PasswordResetCompletedEvent, "auth.session.revoked"]),
-            ),
-            Stream.take(2),
-            Stream.runCollect,
-          ),
-          { startImmediately: true },
+        const recording = yield* TestEvents.record(
+          AuthEvents.is([PasswordEvents.PasswordResetCompletedEvent, "auth.session.revoked"]),
         );
 
         const newPassword = Redacted.make("a brand new strong password");
         yield* password.confirmReset({ token: resetToken, password: newPassword });
 
-        const collected = yield* Fiber.join(captured);
+        yield* recording.waitFor(() => true, { nth: 2 });
+        const collected = yield* recording.events;
         assert.strictEqual(collected.length, 2);
         const resetCompleted = collected.find((e) => e._tag === "auth.password.resetCompleted");
         const revoked = collected.find((e) => e._tag === "auth.session.revoked");
@@ -794,7 +747,6 @@ describe("Password", () => {
     () =>
       Effect.gen(function* () {
         const password = yield* Password.Password;
-        const events = yield* AuthEvents.AuthEvents;
         const issued = yield* signUpAndVerify(password, {
           email,
           password: strongPassword,
@@ -802,19 +754,8 @@ describe("Password", () => {
         const userId = issued.session.userId;
         const currentSessionId = issued.session.id;
 
-        const captured = yield* Effect.forkChild(
-          events.stream.pipe(
-            Stream.filter(
-              AuthEvents.is([
-                "auth.password.changed",
-                "auth.session.revoked",
-                "auth.session.issued",
-              ]),
-            ),
-            Stream.take(3),
-            Stream.runCollect,
-          ),
-          { startImmediately: true },
+        const recording = yield* TestEvents.record(
+          AuthEvents.is(["auth.password.changed", "auth.session.revoked", "auth.session.issued"]),
         );
 
         const rotated = yield* password.changePassword({
@@ -824,7 +765,8 @@ describe("Password", () => {
           newPassword: Redacted.make("a whole new strong password"),
         });
 
-        const collected = yield* Fiber.join(captured);
+        yield* recording.waitFor(() => true, { nth: 3 });
+        const collected = yield* recording.events;
         assert.strictEqual(collected.length, 3);
         const changed = collected.find((e) => e._tag === "auth.password.changed");
         const revoked = collected.find((e) => e._tag === "auth.session.revoked");
