@@ -62,7 +62,7 @@ Full phase detail: `.planning/milestones/v1.0-ROADMAP.md`. Requirements: `.plann
   3. The `ORDER BY` and memory-sort census (direction, tie-break, memory twin, the four unordered listings, queue/CTE/"latest one" reads proposed as exempt with a reason) and the event-capture site table (adopt or exempt with a reason, the 47/58/59 count discrepancy settled, whether `core/test` may use `@awthaq/test` decided) are committed, so later phases say "every site in the table" and not a number.
   4. A one-off measurement on Debian `postgres:16` records how `ORDER BY` orders domain-shaped and non-canonical `kid` strings against JS code-unit order, and a draft ADR-EA-041 revision fixes the lock order for the live-organization gate, the domain-claim lock and the per-store locks.
   5. No production `src` file changes: the phase diff is tests, measurement scripts and planning or spec drafts, and every existing gate still matches the recorded baseline.
-**Plans**: 5/7 plans executed
+**Plans**: 6/7 plans executed
 
 Plans:
 **Wave 1**
@@ -75,7 +75,7 @@ Plans:
 - [x] 08-06-PLAN.md — BASE-06 collation probe on Debian postgres:16 and BASE-07 ADR-EA-041 lock-order draft with a checked lock inventory (wave 2)
 
 **Wave 3** *(blocked on Wave 2 completion)*
-- [ ] 08-03-PLAN.md — BASE-03 web outage case measured in Session.test.ts, held as an expected fail, outcome appended (wave 3)
+- [x] 08-03-PLAN.md — BASE-03 web outage case measured in Session.test.ts, held as an expected fail, outcome appended (wave 3)
 
 **Wave 4** *(blocked on Wave 3 completion)*
 - [ ] 08-07-PLAN.md — test-pg.sh switched to Debian postgres:16 in its own commit, phase close against the baseline, container removed (wave 4)
@@ -163,7 +163,7 @@ Phases execute in numeric order: 8 → 9 → 10 → 11 → 12 → 13 → 14
 
 | Phase | Milestone | Plans Complete | Status | Completed |
 |-------|-----------|----------------|--------|-----------|
-| 8. Baseline and go/no-go measurements | v1.1 | 5/7 | In Progress | - |
+| 8. Baseline and go/no-go measurements | v1.1 | 6/7 | In Progress | - |
 | 9. Event recorder | v1.1 | 0/0 | Not started | - |
 | 10. DomainClaims as the only email-domain index | v1.1 | 0/0 | Not started | - |
 | 11. Live-organization write gate | v1.1 | 0/0 | Not started | - |
