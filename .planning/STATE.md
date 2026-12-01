@@ -5,16 +5,16 @@ milestone_name: Architecture Deepening, batch 4
 current_phase: 09
 current_phase_name: Event recorder
 status: executing
-stopped_at: Phase 08 complete, ready to plan Phase 9
-last_updated: "2026-12-01T23:26:40.601Z"
-last_activity: 2026-12-01
-last_activity_desc: Phase 08 complete, transitioned to Phase 9
-state_head: dc9fd71830e11befee4eb409b8860c1fa4cdab38
+stopped_at: Completed 09-01-PLAN.md
+last_updated: "2026-12-01T23:38:00.443Z"
+last_activity: 2026-12-02
+last_activity_desc: Phase 09 execution started
+state_head: f8c7ef2c28ceb85bbca292d4a71ca8834bd9ca09
 progress:
   total_phases: 7
   completed_phases: 1
   total_plans: 13
-  completed_plans: 7
+  completed_plans: 8
   percent: 14
 ---
 
@@ -25,14 +25,14 @@ progress:
 See: .planning/PROJECT.md (updated 2026-12-01)
 
 **Core value:** Composition is checked by the compiler: a missing plugin, port or duplicate slot is a compile error, not a runtime surprise.
-**Current focus:** Phase 9 — Event recorder
+**Current focus:** Phase 09 — Event recorder
 
 ## Current Position
 
-Phase: 09 (Event recorder) — READY TO EXECUTE
-Plan: Not started
+Phase: 09 (Event recorder) — EXECUTING
+Plan: 2 of 6
 Status: Ready to execute
-Last activity: 2026-12-01 — Phase 08 complete, transitioned to Phase 9
+Last activity: 2026-12-02 — Phase 09 execution started
 
 Progress: [█░░░░░░░░░] 14%
 
@@ -65,6 +65,7 @@ Progress: [█░░░░░░░░░] 14%
 | Phase 08 P06 | 20 min | 2 tasks | 5 files |
 | Phase 08 P03 | 8 min | 2 tasks | 2 files |
 | Phase 08 P07 | 25 min | 3 tasks | 2 files |
+| Phase 09 P01 | 8 min | 3 tasks | 7 files |
 
 ## Accumulated Context
 
@@ -87,6 +88,7 @@ Recent decisions affecting current work:
 - [Phase 08]: Collation: PG en_US.utf8 differs from JS code-unit order, COLLATE C equals it, keyset seek self-consistent; DOM-04 and ORD-01/05 assert self-consistency
 - [Phase 08]: BASE-03 is red: getSession resolves undefined under default PrincipalResolverLive on a Users StoreUnavailable outage (Session.ts:110 Effect.option); RES-01 lands in Phase 14
 - [Phase 08]: scripts/test-pg.sh defaults to Debian postgres:16 with --shm-size=1g (CI parity); default port unchanged
+- [Phase 09]: TestEvents.waitFor default deadline is 4 s (below vitest 5 s testTimeout); type-guard waitFor signature is an overload declaration, not a cast (packages/*/src forbids assertions); TestMailbox moved onto shared internal/recording.ts reads
 
 ### Pending Todos
 
@@ -113,8 +115,8 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-12-01T22:30:00.070Z
-Stopped at: Phase 08 complete, ready to plan Phase 9
+Last session: 2026-12-01T23:38:00.416Z
+Stopped at: Completed 09-01-PLAN.md
 Resume file: None
 
 ## Operator Next Steps
