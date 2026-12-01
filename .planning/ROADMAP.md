@@ -90,7 +90,20 @@ Plans:
   2. Every site marked "adopt" in the BASE-05 table uses the recorder; `features/step-definitions/shared/EventCapture.ts` is removed or only re-exports it; exempt sites (including `core/test/AuthEvents.test.ts`, the recorder's own oracle) stay hand-written.
   3. A guard fails when a new hand-written capture appears outside the exempt list, and a test pins the subscribe-timing guarantee and goes red under a recorded mutation of the recorder.
   4. The AdminWorld scenarios that broke under a plain-fork recorder in v1.0 pass unedited three runs in a row, and ADR-EA-054 is revised (Revision and Change History together) to name the recorder.
-**Plans**: TBD
+**Plans**: 6 plans
+
+Plans:
+**Wave 1**
+- [ ] 09-01-PLAN.md — EVT-01/EVT-03 `TestEvents.record` in `@awthaq/test` (shared reads with `TestMailbox`), oracle tests, race tests A and B recorded red under mutants M1 and M2, changeset (wave 1)
+
+**Wave 2** *(blocked on Wave 1 completion; run sequentially in one checkout)*
+- [ ] 09-02-PLAN.md — EVT-02/EVT-04 four Worlds and the roles and webhooks steps on the recorder, `EventCapture.ts` removed, type pin and world-table guard retargeted, AdminWorld passes unedited (wave 2)
+- [ ] 09-03-PLAN.md — EVT-02 core adopt rows (AuditLog, AccountErasure, MailDispatch, RateLimitBudget, Verification, Sessions) through the relative import, yield loops gone (wave 2)
+- [ ] 09-04-PLAN.md — EVT-02 admin adopt rows, the two absence checks as `refute` after the kept clock turn (wave 2)
+- [ ] 09-05-PLAN.md — EVT-02 password, passkey, saml, two-factor and webhooks adopt rows (wave 2)
+
+**Wave 3** *(blocked on Wave 2 completion)*
+- [ ] 09-06-PLAN.md — EVT-03/EVT-04 capture guard with exact exempt counts and recorded mutations, ADR-EA-054 rev 1.1 and BEH-EA-354, AdminWorld x3 and every gate against the Phase 8 close (wave 3)
 **Research**: skip (`TestMailbox` is the template; the Phase 8 site table is the only input). Test-only phase: no production behaviour change, no Postgres confirmation required.
 
 ### Phase 10: DomainClaims as the only email-domain index

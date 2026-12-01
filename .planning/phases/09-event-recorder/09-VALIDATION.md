@@ -38,7 +38,29 @@ created: "2026-12-01"
 
 ## Per-Task Verification Map
 
-Filled by the planner per task; requirement-level map:
+Per task (every verify runs `npx tsc -b tsconfig.json` first where a test reads `@awthaq/test` or `lib`):
+
+| Task ID | Plan | Wave | Requirement | Automated Command | Status |
+|---------|------|------|-------------|-------------------|--------|
+| 09-01-T1 | 01 | 1 | EVT-01, EVT-03 | `npx tsc -b tsconfig.json && npx vitest run packages/test/test/TestEvents.test.ts` | ⬜ pending |
+| 09-01-T2 | 01 | 1 | EVT-01 | `npx tsc -b tsconfig.json && npx tsc -p tsconfig.test.json && npx vitest run packages/test/test/TestEvents.test.ts packages/test/test/TestMailbox.test.ts packages/test/test/TestAuthApp.test.ts` | ⬜ pending |
+| 09-01-T3 | 01 | 1 | EVT-03 | mutants M1/M2 recorded, then `git diff --exit-code -- packages/test/src/TestEvents.ts && npx vitest run packages/test/test/TestEvents.test.ts && pnpm check:readmes` | ⬜ pending |
+| 09-02-T1 | 02 | 2 | EVT-02, EVT-04 | `npx tsc -b tsconfig.json && pnpm --filter @awthaq/features exec vitest run features/09-admin-and-impersonation/27-admin-impersonation.steps.test.ts` | ⬜ pending |
+| 09-02-T2 | 02 | 2 | EVT-02 | the password, persistence, verification-tokens, users-accounts and organization feature files (`pnpm --filter @awthaq/features exec vitest run ...`) | ⬜ pending |
+| 09-02-T3 | 02 | 2 | EVT-02 | `npx tsc -b tsconfig.json && npx tsc -p tsconfig.test.json && test ! -e features/step-definitions/shared/EventCapture.ts && pnpm test:bdd` | ⬜ pending |
+| 09-03-T1 | 03 | 2 | EVT-02 | `npx tsc -b tsconfig.json && npx vitest run packages/core/test/AuditLog.test.ts` | ⬜ pending |
+| 09-03-T2 | 03 | 2 | EVT-02 | `npx vitest run packages/core/test/AccountErasure.test.ts packages/core/test/MailDispatch.test.ts packages/core/test/RateLimitBudget.test.ts packages/core/test/Verification.test.ts` | ⬜ pending |
+| 09-03-T3 | 03 | 2 | EVT-02 | `npx vitest run packages/core/test/Sessions.test.ts` | ⬜ pending |
+| 09-04-T1 | 04 | 2 | EVT-02 | `npx vitest run packages/admin/test/Admin.test.ts` | ⬜ pending |
+| 09-04-T2 | 04 | 2 | EVT-02 | `npx vitest run packages/admin/test/AdminAccounts.test.ts packages/admin/test/AdminGate.test.ts packages/admin/test/AdminUsers.test.ts` | ⬜ pending |
+| 09-05-T1 | 05 | 2 | EVT-02 | `npx vitest run packages/password/test/PasswordMail.test.ts` | ⬜ pending |
+| 09-05-T2 | 05 | 2 | EVT-02 | `npx vitest run packages/password/test/Password.test.ts packages/password/test/PasswordChangeEmail.test.ts` | ⬜ pending |
+| 09-05-T3 | 05 | 2 | EVT-02 | `npx vitest run packages/passkey/test/PasskeyCeremony.test.ts packages/saml/test/Saml.test.ts packages/two-factor/test/TwoFactor.test.ts packages/webhooks/test/WebhooksAdmin.test.ts` | ⬜ pending |
+| 09-06-T1 | 06 | 3 | EVT-03 | `npx vitest run packages/test/test/TestEvents.guard.test.ts` (plus three recorded guard mutations) | ⬜ pending |
+| 09-06-T2 | 06 | 3 | EVT-04 | `pnpm spec:verify:strict` | ⬜ pending |
+| 09-06-T3 | 06 | 3 | EVT-03, EVT-04 | AdminWorld feature x3, `git diff --exit-code dc9fd718` on its steps and feature, no-src diff, every gate against the Phase 8 close | ⬜ pending |
+
+Requirement-level map:
 
 | Requirement | Behavior | Test Type | Automated Command | File Exists | Status |
 |-------------|----------|-----------|-------------------|-------------|--------|
