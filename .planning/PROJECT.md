@@ -14,10 +14,11 @@ Composition is checked by the compiler: a missing plugin, port or duplicate slot
 
 - ✓ Plugin architecture, ports, core modules, SQL adapters, 20+ plugin packages and the CLI are implemented with passing suites (`spec/overview.md`, status banner)
 - ✓ Architecture deepening plans 01-30 (batches 1-2, see `.planning/README.md`)
+- ✓ Architecture deepening batch 3 (plans 31-40 and phases 1-7) — v1.0, plus the follow-up round in `.planning/milestones/v1.0-FOLLOWUP.md`
 
 ### Active
 
-- [ ] Resolve the eight deepening candidates from the 2026-11-14 architecture review (see Current Milestone)
+- [ ] Resolve the six deepening candidates from the 2026-12-01 architecture review (see Current Milestone)
 
 ### Out of Scope
 
@@ -29,7 +30,7 @@ Composition is checked by the compiler: a missing plugin, port or duplicate slot
 - Brownfield monorepo, `packages/*` plus `features/` (BDD) and `spec/` (ADR-EA-NNN, BEH-EA-NNN, traceability).
 - `.planning/NN-name/PLAN.md` holds the earlier numbered deepening plans (01-30); `.planning/IMPLEMENTING.md` is their agent process. GSD artifacts now sit beside them.
 - Decisions live in `spec/decisions/`; the domain glossary is `spec/overview.md`. Architecture vocabulary: module, interface, implementation, depth, seam, adapter, leverage, locality.
-- The architecture review report is `/private/tmp/claude-502/-Users-mohammadalmechkor-Projects-Perso-awthaq/77238ac1-76b0-4bb3-a3a7-ec012e7983a4/scratchpad/architecture-review-20261114.html` (counts are unverified grep counts).
+- The v1.1 review report is `/var/folders/vn/44p0pxgs4z98v7cl11l4_r4c0000gp/T/architecture-review-20261201-203215.html` (a temp file; its six candidates are restated in Current Milestone and REQUIREMENTS.md). Evidence for candidates 3 and 6 is from code reading, not reproduced.
 
 ## Constraints
 
@@ -61,19 +62,17 @@ Composition is checked by the compiler: a missing plugin, port or duplicate slot
 | Record-store scaffolding: `StoreFailure.labelled(store)` (16 modules) and `Keyset.chronological` (11 sites) shipped; `tenant-visibility`, `wire-row` and `sqlstore-make` not pursued; Track A closed in ADR-EA-041 Rev 1.7 and ADR-EA-046 released; `*Shape`, labels, `Ref` counts and lock keys unchanged | A per-helper go/no-go rule fixed before measurement (at least 5 files, deletion test, behaviour-preserving) kept only the helpers that earn their place; declaration hashes and order pins prove no contract change; memory-twin id order is now code-unit (canonical uuidv7 ids identical), accepted by the user; F1/F2 tie-break gaps recorded open | ✓ Phase 6 |
 | World scaffold is a small `captureEvents` helper (Admin, Password, Domain) composing with `TestAuth.layer`, not a wrapper; all 31 Worlds classified (3 scaffolded, 5 hand-wired exempt, 23 no repeated tail) and guarded; `server/Credentials.ts` split into five `internal/` modules behind a 30-name facade | Census showed `lazyApp` and `TestClock` were already single `TestAuth` calls and a wrapper would restate 8 type parameters and risk erasing the missing-service compile error; the facade split is verbatim (probe diff empty, runtime-name pin, behavioural suites unedited); WORLD-01 wording reworded after research and accepted by the user; helper kept for locality (net about +1 line) | ✓ Phase 7 |
 
-## Current Milestone: v1.0 Architecture Deepening, batch 3
+## Current Milestone: v1.1 Architecture Deepening, batch 4
 
-**Goal:** Resolve all eight deepening candidates from the 2026-11-14 architecture review, choosing the cleanest end state.
+**Goal:** Resolve the six deepening candidates from the 2026-12-01 architecture review, so each piece of knowledge (listing order, domain routing, the live-organization guarantee, event capture, tenancy resolution, request credential resolution) lives in one module behind a small interface.
 
 **Target features:**
-- Keyset-page module (admin, organization, ports, sql)
-- Connection-lifecycle module (SAML, organization, SCIM)
-- Test-host composer for the BDD Worlds
-- Split `TestAuth.ts` by concern
-- CLI plugin views behind `Output.report`, deleting `ConfigList`
-- Single table catalogue (core/sql/cli)
-- Shared record-store scaffolding (16 `*Records.ts` files)
-- Fold the credential registry into `server/Credentials.ts`
+- One declared order per Records listing: `Keyset` declaration drives the memory comparator and the SQL `ORDER BY`/seek, unpaged lists included; an undeclared order fails the records contract
+- `DomainClaims` as the only email-domain index (drop the OIDC and SAML domain tables; `Sso` routes through it)
+- A live-organization write gate shared by the connection lifecycle, SCIM and every organization child write (red Postgres race test first)
+- An event recorder in `@awthaq/test` beside `TestMailbox`, adopted by the 58 hand-written capture sites
+- A tenancy catalogue in `@awthaq/sql` that validates declarations and derives coverage; `Auth.make` only calls it
+- Credentials resolves a whole request in one call (principal, session, optional user facts, rotation to deliver); `@awthaq/web` stops decorating `PrincipalResolver`
 
 ## Evolution
 
@@ -93,4 +92,4 @@ This document evolves at phase transitions and milestone boundaries.
 4. Update Context with current state
 
 ---
-*Last updated: 2026-11-15 after Phase 7*
+*Last updated: 2026-12-01 after starting milestone v1.1*
