@@ -90,7 +90,7 @@ Plans:
   2. Every site marked "adopt" in the BASE-05 table uses the recorder; `features/step-definitions/shared/EventCapture.ts` is removed or only re-exports it; exempt sites (including `core/test/AuthEvents.test.ts`, the recorder's own oracle) stay hand-written.
   3. A guard fails when a new hand-written capture appears outside the exempt list, and a test pins the subscribe-timing guarantee and goes red under a recorded mutation of the recorder.
   4. The AdminWorld scenarios that broke under a plain-fork recorder in v1.0 pass unedited three runs in a row, and ADR-EA-054 is revised (Revision and Change History together) to name the recorder.
-**Plans**: 4/6 plans executed
+**Plans**: 5/6 plans executed
 
 Plans:
 **Wave 1**
@@ -100,7 +100,7 @@ Plans:
 - [x] 09-02-PLAN.md — EVT-02/EVT-04 four Worlds and the roles and webhooks steps on the recorder, `EventCapture.ts` removed, type pin and world-table guard retargeted, AdminWorld passes unedited (wave 2)
 - [x] 09-03-PLAN.md — EVT-02 core adopt rows (AuditLog, AccountErasure, MailDispatch, RateLimitBudget, Verification, Sessions) through the relative import, yield loops gone (wave 2)
 - [x] 09-04-PLAN.md — EVT-02 admin adopt rows, the two absence checks as `refute` after the kept clock turn (wave 2)
-- [ ] 09-05-PLAN.md — EVT-02 password, passkey, saml, two-factor and webhooks adopt rows (wave 2)
+- [x] 09-05-PLAN.md — EVT-02 password, passkey, saml, two-factor and webhooks adopt rows (wave 2)
 
 **Wave 3** *(blocked on Wave 2 completion)*
 - [ ] 09-06-PLAN.md — EVT-03/EVT-04 capture guard with exact exempt counts and recorded mutations, ADR-EA-054 rev 1.1 and BEH-EA-354, AdminWorld x3 and every gate against the Phase 8 close (wave 3)
@@ -177,7 +177,7 @@ Phases execute in numeric order: 8 → 9 → 10 → 11 → 12 → 13 → 14
 | Phase | Milestone | Plans Complete | Status | Completed |
 |-------|-----------|----------------|--------|-----------|
 | 8. Baseline and go/no-go measurements | v1.1 | 7/7 | Complete    | 2026-12-01 |
-| 9. Event recorder | v1.1 | 4/6 | In Progress | - |
+| 9. Event recorder | v1.1 | 5/6 | In Progress | - |
 | 10. DomainClaims as the only email-domain index | v1.1 | 0/0 | Not started | - |
 | 11. Live-organization write gate | v1.1 | 0/0 | Not started | - |
 | 12. Tenancy catalogue | v1.1 | 0/0 | Not started | - |

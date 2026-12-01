@@ -22,7 +22,7 @@ Every phase keeps the v1.0 discipline: pins and red tests commit before any `src
 ### Event recorder (C4)
 
 - [x] **EVT-01**: Test author can record `AuthEvents` through one recorder in `@awthaq/test` beside `TestMailbox`, subscribed before it returns, with a typed filter, awaited `waitFor` and `refute` reads on real-clock deadlines, and a zero dropped-event check
-- [ ] **EVT-02**: Every site marked "adopt" in the BASE-05 table uses the recorder; `features/step-definitions/shared/EventCapture.ts` is removed or re-exports it; exempt sites (including `core/test/AuthEvents.test.ts`) stay hand-written
+- [x] **EVT-02**: Every site marked "adopt" in the BASE-05 table uses the recorder; `features/step-definitions/shared/EventCapture.ts` is removed or re-exports it; exempt sites (including `core/test/AuthEvents.test.ts`) stay hand-written
 - [ ] **EVT-03**: A guard fails when a new hand-written capture appears outside the exempt list, and the recorder's subscribe-timing guarantee is pinned by a test red under a recorded mutation
 - [ ] **EVT-04**: The AdminWorld scenarios that broke under a plain-fork recorder in v1.0 pass unedited three runs in a row; ADR-EA-054 is revised to name the recorder
 
@@ -112,7 +112,7 @@ Which phases cover which requirements. Updated during roadmap creation.
 | BASE-06 | Phase 8 | Complete |
 | BASE-07 | Phase 8 | Complete |
 | EVT-01 | Phase 9 | Complete |
-| EVT-02 | Phase 9 | Pending |
+| EVT-02 | Phase 9 | Complete |
 | EVT-03 | Phase 9 | Pending |
 | EVT-04 | Phase 9 | Pending |
 | DOM-01 | Phase 10 | Pending |
