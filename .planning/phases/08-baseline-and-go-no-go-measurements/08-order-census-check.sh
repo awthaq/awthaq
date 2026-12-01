@@ -7,7 +7,8 @@
 # CENSUS_DOC overrides the document (the mutation run uses a copy with one row deleted).
 # A path prefix (e.g. packages/organization/src/) narrows the hit sets and skips the whole-census checks.
 # The `file` in the census may be the basename or the full path; a hit matches as a whole token
-# (the line number is not followed by another digit).
+# (the line number is not followed by another digit) inside a table row (a line starting with `|`),
+# so prose that merely mentions a line, including the recorded output of this script, does not count.
 set -euo pipefail
 
 cd "$(git rev-parse --show-toplevel)"
@@ -32,13 +33,15 @@ if [ -n "$PREFIX" ]; then
   done
 fi
 
+grep '^|' "$DOC" >"$TMP/rows" || true
+
 A=$(wc -l <"$TMP/a" | tr -d ' ')
 B=$(wc -l <"$TMP/b" | tr -d ' ')
 MISSING=0
 
 has_token() { # $1 = basename, $2 = line number
   local base="${1//./\\.}"
-  grep -qE "(^|[^A-Za-z0-9_.-])${base}:${2}([^0-9]|\$)" "$DOC"
+  grep -qE "(^|[^A-Za-z0-9_.-])${base}:${2}([^0-9]|\$)" "$TMP/rows"
 }
 
 while IFS= read -r hit; do
