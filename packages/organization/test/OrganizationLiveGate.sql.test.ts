@@ -154,5 +154,99 @@ describe.skipIf(process.env["AWTHAQ_POSTGRES_URL"] === undefined)(
       },
       { timeout: 30_000 },
     );
+
+    // Control: proves the held member case reaches the hook, so its expected failure is the outcome assertion and not a timeout.
+    it.effect(
+      "control: member-create reaches the hook and inserts exactly one row when nothing deletes",
+      () => {
+        const first = Effect.runSync(Rendezvous.make(1));
+        let reached = false;
+        const hold = <A>(input: A) =>
+          first.arrive.pipe(Effect.andThen(Effect.sync(() => (reached = true))), Effect.as(input));
+        return Effect.gen(function* () {
+          const directory = yield* OrganizationDirectory.OrganizationDirectory;
+          const members = yield* OrganizationMembers.OrganizationMembers;
+          const org = yield* directory.create(actor, {
+            owner: Users.UserId("owner-gate-member"),
+            name: "gate-member",
+            slug: "gate-member",
+          });
+          const create = outcome(
+            yield* Effect.exit(
+              members.add(actor, {
+                organizationId: org.id,
+                userId: Users.UserId("u1"),
+                role: ["member"],
+                bound: unbounded,
+              }),
+            ),
+          );
+          const childRows = yield* countRows(
+            "organization_membership",
+            // The owner's own membership row exists too; the control counts the created member only.
+            `"organizationId" = '${org.id}' AND "userId" = 'u1'`,
+          );
+          assert.deepStrictEqual(
+            { reached, create, childRows },
+            { reached: true, create: "ok", childRows: 1 },
+          );
+        }).pipe(
+          Effect.provide(
+            TestAuth.layer(built, {
+              records: "sql",
+              suite: "organization_LiveGate_member_control",
+              services: Organization.config({}),
+              taps: OrganizationHooks.BeforeAddMember.tap(hold),
+            }),
+          ),
+        );
+      },
+      { timeout: 30_000 },
+    );
+
+    // Control: proves the held team case reaches the hook, so its expected failure is the outcome assertion and not a timeout.
+    it.effect(
+      "control: team-create reaches the hook and inserts exactly one row when nothing deletes",
+      () => {
+        const first = Effect.runSync(Rendezvous.make(1));
+        let reached = false;
+        const hold = <A>(input: A) =>
+          first.arrive.pipe(Effect.andThen(Effect.sync(() => (reached = true))), Effect.as(input));
+        return Effect.gen(function* () {
+          const directory = yield* OrganizationDirectory.OrganizationDirectory;
+          const teams = yield* OrganizationTeams.OrganizationTeams;
+          const org = yield* directory.create(actor, {
+            owner: Users.UserId("owner-gate-team"),
+            name: "gate-team",
+            slug: "gate-team",
+          });
+          const create = outcome(
+            yield* Effect.exit(teams.create(actor, { organizationId: org.id, name: "gate-team" })),
+          );
+          const childRows = yield* countRows("organization_team", `"organizationId" = '${org.id}'`);
+          assert.deepStrictEqual(
+            { reached, create, childRows },
+            { reached: true, create: "ok", childRows: 1 },
+          );
+        }).pipe(
+          Effect.provide(
+            TestAuth.layer(built, {
+              records: "sql",
+              suite: "organization_LiveGate_team_control",
+              services: Organization.config({
+                teams: {
+                  enabled: true,
+                  maximumTeams: Number.POSITIVE_INFINITY,
+                  maximumMembersPerTeam: Number.POSITIVE_INFINITY,
+                  allowRemovingAllTeams: false,
+                },
+              }),
+              taps: OrganizationHooks.BeforeCreateTeam.tap(hold),
+            }),
+          ),
+        );
+      },
+      { timeout: 30_000 },
+    );
   },
 );
