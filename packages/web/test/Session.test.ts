@@ -115,8 +115,8 @@ const UsersDown = Layer.mock(Users.Users)({
 });
 
 /** `TestLayer`'s composition with the given `Users` and resolver layers substituted. */
-const outageLayer = (
-  users: Layer.Layer<Users.Users>,
+const outageLayer = <RU>(
+  users: Layer.Layer<Users.Users, never, RU>,
   resolver: Layer.Layer<Credentials.PrincipalResolver>,
 ) =>
   Layer.mergeAll(
@@ -525,4 +525,48 @@ describe("getSession under a Users outage (BASE-03, go/no-go for RES-01)", () =>
         { rejected: "StoreUnavailable" },
       );
     }));
+
+  it("a valid session for a user that does not exist still answers undefined", () =>
+    withRuntime(
+      outageLayer(
+        Users.layer.pipe(Layer.provide(Persistence.memory)),
+        Credentials.PrincipalResolverLive,
+      ),
+      async (runtime) => {
+        const issued = await runtime.runPromise(
+          Effect.gen(function* () {
+            const sessions = yield* Sessions.Sessions;
+            return yield* sessions
+              .issue({ userId: Users.UserId("ghost") })
+              .pipe(TestAuth.withoutRequest);
+          }),
+        );
+        assert.deepStrictEqual(
+          await answerOf(getSession(headersWithCookie(cookieHeaderFor(issued.token)), runtime)),
+          { resolved: undefined },
+        );
+      },
+    ));
+
+  it("under PrincipalResolverWithUserFactsLive the same outage already rejects (its base resolver reads Users)", () =>
+    withRuntime(
+      outageLayer(
+        UsersDown,
+        Credentials.PrincipalResolverWithUserFactsLive.pipe(Layer.provide(UsersDown)),
+      ),
+      async (runtime) => {
+        const issued = await runtime.runPromise(
+          Effect.gen(function* () {
+            const sessions = yield* Sessions.Sessions;
+            return yield* sessions
+              .issue({ userId: Users.UserId("ghost") })
+              .pipe(TestAuth.withoutRequest);
+          }),
+        );
+        assert.deepStrictEqual(
+          await answerOf(getSession(headersWithCookie(cookieHeaderFor(issued.token)), runtime)),
+          { rejected: "StoreUnavailable" },
+        );
+      },
+    ));
 });
