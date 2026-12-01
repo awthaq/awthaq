@@ -44,3 +44,90 @@ Disclosure: the same research spike observed `undefined` under the default resol
 ## Outcomes
 
 Appended after the measurements; nothing above this heading changes.
+
+### BASE-02 outcome
+
+**Result: red on both cases.** LIVE-01/03 start for every child kind LIVE-01 lists.
+
+A pre-phase research spike predicted this outcome (08-RESEARCH.md, Spike result); the rule above was committed before the committed test ran.
+
+#### Environment
+
+- Container `awthaq-p8-pg`, image Debian `postgres:16`; version line from 08-BASELINE.md: `PostgreSQL 16.16 (Debian 16.16-1.pgdg13+1) on aarch64-unknown-linux-gnu, compiled by gcc (Debian 14.2.0-19) 14.2.0, 64-bit`.
+- URL `postgres://postgres:pw@localhost:55434/awthaq` (a throwaway local credential), passed explicitly on each command; `docker port awthaq-p8-pg 5432` printed `0.0.0.0:55434` before each Postgres run.
+- Test file `packages/organization/test/OrganizationLiveGate.sql.test.ts`, one `describe.skipIf` (no URL: skipped), two cases, a distinct per-case schema (`organization_LiveGate_member`, `organization_LiveGate_team`), `{ timeout: 30_000 }` each. No `packages/*/src` file changed (`git diff --quiet 28324954 -- 'packages/*/src'` exits 0).
+
+#### Commands
+
+Unwrapped measurement (both cases plain `it.effect`, the instrument as committed apart from the modifier):
+
+```text
+npx tsc -b tsconfig.json
+AWTHAQ_POSTGRES_URL=postgres://postgres:pw@localhost:55434/awthaq npx vitest run packages/organization/test/OrganizationLiveGate.sql.test.ts
+```
+
+The member case was first measured alone (log `base02-member-unwrapped.log`), then both together (`base02-team-unwrapped.log`). Both runs exited 1 with a `deepStrictEqual` failure, not a timeout, not a `TypeError`/`ReferenceError`, and not `OrganizationNotFound` raised before the hook, so the instrument reached the hook and the result counts under the measurement-validity clause. Held form, run twice in a row on the same container (`base02-run1.log`, `base02-run2.log`): identical summary both times, `Test Files 1 passed (1)`, `Tests 2 expected fail (2)`, exit 0. Without the URL: `Test Files 1 skipped (1)`, `Tests 2 skipped (2)`.
+
+The committed file equals the measured file once `it.effect.fails(` is read as `it.effect(` (checked with `diff <(sed 's/it\.effect\.fails(/it.effect(/' FILE) MEASURED`, no output).
+
+#### Unwrapped assertion diff, member-create
+
+Received value, as printed by the unwrapped run: `{ create: 'ok', deleted: 'ok', childRows: 1, orgRows: 0 }`.
+
+```text
+- Expected
++ Received
+
+  {
+-   "childRows": 0,
+-   "create": "OrganizationNotFound",
++   "childRows": 1,
++   "create": "ok",
+    "deleted": "ok",
+    "orgRows": 0,
+  }
+```
+
+#### Unwrapped assertion diff, team-create
+
+Received value, as printed by the unwrapped run: `{ create: 'ok', deleted: 'ok', childRows: 1, orgRows: 0 }`.
+
+```text
+- Expected
++ Received
+
+  {
+-   "childRows": 0,
+-   "create": "OrganizationNotFound",
++   "childRows": 1,
++   "create": "ok",
+    "deleted": "ok",
+    "orgRows": 0,
+  }
+```
+
+#### Two consecutive runs (idempotency)
+
+| Run | Log | Summary |
+|-----|-----|---------|
+| 1 | `base02-run1.log` | Test Files 1 passed (1); Tests 2 expected fail (2) |
+| 2 | `base02-run2.log` | Test Files 1 passed (1); Tests 2 expected fail (2) |
+
+#### Classification under the unedited rule
+
+| Case | `create` | `deleted` | `childRows` | `orgRows` | Class | Deciding field |
+|------|----------|-----------|-------------|-----------|-------|----------------|
+| member-create | `ok` | `ok` | 1 | 0 | **red** | `create` is `"ok"` for a deleted organization, and `childRows` is above 0: a member row exists whose organization row is gone |
+| team-create | `ok` | `ok` | 1 | 0 | **red** | `create` is `"ok"` for a deleted organization, and `childRows` is above 0: a team row exists whose organization row is gone |
+
+No `StoreUnavailable`, no deadlock and no `defect` surfaced: the orphan is the whole failure. Decision consequence, in the rule's words: either case red starts LIVE-01/03 for every child kind LIVE-01 lists. Both cases are red, so Phase 11 keeps its main scope (LIVE-01/03); it does not shrink to LIVE-02 alone.
+
+Both cases are held with `it.effect.fails` and a comment naming LIVE-03, which flips each to `it.effect` in the same commit as the gate.
+
+#### Hand-off to Phase 11
+
+- The hook-gap test stays valid once the gate lands: the create parks before taking the shared gate, the delete commits, the create then takes the gate, re-checks and refuses with `OrganizationNotFound`.
+- LIVE-03 also needs the opposite interleaving (delete holding the gate exclusively while the create waits on it). That needs a lock-waiter helper. The existing `waitForAdvisoryWaiter` is file-local in `packages/organization/test/OrganizationConnectionLifecycle.sql.test.ts` and `packages/scim/test/ScimConnectionGate.sql.test.ts`, not exported by `@awthaq/test` (08-CONTEXT.md says it is), so Phase 11 moves it into `@awthaq/test` or copies it.
+- A SQLite twin of this race is a Phase 11 item: the orphan needs no Postgres feature (the gap is in module code; the research spike saw red on memory and SQLite too), and LIVE-01 keeps the re-check on SQLite.
+- Evidence that the delete takes no gate and no per-store advisory lock: `OrganizationDirectory.ts` delete path (`requireActive`, the deletion checks and veto, then one `sqlTransaction.withTransaction` running the five table deletes, the registered contributions, then `orgs.delete`); it takes the domain-claim lock only inside `releaseAllForOrganization`. The stores' inserts (`MembershipRecords.create`, `TeamRecords.createTeam`) take their own `organization_*:org:<id>` lock and never read the organization row, and no foreign key exists to refuse the insert (ADR-EA-004/041).
+- Team-member add vs delete is a further reasoned, unmeasured candidate (research A4): the add inserts a team-membership row then updates the team row's member count, while delete removes memberships first, then teams, an opposite lock order and a deadlock or `StoreUnavailable` candidate that LIVE-03's "zero `StoreUnavailable`" would catch.
