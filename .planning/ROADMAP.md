@@ -62,7 +62,16 @@ Full phase detail: `.planning/milestones/v1.0-ROADMAP.md`. Requirements: `.plann
   3. The `ORDER BY` and memory-sort census (direction, tie-break, memory twin, the four unordered listings, queue/CTE/"latest one" reads proposed as exempt with a reason) and the event-capture site table (adopt or exempt with a reason, the 47/58/59 count discrepancy settled, whether `core/test` may use `@awthaq/test` decided) are committed, so later phases say "every site in the table" and not a number.
   4. A one-off measurement on Debian `postgres:16` records how `ORDER BY` orders domain-shaped and non-canonical `kid` strings against JS code-unit order, and a draft ADR-EA-041 revision fixes the lock order for the live-organization gate, the domain-claim lock and the per-store locks.
   5. No production `src` file changes: the phase diff is tests, measurement scripts and planning or spec drafts, and every existing gate still matches the recorded baseline.
-**Plans**: TBD
+**Plans**: 7 plans
+
+Plans:
+- [ ] 08-01-PLAN.md — BASE-01 gate baseline (SQLite and Postgres legs, knip filtered form, comparison rule, path allowlist, test-pg.sh decision) on container awthaq-p8-pg (wave 1)
+- [ ] 08-02-PLAN.md — BASE-02 go/no-go rules committed first, then the member and team hook-gap races measured on Postgres and held as recorded-red Postgres-only tests (wave 2)
+- [ ] 08-03-PLAN.md — BASE-03 web outage case measured in Session.test.ts, held as an expected fail, outcome appended (wave 3)
+- [ ] 08-04-PLAN.md — BASE-04 ORDER BY and memory-sort census with listing count and a cross-check script (wave 2)
+- [ ] 08-05-PLAN.md — BASE-05 event-capture site table, 47/58/59 settled, core/test probe against the baseline (wave 2)
+- [ ] 08-06-PLAN.md — BASE-06 collation probe on Debian postgres:16 and BASE-07 ADR-EA-041 lock-order draft with a checked lock inventory (wave 2)
+- [ ] 08-07-PLAN.md — test-pg.sh switched to Debian postgres:16 in its own commit, phase close against the baseline, container removed (wave 4)
 **Research**: skip (the phase is the measurement). Plan-phase decides how a red Postgres race test is held (recorded red, Postgres-only suite) without failing the default gates until Phase 11 turns it green.
 
 ### Phase 9: Event recorder
