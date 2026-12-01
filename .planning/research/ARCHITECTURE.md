@@ -1,356 +1,440 @@
-# Architecture Research: integrating the eight batch-3 deepenings
+# Architecture Research: integrating the six batch-4 deepenings
 
-**Domain:** awthaq, an Effect v4 TypeScript auth monorepo (pre-1.0, unpublished). Subsequent milestone: v1.0 Architecture Deepening, batch 3.
-**Researched:** 2026-11-14
-**Confidence:** HIGH on dependency direction, file inventories, ADR text and existing seams (all read from the working tree at `efb5e653`). MEDIUM on the ownership recommendations for candidates 3, 6 and 7 (judgment calls; each has a named open decision). No external sources were needed, so the research-plan/fetch seam was not used.
-**Method note:** the review report's counts were treated as unverified and re-checked. Seven of its claims are corrected below (section "Corrections to the review").
-**Scope rule:** seams, adapters, dependency categories, ownership, ADR conflicts, new vs modified files, order. No interface signatures.
+**Domain:** awthaq, an Effect v4 TypeScript auth monorepo (pre-1.0, unpublished). Subsequent milestone: v1.1 Architecture Deepening, batch 4 (review of 2026-12-01).
+**Researched:** 2026-12-01
+**Confidence:** HIGH on dependency direction, file inventories, current code behaviour and ADR text (all read from the working tree at `ac865559`; every `package.json` read). MEDIUM on the design recommendations marked "decision" (judgment calls with a named alternative). Evidence for candidates 3 and 6 is code reading, not reproduced (the milestone brief says the same); nothing here was executed.
+**Method note:** no external sources were needed; the question is entirely about this repository, so the research-plan/fetch seam was not used. The brief's counts were re-checked and where they differ the difference is stated.
 
 ---
 
-## 1. The architecture these changes must fit
+## 0. Answers to the questions asked, up front
 
-### Strata and the import rule
+| Question | Answer | Basis |
+|---|---|---|
+| Can `@awthaq/organization`'s gate be used by `@awthaq/scim`? | Yes, with no new edge. `scim` already depends on `organization` (`dependsOn: [Organization]`) and already requires the exposed `OrganizationDirectory`, `OrganizationMembers`, `OrganizationTeams` and `OrganizationConnectionLifecycle`. Put the gate on an exposed service (recommended: `OrganizationDirectory`). | `packages/scim/package.json`, `scim/src/Scim.ts:50-53`, `ScimConnections.ts:20` |
+| Can "sso" depend on organization's `DomainClaims` without breaking ADR-EA-001/010/040? | There is no `@awthaq/sso` package: `Sso` is `packages/saml/src/Sso.ts` and `saml` already depends on `organization`. It must not import `DomainClaims` (`RecordsBoundary.test.ts` refuses the `@awthaq/organization/records` specifier and any `*Records`/`DomainClaims` name from the root, and states "the claim store is reached only through `OrganizationConnectionLifecycle`"). Reach the index through the already-exposed lifecycle (add a read side). ADR-001 is untouched (everything stays a Layer). ADR-010 is untouched (an exposed domain service is not a port; key `awthaq/plugin/organization/...`, never `awthaq/ports/...`). ADR-040 gets a revision note (decision 5, the second consumer shape), no decision text change. | `organization/test/RecordsBoundary.test.ts`, ADR-EA-040 rev 1.3 |
+| Can `@awthaq/sql` own a tenancy catalogue that core's `Auth.make` calls? | Yes. `core -> sql` is by design (ADR-EA-041 decision 3; the reverse edge is the cycle `tsc -b` and `pnpm circular` refuse). The catalogue's input must be structural (`{ id, dependsOn: ReadonlyArray<{ id }>, tenancy }`), never `AuthPlugin.Any`, which lives in core. The error class `TenancyDeclarationInvalid` stays in core (it is in `Auth.make`'s public error union); sql returns plain violation data and `Auth.ts` wraps it. | `core/package.json` (deps: api, ports, sql), `sql/package.json` (deps: api, ports) |
+| Any new package edge in the whole milestone? | None. Every consumer named below already depends on its provider (table in section 1). `pnpm circular` stays clean if the four file-level rules in section 5 are followed. | all 29 `package.json` read |
 
-`spec/overview.md`: "A stratum depends only on strata below it." Verified in each `package.json`:
+Corrections to the brief, all checked in code:
+
+1. **No `@awthaq/sso`**; `Sso` is in `@awthaq/saml`.
+2. **SCIM `createConnection` already goes through the lifecycle gate** (F-04-01 fixed in the v1.0 follow-up, `scimProtocol` descriptor). What SCIM still lacks is the gate on its *other* writes: member/team calls it makes through `OrganizationMembers`/`OrganizationTeams` (covered once those are gated) and its own `scim_resource` link/unlink rows that are not inside an `attach` callback.
+3. **The suggested "1 before 2" order is inverted by the evidence.** Candidate 2 deletes the `sortedDomains`/`ORDER BY domain` listings and `findByDomain`; candidate 1 would declare orders for them first. See section 4.
+4. **The "58 capture sites" cannot all move to a recorder in `@awthaq/test`.** `core` has no dependency on `@awthaq/test` (and `test -> core` makes the reverse a dev cycle); about 29 of the 47 `.stream`/`.subscribe` occurrences in tests are in `packages/core/test` (10 files). ADR-EA-054 already records "a test outside `@awthaq/test`'s reach (`core`, `server`)" as a negative. My count is occurrences of `.stream`/`.subscribe`, not the review's method, so treat 47 vs 58 as unreconciled.
+5. **`@awthaq/web` already depends on `@awthaq/server`** (and `qadi`, `next`, `test` do too), so candidate 6 adds no edge.
+
+---
+
+## 1. Standard architecture the six changes must fit
+
+### Strata and the import rule (verified from `package.json`)
+
+`spec/overview.md`: "A stratum depends only on strata below it."
 
 ```
-api (1) <- ports (2) <- sql (3) <- core (4) <- server (5) <- qadi (6) <- plugins <- cli/test/features
+api (1) <- ports (2) <- sql (3) <- core (4) <- server (5) <- qadi (6) <- plugins <- cli / test / features
 ```
 
-| Package | `@awthaq/*` runtime dependencies (verified) |
-|---|---|
-| api | none |
-| ports | api |
-| sql | api, ports |
-| core | api, ports, **sql** |
-| server | api, core, ports, sql |
-| organization | api, core, oauth, ports, sql (dev: test) |
-| saml | api, core, **organization**, ports, server, sql |
-| scim | api, core, **organization**, ports, sql |
-| admin | api, core, organization, password, ports, server, sql |
-| cli | api, client, core, device-authorization, migrate-*, password, ports, roles, server (sql is a **devDependency**, type-only use) |
-| test | api, core, ports, server, sql, web (no plugin; `password` dev-only) |
-| features | every package; not scanned by `pnpm circular` |
+| Package | `@awthaq/*` runtime deps (verified) | Relevant to |
+|---|---|---|
+| ports | api | 1 (Keyset) |
+| sql | api, ports | 1 (KeysetSql), 3 (SqlStore.atomically), 5 (catalogue) |
+| core | api, ports, sql | 5 (Auth.make calls sql) |
+| server | api, core, ports, sql | 6 (Credentials) |
+| web | api, client, core, server | 6 |
+| qadi | api, core, organization, ports, server, sql | 6 (SubjectExtractor keeps `make`/`resolve`) |
+| organization | api, core, oauth, ports, sql (dev: test) | 2, 3 |
+| saml (holds `Sso`) | api, core, organization, ports, server, sql | 2, 3 |
+| scim | api, core, organization, ports, sql | 3 |
+| admin | api, core, organization, password, ports, server, sql | 3 (AdminTenants calls Directory) |
+| test | api, core, ports, server, sql, web | 1, 4, 5 |
+| cli | ... sql and test are dev only | 5 (`plugin list` prints tenancy) |
+| device-authorization, api-key, jwt, webhooks, scim | api, core, ports, sql (+server for some) | 1 (their `*Records` adopt the order) |
 
-Three consequences used throughout:
+`pnpm circular` (`scripts/circular.mjs`) scans `packages/*/src/**` only, twice (value cycles, then every import including `import type`); `test/`, `features/`, `examples/` are not scanned. Consequence used below: a type-only import that closes a loop still fails.
 
-1. "core imports sql" is **by design**, not a leak. ADR-EA-041 decision 3 puts "the SQL adapters ... in `@awthaq/sql` (stratum 3)" and "the domain services and the matched bundles ... in `@awthaq/core` (stratum 4)". Alternative (a) there was rejected because it "makes `@awthaq/sql` depend on core while core depends on sql: a package cycle that `tsc -b` refuses and `pnpm circular` flags."
-2. `pnpm circular` (`scripts/circular.mjs`) globs `packages/*/src/**` only, runs madge twice (value cycles, then type-inclusive cycles) and fails on either. `features/`, `examples/` and `packages/*/test` are not scanned. A cycle that exists only through `import type` still fails the gate, so a shared module must be generic and never `import type` a protocol's own records.
-3. A module that both a `ports` memory adapter and a `sql` adapter need can only live in `ports` (or below). A module that plugin memory twins and SQL adapters need but `ports` does not can live in `sql`. A module consumed by `saml` and `scim` that already depend on `organization` can live in `organization`.
+### Existing seams the new work attaches to (do not duplicate them)
 
-### Existing seams the new modules attach to (do not duplicate them)
+| Seam | Where | Rule |
+|---|---|---|
+| Record store (memory + SQL behind one `*Shape`) | each plugin `*Records.ts`, bundled as `records: { memory, sql }` | ADR-EA-041 decision 9; `RecordsContract` verdict per operation |
+| Keyset | `ports/Keyset.ts` (`Declaration`, `key`, `paginate`, `window`, `chronological`), `sql/KeysetSql.ts` (`make` -> `after`/`orderBy`, refuses mixed direction) | BEH-EA-036; only users, organizations, impersonations declare today |
+| Advisory lock | `sql/SqlStore.ts` `atomically(sql, key)` (exclusive `pg_advisory_xact_lock(hashtextextended(key,0))`, no-op on SQLite), key convention `<table>:<scope>:<id>` | ADR-EA-041 decision 9 |
+| Exposed domain service | `AuthPlugin.layer(Self, { exposes })`; `Organization` exposes 9 services (`OrganizationSystem.services`) | ADR-EA-040 |
+| Deletion registry | `OrganizationDeletion.contribute` (`order`, `inTransaction`, `afterCommit`); `claimsOnOrganizationDelete` at `order: -1` | ADR-EA-040, BEH-EA-317 |
+| Host composition | `TestAuth.layer` = `AuthHost.layer` over test ports; `GuardLive` (RedactionGuard plus an `AuthEvents` subscriber) rides the `decorate` slot | ADR-EA-044, BEH-EA-342 |
+| Credential module | `server/Credentials.ts` facade over `internal/{Presented,Resolution,Scopes,CredentialResolvers,PrincipalResolver,...}`; adapters: Path A, Path B, web | ADR-EA-042 |
+| Core-table catalogue | `sql/CoreTables.ts` (v1.0 phase 5), projected into `TenantScope`, `Auth.ts`, `LaggingReplica` | BEH-EA-231..233 |
 
-| Seam | Where | Adapters today | Rule that governs it |
-|---|---|---|---|
-| Core store ports | `ports/*Store.ts` | `Ref` adapter in ports, SQL adapter in sql (`*StoreSql`) | ADR-EA-041 decisions 1-8 |
-| Plugin record store (`<pkg>/records/<Name>`) | each `*Records.ts` | `layerMemory`, `layerSql`, bundled as `records: { memory, sql }` | ADR-EA-041 decision 9; `RecordsContract` verdict per operation (`read`/`write`/`atomic` with a `race` case/`exempt`) |
-| SQL adapter substrate | `sql/SqlStore.ts`, `StoreFailure.ts`, `TenantScoped.ts`, `SealedColumn.ts`, `Models.ts`, `SqlDdl.ts` | one implementation, used by 5 of 16 plugin records files so far | ADR-EA-041 decision 5 |
-| Exposed domain service | `AuthPlugin.layer(Self, { exposes })` | `Organization.layer` exposes 8 services (`OrganizationSystem.services`), `Password` exposes `PasswordCredential` | ADR-EA-040 |
-| Host composition | `AuthHost.layer` (server) | production host; `TestAuth.layer` is the same module over test ports | ADR-EA-044 decision 6 |
-| `Output` | `cli/Output.ts` | `layerConsole`, `capture` (real two-adapter seam) | BEH-EA-225, BEH-EA-201 |
-| Credential registry | `server/Credentials.ts` `CredentialResolvers` + `contribute` | `api-key` (2 contributions), `jwt` (1) | ADR-EA-012 (aggregating registry), ADR-EA-042 |
+### Where the six land
+
+```
+                 cli        test (+features)           web / next
+                  |         [4 TestEvents recorder]    [6 getSession = one call]
+                  |         [1 RecordsContract order]        |
+ plugins:   scim --+-- saml(Sso) -- admin -- qadi ------------+----- server (5)
+              |         |  [2 Sso routes via claims]          [6 Credentials.resolve-a-request]
+              +---------+--> organization
+                              [3 Directory.live gate + OrganizationRecords.lockLive]
+                              [2 Lifecycle read side over DomainClaims; per-protocol domain tables dropped]
+                              [1 declared order per *Records]
+ core (4):  [5 Auth.make only calls sql]      [4/6 AuthEvents, Users, SessionCookie unchanged]
+ sql  (3):  [5 TenancyCatalogue: validate + coverage]  [1 KeysetSql.orderBy split]  [3 SqlStore.atomically shared mode]
+ ports(2):  [1 Keyset.Order / Declaration generalised]
+```
 
 ---
 
 ## 2. Candidate-by-candidate integration
 
-Format per candidate: owner, dependency category, seam and adapters, ADRs, new vs modified, constraints and traps.
+Format: seam, modules (NEW / MODIFIED), package direction, data flow, migrations, ADRs, traps.
 
-### Candidate 1: one keyset-page module
+### Candidate 1: one declared order per Records listing
 
-**Owner: two halves.**
-- **Store/domain half in `@awthaq/ports`** (new module, plus a re-export line in `ports/src/index.ts`). Page assembly (the `limit + 1` probe, trim, next-position), the limit clamp, and the in-memory comparator. Why ports and not sql or admin: `ports/UserStore.ts` has its own `Ref` adapter that must page (`UserStore.ts:359`), and ports cannot import sql; `admin` cannot own it because `organization` (which admin depends on) also pages; `organization` cannot own it because `core/Users.ts` and `sql/UserStoreSql.ts` also page.
-- **SQL half in `@awthaq/sql`** (new module beside `SqlStore.ts`). The predicate/order fragment builder over `sql.and`/`sql.or`, direction from a closed union. It imports the position type from ports (existing edge).
-- **Wire half in `@awthaq/api`** (optional, recommended). Three near-identical opaque cursor codecs exist (`AdminApi.CursorSchema`, `AdminApi.UserCursorSchema`, `AdminTenantsApi.OrganizationCursorSchema`, each `base64url(JSON {startedAt|createdAt, id})`) and two copies of `MAX_PAGE_SIZE = 200` (`AdminApi.ts:160`, `WebhooksApi.ts:138`) plus a third clamp in `core/Users.ts:556` (`MAX_LIST_LIMIT = 200`) and one in `ImpersonationRecords.pageLimit` which `AdminTenants.ts:199` imports across modules. `@awthaq/api` is stratum 1, imported by every package, isomorphic and Schema-only, so a generic limit/cursor schema factory is safe there.
+**Seam.** `Keyset` in `@awthaq/ports` is the single owner of an order. A listing declares once; the memory comparator (`Keyset.window`/a new `Keyset.sort`), the SQL `ORDER BY` and the seek derive from it, and `RecordsContract` refuses a list operation with no declared order.
 
-**Dependency category:** in-process (pure), with the SQL half sitting at the existing local-substitutable store seam (memory adapter + SQL adapter, held together by `StoreContract`/`RecordsContract`).
+**Today (verified).** Three paged listings declare (`UserStore.pageOrder`, `OrganizationRecords.pageOrder`, `ImpersonationRecords.pageOrder`). About two dozen other list operations spell the order twice by hand: `Keyset.chronological({...})` in memory and a literal `ORDER BY` in SQL, in `ApiKeyRecords`, `ApiKeyClientRecords`, `DeviceClientRecords`, `DeviceGrantRecords`, `SigningKeyRecords`, `ScimRecords`, `ConnectionRecords`, `SamlRecords`, `TeamRecords`, `MembershipRecords`, `WebhookRecords`. They agree by convention and by four `RecordOrderPins.test.ts` oracles (organization, saml, scim, webhooks). Spelling drift exists now: `WebhookRecords.listDeliveries` sorts memory by `b.id.localeCompare(a.id)` and SQL by `ORDER BY id DESC` (equal only because ids are canonical lower-case uuidv7); `TeamRecords.getSubtree` orders by `c.depth ASC, t."createdAt" ASC, t.id ASC` (a join column, not a row field).
 
-**Real sites (verified, differ from the review):**
+**Modules.**
 
-| Site | File | Shape today | Notes |
-|---|---|---|---|
-| Users list | `core/Users.ts:816`, `ports/UserStore.ts:359`, `sql/UserStoreSql.ts:176,473` | asc; port returns `{items, next}`; SQL reads `limit+1` | expanded `OR` predicate |
-| Impersonation history | `admin/ImpersonationRecords.ts:79-215,458,682,768` | **desc**; `{items, nextCursor}`; `limit+1` | clamp `pageLimit`; "spelled out for both dialects" |
-| Tenant list | `admin/AdminTenants.ts:196`, `organization/OrganizationDirectory.ts:67`, `organization/OrganizationRecords.ts:211,414` | asc; **store returns raw `limit` rows, the caller passes `limit+1` and trims** | assembly is split across two packages; SQL uses row-value `(a,b) > (?,?)` |
-| Live sessions | `ports/SessionStore.ts:410`, `sql/SessionStoreSql.ts:540-578` | not a client cursor: `{items, truncated}`; SQL drains internal pages of `PAGE` | a different primitive; do not force it into the cursor page |
-| Webhook deliveries | `webhooks/Webhooks.ts:750`, `WebhookRecords.ts:1101` | `before` = exclusive uuidv7 id, single key | single-key keyset |
-| Members | `organization/MembershipRecords.ts:212` | **offset/limit**, not keyset | out of scope unless the milestone also changes the contract |
+| Module | Change |
+|---|---|
+| `ports/Keyset.ts` | MODIFIED. Split "order" from "paging": an `Order`/declaration with `keys` and no `cursorOf` for unpaged lists; `Declaration` = order + `cursorOf`. Add a memory sort derived from the keys (`window` already sorts internally). `chronological` stays as a key-building convenience or becomes a declaration constructor. |
+| `sql/KeysetSql.ts` | MODIFIED. `make` currently throws on mixed direction at construction. `orderBy` has no such limit; only the row-value `after` seek does. Split them so a mixed-direction or join-column unpaged listing gets `orderBy` without a seek. Check that a qualified column (`c.depth`, `t.id`) passes the client's identifier escaping before relying on it (not verified). |
+| 16 `*Records.ts` (`admin/Impersonation`, `api-key` x2, `device-authorization` x2, `jwt/SigningKey`, `organization` x7, `saml`, `scim`, `webhooks`) | MODIFIED. Each list operation names its declaration; memory sorts from it, SQL interpolates `seek.orderBy(sql)`. Declarations stay beside their records module (not a shared file) so no new import edge appears. |
+| `test/RecordsContract.ts`, `test/internal/contract.ts` | MODIFIED. `Verdict` for an operation whose result is a list or a `Page` carries its declaration (compile-time via a conditional on the return type, mirroring the existing `Operations<Shape>` trick) and the runner generates the order cases: rows with equal leading keys inserted in scrambled order, asserted equal to the declared sort on memory, SQLite and Postgres. Existing page cases (ties by id, exactly-full page, sub-ms, mixed-case ids) are reused. |
+| `*/test/RecordOrderPins.test.ts` (4 files) | Superseded by the contract cases; they are "never edited after their add commit" oracles, so delete them in the commit that proves the contract cases pass over the same literals, not before. |
+| `docs/plugin-authoring.md`, `examples/plugin-template/` | MODIFIED last (v1.0 REC-04 convention). A third-party plugin's `RecordsContract` suite now needs an order per list operation: breaking, changeset with a `Migration:` line (ADR-EA-034). |
 
-**ADRs:** ADR-EA-004 ("keyset pagination only (PRD section 12)") is the only mention and does not constrain placement. ADR-EA-041 decisions 2 and 6: every store operation carries a verdict; `listPage`-style operations are `read`. The memory/SQL ordering parity the review wants "one test suite" for **already has its bar**: `StoreContract` (core ports) and `RecordsContract` (plugins) run each case on both adapters. The new coverage is cases inside those suites, not a new harness. ADR-EA-024 (read replica): `listLive` carries `consistency`; the page module must not hide that option. ADR-EA-034: a changed cursor wire shape or removed export needs a changeset `Migration:` line.
+**Package direction.** No new edge. Every plugin that owns a `*Records` already depends on `ports` and `sql`. Declarations live in the records module, so `ports -> sql` is not introduced (sql imports ports only for the `Declaration` type, as today).
 
-**New files:** `ports/src/<KeysetPage>.ts`; `sql/src/<KeysetPredicate>.ts` (name free); optionally `api/src/<Page>.ts`; tests in each. **Modified:** `ports/src/index.ts` and **`spec/overview.md` `<!-- surface:ports -->` block** (check 13 of `spec/scripts/check-drift.mjs` fails otherwise); `UserStore.ts`, `UserStoreSql.ts`, `Users.ts`, `ImpersonationRecords.ts`, `OrganizationRecords.ts`, `OrganizationDirectory.ts`, `AdminTenants.ts`, `AdminApi.ts`, `AdminTenantsApi.ts`, `WebhooksApi.ts`; `test/StoreContract.ts` and the admin/organization contract suites gain page-order cases.
+**Data flow.** Unchanged on the wire. Cursors stay byte-identical (golden test from v1.0 phase 3 stays green). The change is where the order is written: one declaration instead of an in-memory comparator, a SQL literal and a pin test.
 
-**Traps:**
-- Wire compatibility: the impersonation cursor field is `startedAt`, the others `createdAt`. A generic cursor changes one of them. Outstanding cursors are opaque and the project is unpublished, but it is a wire break to announce (changeset), or keep per-site field names.
-- Dialect: `models.wire.nullableDateTime` exists because SQLite binds ISO strings and pg binds `Date` (ADR-EA-004 revision 1.1, TS-001). Keep the existing wire codec in the request schemas; prove with SQLite suite plus `pnpm test:pg`.
-- Oxlint forbids type assertions in `packages/*/src`, so the module takes accessor functions, not column-name strings.
+**Migrations.** None (query-level only). No index changes are implied; verify the Postgres plans of the newly declared `(createdAt, id)` orders only if a listing is large (none is paged by an offset beyond `MembershipRecords`, which KEY-F1 still defers).
 
----
+**ADRs touched.** ADR-EA-041 (decision 5 adapter substrate: the SQL spelling is derived; decision 9: a new mandatory verdict attribute, revision note), BEH-EA-036 (scope now covers records listings, not only core ports), ADR-EA-034 (public `@awthaq/test` and `Keyset` surface change, migration note), ADR-EA-004 (the `ORDER BY` fragments stay database-neutral). Not touched: ADR-001/010/040.
 
-### Candidate 2: one connection-lifecycle module (SAML, organization OIDC, SCIM)
+**Traps (HIGH).**
+- **Postgres collation on non-id text keys.** v1.0 decided "no `COLLATE "C"`; mixed-case ids asserted for self-consistency, canonical uuidV7 ids for exact code-unit order", verified on Debian `postgres:16` (`en_US.utf8`). Unpaged declarations order by `kid` (jwt), `clientId` (device, api-key), `domain`, names. Memory orders by code unit; Postgres under `en_US.utf8` does not. Either restrict declared text keys to canonical ids and declare the rest "ties only" with a stated tie-break, or revisit the no-`COLLATE` decision explicitly (an ADR-041 revision). Do not widen silently.
+- **Mixed direction and join columns** (`TeamRecords` closure queries, `WebhookRecords` retry queue `d."nextAttemptAt", d.id`): cannot use the seek, only `orderBy`.
+- **Deleting a pin before the contract case replaces it** loses the oracle. The enforcement rule must land in the same phase as every module's adoption, or carry an explicit temporary exemption list that fails when it is non-empty at phase close.
+- `MembershipRecords` offset paging and `ScimRecords.list` (`LIMIT/OFFSET`) are still offset listings; their order is declared, their paging is not changed (KEY-F1 stays deferred).
 
-**Owner: `@awthaq/organization`**, as an **exposed system service** (ADR-EA-040), protocol-neutral. `saml` and `scim` already depend on `organization`; `DomainClaims` and `OrganizationDirectory` (the active-organization gate) already live there; `SqlTransaction` is a ports port already required.
+### Candidate 2: `DomainClaims` as the only email-domain index
 
-**What is genuinely shared (verified):**
+**Seam.** `organization_domain_owner` + `organization_domain_claim` (both owned by `organization`, both `Keyed("organizationId")`) become the only domain state. `OrganizationConnectionLifecycle` (the one exposed holder of `DomainClaims`) gains a read side; `Sso` and the sign-in callbacks read domains through it. `organization_oauth_connection_domain` and `saml_connection_domain` are dropped.
 
-| Concern | OIDC (`OrganizationConnections.ts`) | SAML (`SamlConnections.ts`) | SCIM (`ScimConnections.ts`, `Scim.ts`) |
-|---|---|---|---|
-| claim domains + row in one transaction, claim first (BEH-EA-317) | `claimed(...)` -> `DomainClaims.withClaim` (L430-443) | identical `claimed(...)` (L211-231) | **none** (SCIM has no domains) |
-| release on delete in one transaction | `withRelease` (L578) | `withRelease` (L512) | none |
-| active-organization gate at create | `requireActiveOrganization` via `directory.findActive` (L446) | `directory.find` (L331), **not** `findActive` | **none at create**; `findActive` only at bearer authentication (`ScimConnections.ts:143`) |
-| `normalizeDomains` + `DOMAIN` regex | `OrganizationConnections.ts:336-349` | byte-identical copy `SamlConnections.ts:91-100` | n/a |
-| gate at authentication ("unknown or suspended organization authenticates nothing", BEH-EA-237) | `findActive` | `usableConnection` (`Saml.ts:826-840`) | `ScimAuthenticationLive` |
-| organization-deletion contribution | `connectionsOnOrganizationDelete` | `samlOrganizationDeletion` (`Saml.ts:723`) | `scimOrganizationDeletion` (`Scim.ts:612`) |
+**Today (verified).** Domains are stored three times: the per-protocol tables (`domain UNIQUE`, so `findOneOption` is unambiguous per protocol), the claim table, and each connection record's `emailDomains` field read back from the per-protocol table (`domainsOf`). `Sso.discoverAll` calls `SamlConnectionStore.discover` and `OrganizationConnectionStore.discover`, which hit the per-protocol `findByDomain`. `Saml.emailTrustOf` reads `connection.emailDomains` for the trusted-domain set (BEH-EA-245). The claim table's primary key is `(domain, connectionId)`, so it already permits one organization to route a domain through several connections of one protocol; the per-protocol `UNIQUE(domain)` forbids that.
 
-So the review's "SCIM is a third adapter" is only half true. SCIM shares the active-organization gate (create and authenticate) and the deletion contribution, not the claim. The module therefore has three protocol adapters at the **protocol seam** (what a connection validates and which record store it writes), with SCIM using a strict subset.
+**Modules.**
 
-**Seams and categories:** in-process policy (gate order, claim-then-row ordering, release-with-delete) plus ports and adapters at `SqlTransaction` (`layerSql` real transaction, `layerNoop` for memory; this is exactly why `withClaim` carries compensation code for the no-op case). `DomainClaims` is a local-substitutable record store (memory + sql, in the organization records bundle). The protocol-specific part (validation, the row, the `*DomainTaken` error constructor via the existing `onTaken` parameter, the event) stays in the protocol package.
+| Module | Change |
+|---|---|
+| `organization/DomainClaims.ts` | MODIFIED. Add reads: claims of a domain (organization, then `{protocol, connectionId}` list) and claims of a connection id. Add the per-protocol uniqueness the dropped tables enforced (see traps). Memory twin and SQL adapter both; new `DomainClaims` operations need `RecordsContract` verdicts (read) and, per candidate 1, a declared order for the by-domain listing. |
+| `organization/OrganizationConnectionLifecycle.ts` | MODIFIED. Read side exposed (recommended: `routes(domain)` and `domainsOf(connectionId)` here, because `RecordsBoundary` already says the claim store is reached only through the lifecycle and one module then owns all domain knowledge). Drop the caller-supplied `previous` argument: with claims as the only store the lifecycle reads the previous claims itself under the organization lock, which also removes the stale-`previous` caveat in its header comment. |
+| `organization/ConnectionRecords.ts`, `OrganizationConnections.ts` | MODIFIED. Records carry no domains: remove `emailDomains` from the record, `firstTakenDomain`, `replaceDomains`, `domainsOf`, `findByDomainQuery`, `findByEmailDomain`, the domain deletes on remove and on organization deletion. The store view (`ConnectionView.emailDomains`) is composed from the lifecycle read. `discover` keeps only its `organizationId` leg. |
+| `saml/SamlRecords.ts`, `SamlConnections.ts`, `Saml.ts` | MODIFIED. Same removal (`saml_connection_domain`, `findByDomain`, `connectionByDomain`, `sortedDomains`). `emailTrustOf` gets the connection's domains from the lifecycle at the callback (one indexed read on `organization_domain_claim_connection_id`, a new hot-path query). Remove `saml_connection_domain` from `tables`. A cross-plugin read of `organization_domain_claim` from `SamlRecords` is not an option: it would break ADR-040's "one writer, no reaching into another plugin's tables" and the records boundary. |
+| `saml/Sso.ts` | MODIFIED. `discoverAll` for an email: one `lifecycle.routes(domain)`; map claim protocol `saml` to the SAML login URL and `oauth` to `/oauth/<providerId>/authorize` (`OrganizationConnections.providerIdOf`, pure). Note the vocabulary gap: claims store `"oauth"`, `SsoProtocol` says `"oidc"`. The `organizationId` hint leg still uses each protocol's `listByOrganization`. Add `Organization`-exposed lifecycle to `Sso`'s requirements (it already `dependsOn` Saml, which depends on Organization; `ExposerNotDependedOn` requires `Organization` in `dependsOn` too, ADR-040 decision 3). |
+| `organization/OrganizationMigrations.ts`, `saml/Saml.ts` (migrations) | MODIFIED/NEW. See Migrations. |
+| `organization/Organization.ts`, `saml/Saml.ts` `tables` | MODIFIED. Remove the two table declarations (tenancy `Keyed`/`Derived`). |
+| `*/test` | ~40 tests that arrange domains through records, `SamlDomainClaims.test.ts`, `DomainClaims.test.ts`, the two PG lifecycle tests, `RecordOrderPins` domain cases, TenantConformance cases for the two dropped tables. |
 
-**ADRs.**
-- ADR-EA-040 is the placement rule and is currently bent in letter. Decision 5: "SCIM, SAML and AdminTenants require them through the Layer type and never the records." Yet `organization/src/records.ts` lists "organization_domain_owner / _claim: OrganizationConnectionStore and SamlConnectionStore (BEH-EA-317)" as co-writers, and `DomainClaims` (a records store) is exported from the organization **root** and imported by `saml` (`SamlConnections.ts:26`, `Saml.ts`). `test/RecordsBoundary.test.ts` only refuses names matching `/\w*Records$/`, so `DomainClaims` slips through. Folding fixes this: the exposed module owns the claim tables and `DomainClaims` leaves the root export (breaking, changeset). **This is an ADR-EA-040 revision (new revision line), not a contradiction of its decisions.**
-- ADR-EA-040 decision 3: a dependent that requires an exposed service must list the exposer in `dependsOn` (`ExposerNotDependedOn`). `saml` and `scim` already do. The key must be `awthaq/plugin/organization/<name>`; add it to `OrganizationSystem.services` and `.layer`.
-- ADR-EA-041 decision 9: an invariant "a row and its ledger link" must be enforced by the primitive that writes. Claim+row atomicity is currently provided by a transaction around two stores (`DomainClaims.claim` is itself atomic through its owner-row primary key). Keep that argument intact; do not move it into the module's own check ("the module's own check only orders errors").
-- ADR-EA-049 (plugins own event definitions): events stay with the protocol. Note the drift: OIDC emits `OrganizationConnection*Event` inside its store; SAML emits `auth.saml.connection*` at the admin layer. The lifecycle module must not centralize events.
-- ADR-EA-028: `StoreUnavailable` mapping stays `StoreFailure.storeUnavailable(op)`.
-- ADR-EA-023: SAML and SCIM are separate packages that sit on organization; this strengthens, not changes, that.
+**Package direction.** `saml -> organization` (exists). Nothing imports `@awthaq/organization/records` from `src`. `organization` still imports no SAML type: the lifecycle read returns `{ protocol: string, connectionId, organizationId }`.
 
-**Behaviour changes that unification forces (need explicit user decisions and BEH revisions):**
-1. SAML `create` uses `directory.find` (a **suspended** organization may register a SAML connection) while OIDC uses `findActive` (refuses). BEH-EA-237 says a suspended organization refuses organization-scoped access. Unifying on `findActive` changes SAML.
-2. SCIM `createConnection` checks nothing; a nonexistent organization produces an orphan connection that can never authenticate.
-3. OIDC `update` gates on active organization; SAML `update` and both `remove`s do not.
-4. The OIDC gate message "the organization does not exist" is also returned for a *suspended* organization.
-Each is a spec revision (`29-saml-sp.md` BEH-EA-318, `30-scim.md`, `35-organization.md`) plus a BDD scenario.
-
-**New files:** one module in `organization/src/` (+ a unit test with in-memory `DomainClaims`). **Modified:** `OrganizationSystem.ts` (services and layer), `OrganizationConnections.ts`, `DomainClaims.ts` (`withClaim`/`withRelease` move behind the module; the existing `DomainClaims.test`), `index.ts` (drop `DomainClaims` root export), `records.ts` header comment, `saml/SamlConnections.ts`, `saml/Saml.ts` (`samlOrganizationDeletion`, `usableConnection`), `scim/ScimConnections.ts`, `scim/Scim.ts`; possibly `SamlRecords.ts`/`ConnectionRecords.ts` if the per-protocol `*DomainTaken` plumbing changes (this is why 2 precedes 7).
-
-**Circularity:** `saml`/`scim` -> `organization` exists. The module must be generic over the protocol's records and error type; any `import type` of `SamlRecords` into organization would be a type-level cycle that `pnpm circular` rejects.
-
----
-
-### Candidate 3: test-host composer for the BDD Worlds
-
-**Premise correction.** ADR-EA-044 decision 6 is already honoured: "`TestAuth.layer` is this module over the test ports". 37 `features/step-definitions` files call `TestAuth.layer`, 22 call `TestAuth.serve`, 12 hold a `TestAuth.lazyApp` cell (`features/STYLE.md`: "A World that serves an `Auth.make` composition holds exactly one `TestAuth.lazyApp` cell, named after the World"). The Worlds that "re-assemble layers by hand" are the five that carry an explicit header exemption ("Hand-wired on purpose", "plan 08 exemption"): `QadiBridgeWorld`, `AuthenticationWorld`, `TenancyWorld`, `ContractStratumWorld`, `CsrfWorld`. Those test pieces beneath composition and must stay out of scope.
-
-What actually repeats across the 37 (read in Saml, Scim, Admin, Jwt, Organization): a `buildLive` that wraps `TestAuth.layer(built, { services, ... })`, then `provideMerge` of a log-capture `Logger.layer`, a `TestClock.setTime` layer (29 files touch `TestClock`), `RequestContext.RequestContextLive` (5), then `TestAuth.serve`, an `AppHandle { run }` shaped the same way, and the `lazyApp(options, build, { name })` wiring.
-
-**Owner (recommended): `features/step-definitions/shared/`**, built **only on the public `@awthaq/test` barrel**, preserving the one-lazyApp-cell convention and `LeakGuard`. Reason: it carries BDD conventions (World name, observation capture, option Refs); `@awthaq/test` is deliberately plugin-agnostic (its header says it "does not depend on `roles` (or any other plugin package)"). **Open decision:** package suites in `packages/*/test` (organization 21 files, saml 14, password 14, ...) repeat the layer+serve pattern too. If the same shape is wanted there, the generic half (layer + serve + clock + capture + run handle) belongs in `@awthaq/test`, and only the World-lifetime half stays in `features/shared`. Decide before building; the safe default is features-only first.
-
-**Dependency category:** local-substitutable (the in-memory host is the substitute for the production host).
-
-**ADRs:** ADR-EA-044 (extended, not contradicted: the composer must be `TestAuth.layer` and not a second derivation); ADR-EA-054 (the base provides `TestMailbox`; a composer must not re-provide `Mailer`/`SmsSender` or expose `sent`; port observation is `TestMailbox.Mailbox`); ADR-EA-010 (ports are host-provided: a composer must keep a missing port a compile error rather than defaulting). `pnpm circular` does not see `features/`; the gate for this change is `pnpm test:bdd` plus `pnpm --filter @awthaq/features typecheck`, and `@awthaq/features` `tsconfig.json` `paths` already map every package.
-
-**New files:** one module in `features/step-definitions/shared/`. **Modified:** up to 37 World files (mechanical, one at a time), `shared/Harness.ts` (it already holds `cheapArgon2id`, `awaitCondition`, named registry). No spec change; `features/traceability.md` untouched unless a scenario moves.
-
----
-
-### Candidate 4: split `packages/test/src/TestAuth.ts` by concern
-
-**Owner: `@awthaq/test`, internal.** Public surface unchanged: `packages/test/src/index.ts` keeps `export * as TestAuth from "./TestAuth.ts"`, and `TestAuth.ts` becomes the barrel that re-exports sibling modules. The package has a single `.` export, so no `exports` map change. `src/internal/` already exists (`foundation.ts` exists precisely so "`TestAuth` and `RecordsContract` [share it] without either importing the other").
-
-**Concern map of the 1869 lines (verified with `grep` of top-level declarations):**
-
-| Concern | Lines | Contents |
-|---|---|---|
-| composition | 138-428 | `layer` (3 overloads), `testPorts`, `makeLayer`, `CommonOptions`, `withRequest`, `withoutRequest`, `TestCsrfConfig`, `recordModes` |
-| session and CSRF minting | 430-540 | `signInAs`, `sessionSetCookie`, `csrfToken`, `csrfSetCookie` |
-| app harness | 541-935 | `App`, `serve`, `listen`, `withApp`, `lazyApp`, `openApps`, `buildContext` |
-| small doubles | 940-995 | `encryption`, `httpClient`, `throwingFramework` |
-| contract runner | 996-1861 | `runPluginContractTests` (~440 lines), `migratedSchema`, `applyMigrations*`, `declarationProblems`, `ownershipViolations`, `recordsParityProblems`, re-exports of `runSealedColumnTests`/`runTenantIsolationTests` |
-
-**No existing back-edge:** nothing imports `TestAuth.ts` from `RecordsContract`, `StoreContract`, `SealedConformance`, `TenantConformance`, `TestSql`, `RedactionGuard`, `LaggingReplica`, `Rendezvous`, `SignInProbe` or `TestMailbox`. The legal DAG is: composition <- minting, composition <- app harness, {composition, app harness} <- contract runner; `TestSql` and `RecordsContract` stay below. The contract runner must not be imported by composition (keep `foundation.ts` as the shared floor).
-
-**Overlap to resolve:** `migratedSchema`/`applyMigrationsOn` (`TestAuth.ts:1113-1185`) call `TestSql.schemaOf` (`TestSql.ts:349`) and add the ledger ritual. The split should leave `schemaOf` as the structural reader and keep only the apply-twice logic in the contract-runner module.
-
-**Prune candidates (single-user exports):** `buildContext` and `openApps`; grep before deleting (knip is configured; `features` is an entry). `TestAuth.app` is documented as "a deprecated adapter until plan 34 ticket 21".
-
-**ADRs:** ADR-EA-044 decision 6 and ADR-EA-054 (TestMailbox provided by the base) are untouched. BEH-EA-193-200, 331-333, 336, 342, 351-354, 357 name `packages/test/src/TestAuth.ts` as their implementation in `spec/behaviors/25-testing-harness.md` (L313, 336, 356, 372) and `spec/traceability.md` (L51, 336-338). Check 10 of `check-drift.mjs` requires cited test paths to exist, so **keep the test file names** (`TestAuthLifetime.test.ts`, `TestAuthLazy.test.ts`, `TestAuthListen.test.ts`, `TestAuthHost.test.ts`); update only the implementation cells.
-
-**New files:** 4-5 modules under `packages/test/src/` or `internal/`. **Modified:** `TestAuth.ts` (barrel), the two spec files above. **Consumers unaffected:** 103 files import `TestAuth.<name>`.
-
----
-
-### Candidate 5: CLI plugin views behind `Output.report`, delete `ConfigList`
-
-**Owner: `@awthaq/cli`, internal.** No other package depends on cli.
-
-**State (verified):** `Output.report(value, render)` handles only `--json` (L80-85). `Plugin.show` (`Plugin.ts:255-288`) re-implements the json/text split four times (hooks, rules, events, graph) with `out.document` / `Effect.forEach(render, out.line)` and adds `dot`. The `format` choice is a **per-command** flag (`Cli.ts:187`, `text | json | dot`) that `Plugin.show` ORs with the global `out.json` (`options.format === "json" || out.json`). That OR is the real leak: `Output.json` and `--format json` are two ways to say the same thing.
-
-**ConfigList:** 28 lines (`ConfigList.ts`), `show` = `Doctor.configContext` + `EffectiveConfig.read` + `Output.report`. It is **publicly exported** (`cli/src/index.ts:12`, `export * as ConfigList`), used once in `Cli.ts:152` and once in `cli/test/Doctor.test.ts:237`. Deleting it is a breaking export change (ADR-EA-034 pre-1.0: allowed, needs a changeset with a `Migration:` section). Spec references to update: `spec/behaviors/26-cli.md` L46 and L398 ("`@awthaq/cli` `ConfigList.ts`").
-
-**Seam:** `Output` is a genuine two-adapter seam (`layerConsole`, `capture`), and the existing `Inspection.test.ts` already pins every `Plugin.show` mode through `capture`. Recommended end state: the global/`--format` resolution happens once where `Output` is bound (`Cli.ts` `withOutput`), so `Output.json` is the single truth, and `dot` is the one view-specific format owned by the graph view. Each view is `{ value, render [, dot] }` data plus one report call.
-
-**ADRs:** ADR-EA-027 (CLI on `effect/unstable/cli`: commands stay `Command.make`, unchanged); BEH-EA-201/225 (no secret values; one JSON document; a failure document has the same `_tag` and exit code); BEH-EA-208 class 1 (manifest-only commands never build a layer). None is contradicted. `plugin list` (no flags) prints `order. id` lines in text but the full `GraphNode[]` in JSON; that asymmetry is observable and must survive.
-
-**New files:** a views module in `cli/src/`. **Modified:** `Plugin.ts` (render/format branches out), `Output.ts` (only if `report` gains view/format awareness), `Cli.ts` (3 inline lines replace `ConfigList.show`; format resolved at `withOutput`), `index.ts` (drop `ConfigList`), `Doctor.ts` (export shape of `configContext`/`descriptorsOf` unchanged), `test/Doctor.test.ts`. **Deleted:** `ConfigList.ts`.
-
----
-
-### Candidate 6: a single table catalogue
-
-**Premise correction.** The review says core "rebuilds `coreTables`" and cli "re-maps tenancy". Verified:
-- `core/Auth.ts:779` builds `coreTables` as the concatenation of `TenantScope.partitionedTables` and `TenantScope.directoryTables` (imported from sql). That is consumption, not re-derivation.
-- `cli/Plugin.ts:57-68` `describeTenancy` is a **presentation formatter** for a plugin's `TableDeclaration`; cli imports `TenantScoped` as a type only (sql is a cli devDependency). It does not know core tables.
-- The one true hand-copy is `test/src/LaggingReplica.ts:31` (`coreTables`, a six-name list with the comment "The core tables `@awthaq/sql`'s `CoreMigrations` creates").
-- The catalogue is **incomplete**, which is the real defect: `CoreMigrations` also creates `auth_relay_cursor`, and `RateLimiterStoreSql` creates `rate_limit_buckets`; neither is in `partitionedTables`/`directoryTables`, so `Auth.checkTenancy` refuses a plugin `Derived` table whose parent is either one (`UnknownParent`, `Auth.ts:886`), and nothing states their tenancy. `CoreSealedColumns` (six columns on `users`/`sessions`/`accounts`) is a second per-table list, and `SealedColumn.Deployed` (three vs six with `encryptPii`, ADR-EA-019 revision 1.3) a third.
-
-**Owner: `@awthaq/sql`** (stratum 3), next to `CoreMigrations`, `TenantScope` and `CoreSealedColumns`. This is the only stratum that (a) owns the DDL, (b) is importable by `core` (permitted direction), (c) is importable by `test` (existing dependency), and (d) does not require `sql` to import `core`. Putting it in core would make `sql/TenantScope.enableRls` unable to read it (sql must not import core: the cycle ADR-EA-041 (a) rejected). cli should receive it through core's `Auth.Built`/manifest, **not** by promoting `@awthaq/sql` from devDependency to dependency (a `package.json` and `pnpm workspace:check` change that buys nothing).
-
-**Dependency category:** in-process (static data plus pure checks).
-
-**ADRs and the boundary that matters:**
-- **ADR-EA-004** retired a bespoke "schema intermediate representation (IR) ... a closed `ColumnType` union with per-dialect rendering". A catalogue must stay a list of **table identity, owner, tenancy kind and sealed columns**, and must not grow column types or DDL rendering, or it reintroduces the rejected design. State this as an explicit rule in the plan.
-- ADR-EA-018 decision 4: `users` and `accounts` are the global identity directory (RLS opt-in via `includeDirectory`); decision 5: RLS is opt-in; decision 10: plugin tables declare tenancy as Partitioned/Keyed/Derived/Global. The catalogue must reuse `TenantScoped.Tenancy`/`TableDeclaration`, so core tables and plugin tables are declared in the same vocabulary. Expect `TenantScope.DeclaredTable` (an RLS-module type that `core/Auth.ts` already treats as the declaration type) to move to the catalogue.
-- ADR-EA-019 revision 1.3 (`Deployed` is built from the same options that choose the repositories).
-- ADR-EA-041 decision 5 (adapters stamp tenant through `Tenant.stamp`, seal through `SealedColumn`): the catalogue records *what*, the adapters keep *how*.
-
-**Relationship to candidate 5:** only a file-level one (`cli/Plugin.ts`). Do 5 first; leave `describeTenancy` in the cli view as presentation. No catalogue-to-cli dependency is required.
-
-**Relationship to candidate 7:** none required. A plugin's table declaration still comes from `AuthPlugin`'s `tables` option; the memory/SQL scaffold consumes `TenantScoped.visibility/predicate/stamp`, not the catalogue.
-
-**New files:** one module in `sql/src/` (+ `sql/src/index.ts` export). **Modified:** `TenantScope.ts` (`partitionedTables`/`directoryTables` derive from it; `coverage` reads it), `CoreSealedColumns.ts`, `core/Auth.ts` (`coreTables` and the `UnknownParent` check), `test/src/LaggingReplica.ts`, `spec/overview.md` stratum 3 row, ADR-EA-018/019 revision notes. Tests: `sql/test/TenantScoped.test.ts:167-170` pins both lists.
-
----
-
-### Candidate 7: shared record-store scaffolding (16 `*Records.ts`)
-
-**Verified inventory:** 16 files, 10,575 lines, 55 `layerMemory` references (several files hold more than one store: `jwt` 9, `saml` 8, `webhooks` 7). Only **5 of 16** have started the ADR-EA-041 decision 5 `SqlStore` shape (`InvitationRecords`, `MembershipRecords` (3 uses), `OrgRoleRecords`, `TeamRecords`, `WebhookRecords`); the other 11 still pipe each method through `StoreFailure.orStoreUnavailable`, which ADR-EA-041 describes as "the same classification without the retry". So the SQL substrate (`SqlStore`, `StoreFailure`, `TenantScoped`, `SealedColumn`, `Models`, `SqlDdl`) **is already shared scaffolding**. What is missing is the memory twin and the per-dialect row/DDL glue.
-
-**Owner:**
-- Memory-side scaffolding (a keyed in-memory table with tenant visibility and ordered listing, over `Ref`): **`@awthaq/ports`**, because `ports` is where ADR-EA-041 decision 3 puts every `Ref` adapter and it is below `sql`. It builds directly on candidate 1's page assembly and comparator.
-- SQL-side scaffolding (the remaining pieces of the adapter recipe, e.g. a dialect row helper, bringing the 11 stragglers onto `SqlStore.make`): **`@awthaq/sql`**, extending `SqlStore.ts`/`Models.ts`. Do not create a "memory helper" in sql: ADR-EA-041 alternative (b) rejected "a KV backend would depend on a package named `sql`".
-- Contract runner: stays `@awthaq/test` `RecordsContract` (already shared; nothing to extract).
-
-**Dependency category:** local-substitutable (each store's `layerMemory`/`layerSql` pair behind one `*Shape`).
-
-**ADRs that constrain the design (all quoted from the ADR text):**
-- ADR-EA-041 decision 9: "An invariant a system module relies on across rows or across a read ... is enforced by the primitive that writes: one `Ref.modify`, or one conditional statement ... or one transaction holding `SqlStore.atomically(sql, key)`." A memory scaffold that offers `get` then `set` as separate effects would silently break the memory twin's role as the executable statement of atomicity. The scaffold must expose a single read-modify-write primitive over the `Ref` and must not let a domain body compose two.
-- ADR-EA-041 decision 9 also: every operation carries a `RecordsContract` verdict, "an operation without a verdict does not compile." The scaffold cannot generate operations; bodies and verdicts stay per store.
-- ADR-EA-040: records are not a public module; `organization/records` subpath and `RecordsBoundary.test.ts` stay.
-- ADR-EA-054 decision 1 ("A port's interface holds only what a production adapter implements and production code calls") applies by analogy: a memory scaffold must not grow a test-only `snapshot`/`rows` on the record `Shape`. Test observation belongs in `@awthaq/test`. Existing precedent for a test seam in a bundle: `MemoryEnvelopes`, which the bundle projects away.
-- ADR-EA-004 revision 1.3: "`SqlModel.makeRepository` and `SqlSchema` are used inside each store and record adapter; no repository is a public module."
-- **Plan 24 Track A is still an unresolved option.** `.planning/24-memory-records-over-sqlite/PLAN.md` keeps a spike "SQL over SQLite `:memory:` as the memory adapter", which would delete every `Ref` twin; its Track B was subsumed by plan 25 and ADR-EA-041 decision 9 states each plugin store "keeps its two adapters". Building memory scaffolding presupposes Track A is dead. ADR-EA-046 is reserved for it. **Resolve this explicitly before starting candidate 7** (record "Track A closed" in a decision or an ADR-EA-041 revision note), otherwise the work can be invalidated.
-
-**Honesty about the payoff:** the review's own risk ("bodies are domain-specific, so the shared part may be thin") holds. Read of `MembershipRecords`, `OrganizationRecords`, `ImpersonationRecords`: the repeated memory parts are the `HashMap` state, tenant visibility filtering, sort-and-page, not-found `Result` plumbing; the invariants (last owner, quotas, team forest) are exactly the parts that must stay hand-written. Expect to migrate stores in tickets of one file each and stop where the scaffold stops paying.
-
-**Files:** new modules in `ports/src/` and `sql/src/`; modified: all 16 `*Records.ts` (incrementally), `ports/src/index.ts` and the overview `surface:ports` block, `docs/plugin-authoring.md` ("Record stores and bundles", the checklist items 4 and 10), and the working template `examples/plugin-template/` (`Template.ts` ships `layerMemory`/`layerSql`, exercised by tests).
-
----
-
-### Candidate 8: fold the credential registry / source parsing in `server/Credentials.ts`
-
-**Owner: `@awthaq/server`, internal.** `Credentials` is already the single module ADR-EA-042 decision 1 requires ("One module, `Credentials`, in `@awthaq/server`"); the work is physical, not an interface change.
-
-**Verified structure (678 lines):** resolver (45-110), claimed-credential registry (117-260), source/carrier parsing (265-320), tiers (325-345), the `Scope` seam (346-400), `make` (442-587), the two scopes (588-678).
-
-**Constraint that limits "internal":** the registry is **not** internal. `@awthaq/api-key` (`ApiKey.ts:605-662`, two contributions) and `@awthaq/jwt` (`Jwt.ts:436-453`) `yield* Credentials.CredentialResolvers` and call `Credentials.contribute(carrier, ...)`; `AuthHost.ts:131` provides `CredentialResolversLive`. That is ADR-EA-012's aggregating-registry seam: "any number of plugins add a credential type with `contribute` and a Layer alone, without editing `@awthaq/api` or this package." Its public surface (`CredentialResolvers`, `contribute`, `CredentialResolversLive`, `ClaimCarrier`, `CredentialResolverContribution`, the two errors) must stay on the `Credentials` namespace. What can go internal is the registry **implementation** (the freeze/duplicate/order bookkeeping), `findClaim`/`resolveClaimed`, the `bearerCredential` parser and the memo plumbing. Actually-used public names from tests and adapters (grep): `fromRequest` 21, `userTier` 19, `make` 19, `httpScope` 19, `contribute` 13, `machineTier` 9, `CredentialResolversLive` 9, `resolve` 4, `presented` 3, `collecting` 3.
-
-**ADRs:** ADR-EA-042 stays valid as written (decisions 1-9). Decision 3 (Path A keeps one handler per declared scheme and calls `step`; the optional tier, Path B and the web adapter call `resolve`), decision 6 (claimed credentials join the per-request memo), decision 8 (cookie naming lives in `@awthaq/api`) are behaviour that tests pin (`Credentials.test.ts` 23 request shapes x 3 tiers, `CredentialResolvers.test.ts`, `Authentication.test.ts`). The review itself says "ADR-EA-042 just landed; reopening it needs real friction." The honest framing: this is a locality move with the same pattern as candidate 4 (public barrel preserved, parts under `internal/`; `server/src/internal/` already holds `BrowserPage.ts`, `SessionCookie.ts`, `SessionDto.ts`). Update ADR-EA-042 only if the file layout is cited (it names `Authentication.ts`, not `Credentials.ts` internals).
-
-**New files:** 3-4 under `server/src/internal/` (registry, source, memo/scope). **Modified:** `Credentials.ts` (barrel), spec cells that cite `Credentials.ts` as an implementation. No other package changes. `pnpm circular`: server-internal only; the existing `Authentication.ts -> Credentials.ts` edge remains one-way.
-
----
-
-## 3. Dependencies between candidates
+**Data flow after.**
 
 ```
-                     4 (TestAuth split) ───────► 3 (Worlds composer)       soft, ordering only (see below)
-                     5 (CLI views) ───────────► 6 (catalogue)               file overlap cli/Plugin.ts only
-   1 (keyset) ───────────────────────────────► 7 (record scaffolding)       hard: 7's memory half builds on 1
-   2 (connection lifecycle) ─────────────────► 7                            ordering: both edit SamlRecords/ConnectionRecords/ScimRecords
-   8 (Credentials split)                                                    independent
-   6 (catalogue)                                                            independent of 7 (no shared file)
+POST /auth/sso/start { email }
+  -> Sso.discoverAll
+       -> lifecycle.routes(domain)            [organization_domain_claim, one read, cross-org witness]
+            -> [{ org, protocol:"saml"|"oauth", connectionId }]   ordered by a declared order
+       -> map to SsoRoute (saml login URL | oauth authorize URL), preferred protocol first
+connection create/update/remove
+  -> lifecycle.{create,update,remove}: gate -> claim (owner PK decides cross-org race) -> connection row write
+     (no per-protocol domain rows, no `previous` from the caller)
 ```
 
-| Pair | Relationship | Evidence |
+**Migrations (3, forward-only).**
+1. `organization`: add `UNIQUE (domain, protocol)` on `organization_domain_claim` (safe: the per-protocol `UNIQUE(domain)` already held and the table was backfilled from it). Assert parity first.
+2. `organization`: assert every `organization_oauth_connection_domain` row has a matching claim row, then drop it. Refuse with an actionable message otherwise (the pattern of `claim_saml_connection_domains`, `Saml.ts:340-361`, which already refuses with a clash list).
+3. `saml`: same parity assertion, then drop `saml_connection_domain`. It reads `organization_domain_claim`, so it already runs after organization's migrations by link order (`dependsOn`).
+Pre-1.0 and unpublished: one release is fine. If any deployment exists, split expand/contract (release N stops reading the old tables, release N+1 drops them) because a rolling deploy otherwise has old pods reading dropped tables. Do not edit the shipped migrations.
+
+**ADRs touched.** ADR-EA-040 (rev note: lifecycle gains the read side; `DomainClaims` stays off the root export; `RecordsBoundary` unchanged), ADR-EA-023 (decision 4 text says `Sso` routes through the two connection stores: revise), ADR-EA-041 decision 9 (claim lock key convention retained, new read verdicts), ADR-EA-018 decision 10 (two table declarations removed), ADR-EA-004 (forward-only migration, `SqlDdl` tokens). BEH-EA-317, 318, 245, 235, 237. Not touched: ADR-001, ADR-010.
+
+**Traps (HIGH).**
+- **Behaviour change hidden in the drop.** Same-organization, same-protocol, same-domain on two connections is impossible today and becomes legal if only the claim PK remains. Decide it: recommended keep the rule (`UNIQUE(domain, protocol)`, surfaced as the protocol's existing `taken` error through `DomainClaimTaken`), so `Sso`'s "one connection per protocol" assumption and `discover` determinism survive.
+- **The memory twin loses its domain index.** `ConnectionRecords.layerMemory`/`SamlRecords.layerMemory` kept `emailDomains` on the row; after the change the memory `DomainClaims` is the only state, so the lifecycle's compensation path (memory has no transaction) is the single thing keeping claim and row consistent. Keep the existing "memory twin compensates" tests and extend them to the new read.
+- **`Sso` is unauthenticated and rate limited** (`RateLimits.rule` on `start`); the routing read must stay a single indexed query and keep the uniform `SsoNotFound` answer (no oracle for "domain claimed by a suspended organization"). Decide whether `routes` hides suspended organizations (today `findActive` is applied only on create/update/refresh, not on discovery).
+- **Hot path**: `emailTrustOf` now costs one extra query per SAML callback.
+
+### Candidate 3: live-organization write gate
+
+**Seam.** One primitive: "run this write under a lock that organization deletion also takes, and re-check the organization is live inside the lock". The primitive is an `OrganizationRecords` adapter operation (`lockLive`, SQL: advisory lock then read; memory: read) so only the records module holds a `SqlClient`; an exposed service method wraps it in a transaction through the `SqlTransaction` port (`pnpm check:transactions` forbids a bare `sql.withTransaction`).
+
+**Today (verified).** `OrganizationDirectory.requireActive`/`findActive` is a check-then-act read before the write, in `OrganizationMembers` (add, setRoles, remove, list...), `OrganizationTeams`, `OrganizationInvitations`, `OrganizationRoles`, `OrganizationAuthority`, `internal/access.ts` (the authorization proof, step 1), SCIM token auth and `Saml.ts:832`. Only the connection lifecycle re-checks under a lock: `create` calls `requireActive` again after `claim` holds `organization_domain_claim:org:<id>`, and the deletion takes that lock only because `claimsOnOrganizationDelete` (`order: -1`) calls `releaseAllForOrganization`. No table has a foreign key (`grep REFERENCES` over `packages/*/src` returns nothing), so the database cannot reject an orphan child either. `OrganizationDirectory.delete` removes members, invitations, teams, roles, active context, then contributions, then the org row; a child insert that passed `requireActive` before the delete committed lands after it.
+
+**Modules.**
+
+| Module | Change |
+|---|---|
+| `sql/SqlStore.ts` | MODIFIED. `atomically(sql, key)` is exclusive-only. Add a shared mode (`pg_advisory_xact_lock_shared`): writers take shared, deletion takes exclusive. Without it every child write of one organization serialises with every other, including bursty SCIM provisioning. Decision, recommended: shared writers, exclusive deleter; suspension takes no lock (a write that began before a suspension may legitimately finish; one that begins after sees it in the re-check). |
+| `organization/OrganizationRecords.ts` | MODIFIED. New operation `lockLive(organizationId)` -> `Option<OrganizationRecord>` (live = exists and not suspended) and `lockForDelete`. Key `organization_org:live:<id>` (the `<table>:<scope>:<id>` convention). RecordsContract verdict `atomic` with a `race` case; memory adapter pins the sequential answer (it has no lock; production runs on SQL, as the lifecycle header already says). |
+| `organization/OrganizationDirectory.ts` | MODIFIED. New member on the exposed service, e.g. `live(organizationId, refuse)(write)`: `SqlTransaction.withTransaction( lockLive; if None fail(refuse()); write )`. `delete` takes `lockForDelete` first inside its transaction, before `members.removeAllForOrganization`. Putting it on the already-exposed `OrganizationDirectory` adds no exposed tag, no `OrganizationSystem.services` change and no new import edge (alternative: a separate exposed `OrganizationLiveGate`, rejected as more surface for one method). |
+| `OrganizationMembers/Teams/Invitations/Roles` | MODIFIED. Replace the pre-check `requireActive` as the *authority* with the gate around the actual write (the pre-check stays only to order errors, exactly as decision 6 of ADR-040 and the existing comments say for other invariants). |
+| `OrganizationConnectionLifecycle.ts` | MODIFIED. `requireActive` (twice in `create`) becomes the gate; claim lock stays inside it. |
+| `scim/Scim.ts`, `ScimRecords.ts` | MODIFIED. SCIM calls the gate for `scim_resource` link/unlink that are not inside an organization system call's `attach`. SCIM's membership/team writes are gated once `OrganizationMembers`/`OrganizationTeams` are. |
+| `saml/Saml.ts`, `SamlSpKeys.ts` | Out of the stated scope; note `saml_sp_key` and `saml_session` writes are ungated children of a connection (an orphan after deletion is possible by the same logic). Record as a finding, do not widen silently. |
+| `organization/ActiveContextRecords` | Not listed; same shape of exposure (a session's active pointer to a deleted organization); deletion already clears it, the post-delete write is the gap. Record as a finding. |
+
+**Package direction.** No new edge. `scim`, `saml`, `admin` already require exposed organization services; `OrganizationDirectory` is imported by Members/Teams/Invitations/Roles/Lifecycle already (Directory sits below them, so no cycle). `sql` gains a mode, not a dependency.
+
+**Data flow.**
+
+```
+child write (member add, team create, invitation, role, SCIM link, connection create)
+  -> hooks / vetoes / limits (unchanged, outside the lock)
+  -> Directory.live(org, refuse)(write)
+        BEGIN (SqlTransaction)
+          lockLive(org)  = pg_advisory_xact_lock_shared('organization_org:live:<id>') ; SELECT org
+          None -> fail(refuse)              [OrganizationNotFound | protocol.refuse | InvalidScimConnection]
+          write                              [child's own lock, e.g. organization_membership:org:<id>, may follow]
+        COMMIT -> events released on commit (ADR-037)
+Directory.delete: BEGIN; lockForDelete(org) (exclusive, waits for writers); cascade; org row; COMMIT
+```
+
+**Lock order (must be written down and tested).** live gate first, then `organization_domain_claim:org:<id>`, then any per-store key such as `organization_membership:org:<id>`. Deletion takes the live lock first, so its later acquisition of the claim and membership keys cannot cycle with a writer that already holds live. Do not take shared then exclusive of the same key in one transaction (lock upgrade deadlocks between two holders): the lifecycle's claim lock is a different key for exactly this reason. Keep `organization_domain_claim:org:<id>` byte-identical: `DomainClaims.test.ts:58`, `OrganizationConnectionLifecycle.sql.test.ts:349` and `ScimConnectionGate.sql.test.ts:146` pin it with `waitForAdvisoryWaiter`.
+
+**Migrations.** None. Advisory locks are not schema. Existing orphans (children of already-deleted organizations) are not repaired by this change; a one-off audit query is a separate decision.
+
+**ADRs touched.** ADR-EA-041 decision 9 (a second lock key class and a shared mode: revision note; the "serialisation per scope" cost paragraph gains the live scope), ADR-EA-040 (decision 6 step 1 "the organization is active" is the authorization-time proof and stays a non-locking read; the gate is the write-time authority: say so in a revision note), ADR-EA-037 (gate runs inside the unit; events release on commit, so a refused write publishes nothing), ADR-EA-018 and BEH-EA-237 (suspension semantics), ADR-EA-028 (a lock wait that times out is `StoreUnavailable`, not a refusal), ADR-EA-024 (the re-check reads the primary, never a replica). BEH-EA-285, 317, 318.
+
+**Traps (HIGH).**
+- **Red test first, deterministic.** The race is "child insert passes the pre-check, delete commits, insert lands". On Postgres a plain `Effect.all` race is luck; use `@awthaq/test`'s `Rendezvous` or `waitForAdvisoryWaiter` (already used by the two PG lifecycle tests) to hold the write after its pre-check until the delete has committed. SQLite has one writer and the memory twin has no lock: both only pin the sequential answer, as `RecordsContract` already states.
+- **Hook and veto work must stay outside the lock** (ADR-EA lifecycle rule: no external IO under the lock; sealing happens in `prepare`). Take the gate at the write, not at the entry point.
+- **Throughput**: exclusive-only would serialise an organization's SCIM sync with its admin writes; the shared mode is the mitigation. Postgres queues new shared requests behind a waiting exclusive request, so a delete briefly blocks new writers (acceptable, human-rate).
+- Suspended and missing are one refusal (MTI-009); keep that equivalence in the gate's result so no existence oracle appears.
+
+### Candidate 4: event recorder in `@awthaq/test`
+
+**Seam.** `@awthaq/test` gains `TestEvents` beside `TestMailbox`: the same `waitFor` / `refute` / read-all interface, over a subscription to `AuthEvents`. ADR-EA-054 decision 2 is extended from "what was mailed" to "what was published".
+
+**Today (verified).** `features/step-definitions/shared/EventCapture.ts` (`captureEvents(into: Ref, keep?)`) is adopted by 4 Worlds (Admin, Password, Domain, Organization); its header records a real bug ("a publish that beats the subscription is gone"; fixed with `stream` + `startImmediately`) and that rebuilding it on `subscribe` + plain fork broke five AdminWorld scenarios whose steps read the Ref without polling. About 18 plugin and feature test files subscribe by hand (admin 5, password 4, two-factor, passkey, saml, webhooks, features `EventsSteps`, `ReactSteps`, `WebhooksSteps`), and `packages/core/test` has about 10 more. `TestAuth.layer` already runs `RedactionGuard.layerEvents` in its `decorate` slot, which subscribes to `AuthEvents` with the race-free `events.subscribe`.
+
+**Modules.**
+
+| Module | Change |
+|---|---|
+| `test/src/TestEvents.ts` | NEW. A `Recorder` service plus `layer: Layer<Recorder, never, AuthEvents>`: `subscribe` (registered at build, race-free), record into a `SubscriptionRef`, expose `events`, `waitFor(match, { nth, timeout })`, `refute`, with real-clock deadlines (suites run under `TestClock`; same rule as `TestMailbox`). Match by event definition (ADR-EA-049: `AuthEvents.is`/definition tag) or predicate. |
+| `test/src/internal/composition.ts` | MODIFIED. Provide the recorder in the same `decorate` slot as `GuardLive` so every `TestAuth.layer` composition has it for free, like `Mailbox` (BEH-EA-354). `Provided`/`Guarded` types gain the service. No second composer (ADR-EA-044). |
+| `test/src/index.ts` | MODIFIED. `export * as TestEvents`. |
+| `features/step-definitions/shared/EventCapture.ts` + 4 Worlds | MODIFIED then deleted. Keep an eager-read adapter if steps read without polling, until each step is converted to `waitFor`; `world-table.steps.test.ts` guard (`scaffolded` Worlds must call `captureEvents(`) must be updated in the same commit. |
+| plugin tests (admin, password, two-factor, passkey, saml, webhooks) | MODIFIED. Replace hand subscriptions. |
+| `core/test`, `server/test` | NOT migratable without a dev-dependency edge `core -> test` (a cycle with `test -> core`; `tsc -b` project references and `workspace:check` are the likely failure points, `pnpm circular` is not because it scans `src` only). Recommended: leave them, or add a 20-line local helper in `core/test/support/` next to `eventSamples.ts`. Say so in ADR-054's revision note. |
+
+**Package direction.** `test -> core` (exists). Plugin test packages already list `@awthaq/test` as a devDependency (admin, password, two-factor, passkey, saml, scim, webhooks, organization...). No new edge.
+
+**Data flow.** `AuthEvents.publish/emit` (audit row inline, lane per ADR-037, then bus) -> `events.subscribe` stream -> recorder `SubscriptionRef` -> test `waitFor`. Only committed events reach the bus (events are released on commit), so "no event for a refused or rolled-back write" is assertable for candidates 2 and 3 (`refute`, a real-time window, not a proof: ADR-054's own caveat).
+
+**Migrations.** None.
+
+**ADRs touched.** ADR-EA-054 (revision: decision 2 gains events; negative consequence restated for `core`/`server`), ADR-EA-049 (the recorder reads by definition), ADR-EA-029 (payloads carry declared `pii` fields: failure text must name the tag, position and count, never the payload, as `TestMailbox`'s EOTS-010 rule does), ADR-EA-044 (rides the existing slot, no second host composer), ADR-EA-037. Not touched: ADR-010 (the recorder is not a port; key `awthaq/test/...`).
+
+**Traps.** Reading right after a request without waiting is the known failure (five AdminWorld scenarios): the recorder must offer a `waitFor` and a flush-style read, and conversion of those steps is per-step work. A bounded bus drops under overload (`droppedCount`): a recorder that silently misses an event would be a flaky test; surface `droppedCount` in its failure text.
+
+### Candidate 5: tenancy catalogue in `@awthaq/sql`
+
+**Seam.** One module in `@awthaq/sql` takes the composed plugin declarations and returns both the validation result (today `Auth.ts checkTenancy`) and the RLS coverage plan (today `TenantScope.coverage`), over the `CoreTables` catalogue v1.0 built. `Auth.make` only calls it and maps violations to `TenancyDeclarationInvalid`.
+
+**Today (verified).** `declaredTenancy` and `checkTenancy` (Auth.ts:781-908: `Identifier`, `UnknownParent`, `GlobalParent`, `Cycle`) walk `plugin.tenancy`; `TenantScope.coverage` (TenantScope.ts:99-152) re-walks the same list with its own Derived-through-covered-parent loop; `TenantConformance.ts:95` and `internal/contractRunner.ts:243` each rebuild "plugin.tenancy -> declared tables" a third and fourth time; `cli/Plugin.ts` formats it a fifth. `core/test/AuthTenancy.test.ts` and `sql/test/TenantScoped.test.ts` ("TenantScope.coverage") test the halves separately.
+
+**Modules.**
+
+| Module | Change |
+|---|---|
+| `sql/src/TenancyCatalogue.ts` | NEW. Input: `ReadonlyArray<{ id, dependsOn: ReadonlyArray<{ id }>, tenancy?: Record<string, TableDeclaration> }>` (structural; `AuthPlugin.Any` satisfies it, as `TenantConformance` already relies on). Output: `declared` (what `auth.tenancy` is), `violations` (plain data: plugin, table, cause, detail), `coverage(options)`. Uses `CoreTables.isStamped`. |
+| `sql/src/TenantScope.ts` | MODIFIED. `coverage` delegates; `DeclaredTable` moves to the catalogue and is re-exported from `TenantScope`, so the catalogue never imports `TenantScope` (`pnpm circular` counts the type import). `enableRls` unchanged. |
+| `core/src/Auth.ts` | MODIFIED. Delete `declaredTenancy`/`checkTenancy`/`IDENTIFIER`; call the catalogue; throw `TenancyDeclarationInvalid` (class and `cause` union stay in core, exported error surface unchanged). `Built.tenancy` keeps its array type; changing it is a breaking `enableRls({ plugins: auth.tenancy })` change, so do not. |
+| `test/src/TenantConformance.ts`, `internal/contractRunner.ts`, `cli/src/Plugin.ts` | MODIFIED. Consume the catalogue's `declared`. |
+| tests | `AuthTenancy.test.ts` moves (or is re-pointed) to the catalogue; add a snapshot over the real plugin set so declaration drift is visible. |
+
+**Package direction.** `core -> sql` exists; `sql` imports only `ports`/`api`. `cli` imports sql types only (dev). No edge added.
+
+**Data flow.** `Auth.make([...plugins])` -> `TenancyCatalogue.make(plugins)` (throws/returns violations at link time) -> `Auth.Built.tenancy` (declared array) -> operator passes it to `TenantScope.enableRls({ plugins })` -> `coverage()` (same catalogue code) -> DDL. One walk, one place.
+
+**Migrations.** None.
+
+**ADRs touched.** ADR-EA-018 decision 10 (plugin declarations; where validation lives), BEH-EA-328 (the link-time check), ADR-EA-004 (catalogue keeps "no column types or DDL"; unchanged), ADR-EA-024 (`replicated` meaning unchanged), ADR-EA-005 (static composition: the check stays at link time). Not touched: ADR-001/010/040.
+
+**Traps.** The two existing walks differ subtly and a merge must keep each behaviour: `UnknownParent` is visibility-scoped (own plugin, `dependsOn`, or a stamped core table) while the `Cycle` walk and the coverage loop look parents up by bare table name across all plugins. Table names are not namespaced by rule, so a cross-plugin name collision is currently undefined behaviour; do not add a new refusal inside a "pure refactor" (decide it separately). Candidate 2 removes two Derived/Keyed tables, so land 5 first and 2 then simply shrinks declarations.
+
+### Candidate 6: Credentials resolves a whole request in one call
+
+**Seam.** `server/Credentials` gets one entry point for a framework call: given a request `Source`, a tier and an option for user facts, it returns principal, session, optional user, and the rotation to deliver (already rendered), over `presented` + `collecting` + `resolve` + `SessionCookie.render`. `@awthaq/web`'s `resolveCookies` shrinks to parsing the cookie header and mapping the result to its `Session`.
+
+**Today (verified).** `web/src/Session.ts resolveCookies` re-implements assembly that belongs to Credentials: it decorates `Credentials.PrincipalResolver` with a `Ref`-capturing wrapper (RSC-007) to get the user beside the principal, provides that wrapper to `Credentials.make`, builds `presented`, runs `collecting`, selects "its own" rotation by session id, and renders the cookie. `PrincipalResolverWithUserFactsLive` independently calls `users.findById` for `emailVerified`, so with the opt-in resolver one request costs two user reads. **Finding (code reading, not reproduced):** the wrapper's user read is `users.findById(...).pipe(Effect.option)`; `findById` fails with `UserNotFound | StoreUnavailable`, so `Effect.option` turns a user-table outage into `None`, and `resolveCookies` then returns `undefined` (signed out). The function's own header and ADR-EA-042 say a `StoreUnavailable` "propagates as a rejection". Write a red test for this first.
+
+**Modules.**
+
+| Module | Change |
+|---|---|
+| `server/src/internal/Request.ts` (name working) | NEW. The one-call entry. Internal modules must not import the `Credentials.ts` facade (v1.0 rule; `pnpm circular` counts type imports). |
+| `server/src/internal/Resolution.ts` | MODIFIED. The user-facts read becomes engine-owned and per-scope memoised with the same `once(...)` pattern as `sessionMemo`/`claimMemo`, so one request reads the user once for both `emailVerified` and the returned user. `StoreUnavailable` joins the outage record (MA-004). |
+| `server/src/internal/PrincipalResolver.ts` | MODIFIED, decision. Recommended: `resolve(session, facts?)` where `facts.user` is the memoised lazy read; `PrincipalResolverWithUserFactsLive` uses it instead of its own `findById`. A one-argument custom resolver still type-checks (additive for implementers); the two `features` steps that call `resolver.resolve(view)` pass no facts. Alternative: leave the service alone and accept two reads (rejected: it keeps the duplicate and the swallow hazard). |
+| `server/src/Credentials.ts` | MODIFIED. Re-export the entry; ADR-042 decision 2's `collecting` becomes an internal detail of it (keep it exported until a consumer audit shows none). |
+| `web/src/Session.ts` | MODIFIED. `resolveCookies` becomes: header parse + one call + map. `SessionServices` loses `Users.Users`/`PrincipalResolver` from its own signature if the entry carries them; `@awthaq/next`'s `SessionRuntime` type follows (public type change, changeset). |
+| `qadi/SubjectExtractor.ts`, `server/Authentication.ts` | UNCHANGED. They use `make`/`step`/`resolve` over `httpScope`; no user facts. Do not route them through the new entry. |
+| `features/` Authentication/SessionAssurance/QadiBridge steps | MODIFIED where they call `PrincipalResolver.resolve` or `Credentials.make` directly. |
+
+**Package direction.** No edge added: `web -> server`, `next -> server, web`, `test -> server, web`, `qadi -> server` all exist. Cookie *header parsing* stays in `web` (`CookieHeader.ts`), the edge-safe client stratum; the server module takes a `Source` (`cookie(name)`, `header(name)`) as `presented` already does.
+
+**Data flow.**
+
+```
+RSC / action / route: getSession(headers, runtime)
+  -> resolveSessionCookies(cookieHeader)            [React.cache dedup unit, unchanged]
+     -> Credentials.<one call>({ cookie: n => parse(header, n), header: () => undefined }, userTier, { userFacts: true })
+          presented -> impersonation cookie, session cookie (names from SessionCookieConfig, IC-007)
+          resolve (fall through on Unauthenticated; outage stops the chain)
+          per-scope memo: verify once, user read once
+          rotation: only the resolved session's own rotation, rendered under SessionCookieConfig
+     <- { principal, session, user: Option, rotated?: { token, cookie } }
+  -> Session { principal, user, session, rotated }   [None user = "session's user is gone" = undefined, as BEH-EA-185]
+```
+
+**Migrations.** None.
+
+**ADRs touched.** ADR-EA-042 (decisions 1, 2 and 7 restated; alternative (e) "a per-request whole-resolution memo: not needed" stays true, the per-credential memos suffice; revision note), ADR-EA-047 (the collecting scope claims nothing; unchanged), ADR-EA-028 (the user read's outage joins the MA-004 record), ADR-EA-044 (`AuthHost`/`AuthHttp`/`TestAuth` document `principalResolver`: wording follows the resolver change), ADR-EA-015 (both bridges resolve the same identity: Path B must stay on `resolve`), ADR-EA-045 (session verify and rotation contract). BEH-EA-065..072, 185. Not touched: ADR-001/010/040.
+
+**Traps.** (a) The swallow above: preserve "user gone" (`UserNotFound` -> undefined) but propagate `StoreUnavailable`, and pin both. (b) `rotated` must remain the *resolved* session's rotation only (a planted ordinary session in the impersonation cookie is collected but must be dropped; the current code filters by session id). (c) Anything that renders a cookie needs the runtime `Clock` and `SessionCookieConfig`: keep rendering inside the host's runtime (decision 7). (d) `PrincipalResolver` is an application override point: signature changes are public, changeset with `Migration:`.
+
+---
+
+## 3. Patterns to follow
+
+### Pattern 1: put the primitive in the adapter, the policy in the exposed service
+
+`lockLive` (adapter, holds `SqlClient`) vs `Directory.live` (service, holds `SqlTransaction`): the same split `DomainClaims` / `OrganizationConnectionLifecycle` already use, and the only shape `check:transactions` and `RecordsBoundary` allow. Reuse it for candidates 2 and 3.
+
+### Pattern 2: declare once, derive the rest, prove with the contract
+
+Candidates 1 and 5 both collapse "two or three hand spellings plus a pin test" into "one declaration, derived views, one contract". Land the derivation and its enforcement in the same phase; do not leave an allowlist open at phase close.
+
+### Pattern 3: red race test first, driven by a rendezvous
+
+Candidates 3 and 2 change concurrency. The Postgres interleaving is forced with `Rendezvous` / `waitForAdvisoryWaiter` and asserts counts (orphan rows = 0), as `OrganizationConnectionLifecycle.sql.test.ts` does; the memory twin gets the sequential assertion only.
+
+### Pattern 4: structural input across a stratum boundary
+
+Candidate 5 (and `TenantConformance` already) takes `{ id, dependsOn, tenancy }`, not `AuthPlugin.Any`, so the lower stratum never names a higher one's type.
+
+---
+
+## 4. Build order
+
+Constraint set: file overlap (organization cluster shares `OrganizationConnectionLifecycle.ts`, `DomainClaims.ts`, `ConnectionRecords.ts`, `SamlRecords.ts`), test-infrastructure dependence, risk, and the repo gates (`pnpm test`, `test:bdd`, `circular`, `spec:verify:strict`, `test:pg`, `tsc -b` before cross-package vitest).
+
+| Step | Candidate | Why here |
 |---|---|---|
-| 7 on 1 | **Hard.** 7's memory table needs the comparator and page assembly; 1 decides the ports-level home (pure module, `surface:ports` update) that 7 extends. Also 1 edits `ImpersonationRecords` and `OrganizationRecords`, two of 7's 16 files. | review: "Do candidate 1 first; it is the clearest slice of this." |
-| 7 on 2 | **Ordering.** 2 may change `*DomainTaken` plumbing in `SamlRecords`/`ConnectionRecords` and removes the `DomainClaims` root export; 7 later rewrites those files' memory sections. Doing 7 first means redoing the merge. | `SamlRecords.ts:145,379-409`; `ConnectionRecords.ts:101` |
-| 7 on plan 24 Track A | **Gate.** Track A would delete the memory twins that 7 scaffolds. | `.planning/24-memory-records-over-sqlite/PLAN.md` |
-| 3 on 4 | **Soft.** The barrel is stable, so 3 compiles against today's `TestAuth`. But 4 prunes `buildContext`/`openApps`, resolves `migratedSchema` vs `TestSql.schemaOf`, and decides which half (if any) of the composer is generic, so 3 should consume the settled surface. | `TestAuth.ts` section map |
-| 6 on 5 | **File-level only.** Both touch `cli/Plugin.ts`. 6 does not need cli at all if `describeTenancy` stays a presentation concern. 5 first. | `cli/Plugin.ts:57-68`, cli `package.json` (sql is dev-only) |
-| 6 on 7 | None. | |
-| 8 on anything | None. | |
-| 2 on 1 | None, but 2's SCIM/SAML list endpoints (if any page) should use 1's module when it exists; not a blocker. | |
+| 1 | **4 Event recorder** | Additive, test-package only, no production behaviour. Tests for 2 ("no event for a refused claim", BEH-EA-317) and 3 ("a refused gate emits nothing") are written against it; the 4-World migration and the 18 hand subscriptions can trail without blocking. |
+| 2 (parallel with 3) | **5 Tenancy catalogue** | Independent files (`sql/TenantScope`, `core/Auth.ts`, `test/TenantConformance`, `cli/Plugin`). Lands before 2 so the removal of two declared tables is validated by the one path and `AuthTenancy.test.ts` is moved once. |
+| 2 (parallel) | **6 Credentials one-call** | File-disjoint from everything else (server, web, next, features steps). Start with the red `StoreUnavailable` test. Order against 4/5 is free. |
+| 3 | **3 Live gate** | Fixes a correctness hole and fixes the lock hierarchy that 2 then builds on. Needs the red PG race test first and the `SqlStore` shared mode. Touches Directory, Members, Teams, Invitations, Roles, Lifecycle, SCIM, not the per-protocol domain code, so it does not conflict with 2's files except `OrganizationConnectionLifecycle.ts`. |
+| 4 | **2 DomainClaims only index** | Largest blast radius (3 migrations, record shape change in two plugins, Sso, ~40 tests). Goes after 3 so it builds on a settled lifecycle (gate, lock order) and after 4/5 so its tests use the recorder and its table removals go through the catalogue. It also simplifies the lifecycle (no `previous`). |
+| 5 | **1 One declared order** | Broadest (16 records modules, the contract, `KeysetSql`, `RecordsContract` public surface, plugin-authoring docs) and riskiest on Postgres collation. Last, on a settled shape: 2 has already deleted the domain-list orders and `findByDomain`, 3 has added `lockLive`, and 2's new by-domain claims read is declared once, compliant from the start. |
+
+**On the suggested "1 before 2".** The stated rationale (domain ordering pins go away) argues the other way: if 1 lands first it forces declared orders, contract cases and pin migrations for `sortedDomains`, `ORDER BY domain` and `findByDomain`, which 2 deletes in the next phase. The one argument for 1 first is that 2's new claims read is then born compliant; that costs one declaration retrofitted in step 5. If the user still prefers 1 first, split it: 1a (the `Keyset` order/declaration split, `KeysetSql.orderBy` without seek, the contract rule behind an explicit exemption list for `ConnectionRecords` and `SamlRecords`) before 2, 1b (adoption in the other 14 modules, remove the exemptions) after 2. That doubles the contract surface change, so it is not recommended.
+
+**Parallelism.** Steps 2 are three disjoint tracks if run by one executor sequentially (the v1.0 decision `workflow.use_worktrees=false` applies: one checkout, one `node_modules`). Steps 3, 4, 5 are strictly sequential (shared files).
+
+**Research flags for phases.**
+- Phase for 3: needs deeper research. Shared-vs-exclusive advisory lock choice, lock-order proof, deterministic race harness on Postgres, the suspension semantic, the memory twin's honesty.
+- Phase for 2: needs deeper research. Parity-assertion migration on both dialects, the `UNIQUE(domain, protocol)` decision, suspended-organization visibility in discovery, view composition for `emailDomains`, expand/contract if any deployment exists.
+- Phase for 1: needs deeper research on Postgres collation for non-id text keys and on the type-level way `Verdict` demands an order (conditional on the operation's return type). Rest is mechanical.
+- Phase for 6: needs a short design pass on `PrincipalResolver.resolve(session, facts?)` before coding; the rest is standard.
+- Phases for 4 and 5: standard patterns, unlikely to need research (read the `TestMailbox` and `CoreTables` precedents).
 
 ---
 
-## 4. Suggested build order
+## 5. Anti-patterns and `pnpm circular` rules
 
-Gate for every phase (from `.planning/README.md` and PROJECT.md): `pnpm typecheck && pnpm test && pnpm lint && pnpm knip && pnpm circular`; plus `pnpm test:bdd`, `pnpm spec:verify:strict`, and `pnpm test:pg` when a SQL adapter changes (1, 2, 6, 7). Each package-visible change carries a changeset with a `Migration:` section (ADR-EA-034).
+### Anti-Pattern 1: a cross-plugin table read to avoid an exposed method
+**What people do:** let `SamlRecords` read `organization_domain_claim` (a join) to rebuild `emailDomains`.
+**Why wrong:** breaks ADR-040's one-writer rule and `RecordsBoundary`; `saml` then depends on organization's schema, not its interface.
+**Do instead:** the lifecycle read side; the store view composes domains.
 
-**Wave A: locality moves with a preserved barrel (file-disjoint, may run in parallel).**
-1. **Candidate 8** (server `Credentials` split). Lowest risk; establishes the "barrel plus `internal/`" pattern.
-2. **Candidate 4** (`TestAuth` split). Same pattern; unblocks 3.
-3. **Candidate 5** (CLI views, delete `ConfigList`). cli only.
+### Anti-Pattern 2: an exclusive lock for every child write
+**What people do:** reuse `SqlStore.atomically` as is for the gate.
+**Why wrong:** serialises an organization's SCIM sync with every admin write.
+**Do instead:** shared for writers, exclusive for deletion.
 
-**Wave B: pure shared modules at the low strata.**
-4. **Candidate 1** (keyset). Touches ports, sql, api, core, admin, organization, webhooks; adds cases to `StoreContract`/`RecordsContract`. Needs `pnpm test:pg`.
-5. **Candidate 3** (Worlds composer), after 4. Pure `features/`, so it can also run beside Wave B.
+### Anti-Pattern 3: re-spelling an order next to its declaration
+**What people do:** keep a literal `ORDER BY` "because the join needs it".
+**Why wrong:** the exact drift candidate 1 removes (`localeCompare` vs `ORDER BY id DESC`).
+**Do instead:** `orderBy` from the declaration; if it cannot express the order, extend the declaration, not the query.
 
-**Wave C: behaviour-bearing consolidation.**
-6. **Candidate 6** (catalogue), after 5. Touches sql, core, test, spec.
-7. **Candidate 2** (connection lifecycle). Needs the four explicit behaviour decisions in section 2 before coding; revises ADR-EA-040 (note) and three behaviour files.
+### Anti-Pattern 4: `Effect.option` on a store read
+**What people do:** `users.findById(...).pipe(Effect.option)` to mean "missing".
+**Why wrong:** converts an outage to "user gone" (candidate 6 finding).
+**Do instead:** `catchTag("UserNotFound")` only.
 
-**Wave D: the largest, last.**
-8. **Candidate 7** (record scaffolding), after 1 and 2, and only after the Plan 24 Track A closure is recorded. Migrate store by store; the template and `docs/plugin-authoring.md` last.
+### Anti-Pattern 5: new edge by convenience
+**What people do:** `core/test -> @awthaq/test` to share the recorder.
+**Why wrong:** a dev cycle with `test -> core` that `tsc -b` and `workspace:check` may refuse, and ADR-054 already scoped this out.
+**Do instead:** a local helper in `core/test/support/`.
 
-Rationale: waves A and B put the reusable primitives and the tooling in place before the high-fanout work; 2 precedes 7 to avoid double-editing the connection records; 7 is last because it has the thinnest guaranteed payoff, the broadest blast radius (16 files, 5 packages, the public template) and a recorded dependency on an undecided plan.
-
-Alternative worth considering: run 3 last so the Worlds are recomposed once after 2 changes SAML/SCIM/organization behaviour. Cost of that ordering: 2 and 7 edit the larger, uncomposed Worlds.
-
----
-
-## 5. ADR impact summary
-
-| ADR | Candidates | Constrains | Revised or contradicted? |
-|---|---|---|---|
-| ADR-EA-004 | 1, 6, 7 | "keyset pagination only"; no bespoke schema IR; "no repository is a public module" | Not contradicted. **Boundary for 6:** the catalogue may not become an IR (no column types, no DDL). Add revision note only if wording changes. |
-| ADR-EA-040 | 2 (also 7) | exposed services under `awthaq/plugin/<id>/<name>`, `ExposerNotDependedOn`, "never the records" | **Revise (new revision line):** `DomainClaims` is a records store reached by `saml` through the organization root export and listed as co-written in `records.ts`; the lifecycle module becomes the exposed owner. |
-| ADR-EA-041 | 1, 6, 7 | decision 3 (placement of ports/adapters/services), 5 (adapter shape), 9 (atomic primitives + verdicts) | **Revise (note):** record that plan 24 Track A is closed (7), and that the keyset/memory-table scaffolding in ports follows decision 3's placement rule. Decision 9 constrains the scaffold design but is not contradicted. |
-| ADR-EA-042 | 8 | one `Credentials` module in server, `Scope` seam | Not contradicted; spec text that cites file internals updated. |
-| ADR-EA-044 | 3, 4 | `TestAuth.layer` is `AuthHost.layer` over test ports | Not contradicted; extended to the BDD composer. |
-| ADR-EA-045 | none | review already rejected touching the session-cookie split | Out of scope. |
-| ADR-EA-054 | 3, 4, 7 | test observation off the ports; `TestMailbox` provided by the `TestAuth.layer` base | Not contradicted. Applies to the composer (do not re-provide mailer ports) and to the memory scaffold (no test-only members on a record Shape). |
-| ADR-EA-018 / 019 | 6 (and 7 via `TenantScoped`/`SealedColumn`) | tenancy kinds and the six sealed columns | Revision notes when the catalogue becomes their single list. |
-| ADR-EA-012 | 8 | registries aggregate, freeze at first read | Constraint: the `contribute` seam must remain public. |
-| ADR-EA-034 | all | every package-visible change: changeset with `Migration:` section; fixed group | Process constraint. Breaking exports: `ConfigList` (5), `DomainClaims` root export (2), cursor wire shape (1). |
-| ADR-EA-049 | 2 | plugins own their event definitions | Constraint: lifecycle module must not centralize events. |
-| ADR-EA-023 | 2 | SAML and SCIM are separate packages above organization | Supported. |
-| ADR-EA-046 | 7 | reserved for plan 24, not present in `spec/decisions/` | Decide use or release before 7. |
-
-New ADR numbers: 046 (reserved), 050-053, 055, 056, 058, 059 are referenced by existing plans (some "released unused"); the highest file is 057. Take the next unreserved number only after checking `.planning/README.md` reservations and `spec/decisions/index.yaml`; check 16 of `check-drift.mjs` fails on a duplicate id.
+**File-level rules that keep `pnpm circular` clean (it counts `import type`):**
+1. `TenancyCatalogue.ts` must not import `TenantScope.ts`; `DeclaredTable` is defined in the catalogue and re-exported from `TenantScope`.
+2. New `server/src/internal/*` modules must not import `server/src/Credentials.ts`.
+3. The gate lives on `OrganizationDirectory`, which Members/Teams/Invitations/Roles/Lifecycle already import; do not make `OrganizationDirectory` import any of them, and do not place the gate in `OrganizationConnectionLifecycle` (Members would then import Lifecycle).
+4. Keyset declarations stay in their own records module; `ports` never imports `sql`.
 
 ---
 
-## 6. Corrections to the review report (verified against the tree)
+## 6. Integration points
 
-1. **Candidate 1:** `MembershipRecords.applyPage` is offset/limit, not keyset. `SessionStore.listLive` is a bounded "truncated" listing, not a cursor page. `OrganizationRecords.listPage` returns `limit` rows and the caller adds the `+1`, so assembly is split across packages. The three admin cursor codecs and three limit clamps are the duplication the review missed.
-2. **Candidate 2:** `DomainClaims.withClaim/withRelease` already exist and are shared; the remaining duplication is the active-organization gate, `normalizeDomains` (byte-identical regex), the wrapper closure, and the three deletion contributions. SCIM has no domain claim. The SAML gate is `find`, not `findActive`: a behavioural difference, not only a copy.
-3. **Candidate 3:** `TestAuth.layer` is already used by 37 of 55 TestAuth-importing step files. Five Worlds are exempt on purpose. The repeating part is the capture-logger, clock, request-context, `serve`, `AppHandle` and `lazyApp` wiring around it.
-4. **Candidate 5:** `ConfigList` is publicly exported from `@awthaq/cli`, so deletion is a breaking export (changeset), and the `--format json` vs `--json` OR is the deeper leak.
-5. **Candidate 6:** core consumes sql's lists rather than re-deriving them, and cli only formats. The real defects are the hand copy in `LaggingReplica`, the omission of `auth_relay_cursor` and `rate_limit_buckets`, and the sealed-column list living apart.
-6. **Candidate 7:** 11 of 16 records files have not yet adopted `SqlStore`; the SQL substrate is already the shared part. The Plan 24 Track A spike is an open threat to the memory half.
-7. **Candidate 8:** the registry cannot go internal; `api-key` and `jwt` consume it by design (ADR-EA-012).
+### Internal boundaries
 
-## 7. Anti-patterns to avoid
-
-| Anti-pattern | Why bad | Instead |
+| Boundary | Communication | Notes |
 |---|---|---|
-| Putting the keyset module in `admin` or `organization` | `ports/UserStore` and `core/Users` need it; ports cannot import upward | `ports` (+ `sql` predicate, `api` wire) |
-| Putting the table catalogue in `core` | `sql/TenantScope.enableRls` must read it; sql cannot import core (cycle, ADR-EA-041 (a)) | `sql` |
-| A generic scaffold method that performs get-then-set | breaks ADR-EA-041 decision 9; hides races that only Postgres exposes | one read-modify-write primitive; keep bodies hand-written |
-| Moving `CredentialResolvers`/`contribute` out of the public `Credentials` namespace | `api-key` and `jwt` contribute through it (ADR-EA-012) | split files, keep the namespace |
-| Re-deriving host composition in the BDD composer | forks ADR-EA-044 decision 6 | compose `TestAuth.layer`, never `AuthHost` directly |
-| Importing a protocol's records type into the organization lifecycle module | type-level cycle, `pnpm circular` fails | generic over the protocol's records and error |
-| Promoting `@awthaq/sql` to a cli runtime dependency for the catalogue | package.json, workspace check, no benefit | pass through core's manifest |
+| `scim` / `saml` / `admin` -> `organization` | exposed services through `dependsOn: [Organization]` (`ExposerNotDependedOn` checks it) | gate on `OrganizationDirectory`, domain read on `OrganizationConnectionLifecycle`; no records import |
+| `organization` records <-> `sql` | `SqlStore.atomically` (+ shared mode), `TenantScoped`, `KeysetSql` | the only place `SqlClient` appears |
+| `core` -> `sql` | `TenancyCatalogue.make(plugins)` | structural input; error class stays in core |
+| `server` Credentials <-> `web` | one call, `Source` in, `{ principal, session, user, rotated }` out | cookie-header parsing stays in web |
+| `test` <-> `core` | `TestEvents` over `AuthEvents.subscribe` | rides `decorate` slot with `GuardLive` |
+| `Sso` -> `organization` | `lifecycle.routes(domain)` | uniform `SsoNotFound`, rate limit unchanged |
+
+### Spec and gate obligations per candidate (all: one changeset each, `Migration:` line for breaking exports, Revision and Change History bumped together)
+
+| Candidate | Spec edits | Gates beyond the standard set |
+|---|---|---|
+| 1 | ADR-041 rev, BEH-EA-036, `docs/plugin-authoring.md`, `examples/plugin-template/` | `test:pg` (collation) |
+| 2 | ADR-040 rev, ADR-023 decision 4, BEH-EA-317/318/245/235, `spec/traceability.md` | `test:pg`, a migration test per dialect |
+| 3 | ADR-041 rev (lock class, shared mode), ADR-040 rev note, BEH-EA-317/237 | `test:pg` (red race test first), `check:transactions` |
+| 4 | ADR-054 rev, `spec/behaviors/25-testing-harness.md` | `world-table.steps.test.ts` guard updated |
+| 5 | BEH-EA-328, ADR-018 note | `CoreTablePins` and drift guard still green |
+| 6 | ADR-042 rev, BEH-EA-185 | red `StoreUnavailable` test first |
+
+## 7. Scaling considerations
+
+| Concern | Today | After |
+|---|---|---|
+| Per-organization write serialisation | Only per-store keys (membership, claims, teams) | Plus one shared live lock per child write: negligible contention; the exclusive deletion lock waits for in-flight writers and blocks new ones for its duration |
+| Sso discovery | Two indexed lookups (one per protocol table) | One indexed lookup on `organization_domain_claim(domain)` (primary key / `domain` index): cheaper |
+| SAML callback | Domains read with the connection | One extra indexed read by `connectionId` |
+| `getSession` | 2 user reads with the opt-in resolver, plus verify | 1 user read, plus verify |
+| Event recorder | n/a | Test-only; the bounded bus can drop under overload, surface `droppedCount` |
 
 ## Sources
 
-All HIGH confidence, read from this repository at `efb5e653`:
-- `spec/decisions/` ADR-EA-004, 010, 012, 018, 019, 023, 024, 027, 028, 034, 040, 041, 042, 044, 045, 049, 054 (decision text quoted above)
-- `spec/overview.md` (strata table, `surface:ports` block), `spec/scripts/check-drift.mjs` (checks 10, 13, 16), `scripts/circular.mjs`
-- `.planning/README.md`, `.planning/24-memory-records-over-sqlite/PLAN.md`, `.planning/25-record-store-contract/PLAN.md`, `.planning/research/STACK.md` (sibling research; not modified)
-- `docs/plugin-authoring.md`, `features/STYLE.md`, `examples/plugin-template/`
-- Source files named inline, and each package's `package.json` for dependency direction
-- Review report (unverified counts; corrected in section 6): `/private/tmp/claude-502/-Users-mohammadalmechkor-Projects-Perso-awthaq/77238ac1-76b0-4bb3-a3a7-ec012e7983a4/scratchpad/architecture-review-20261114.html`
+All HIGH confidence (primary: the repository at `ac865559`; no external sources).
+
+- `packages/*/package.json` (all 29 read for dependency direction)
+- `spec/overview.md`, `.planning/PROJECT.md`, `.planning/milestones/v1.0-ROADMAP.md`, `.planning/milestones/v1.0-FOLLOWUP.md`
+- ADRs read: EA-001, 010, 040 (rev 1.3), 041 (rev 1.7), 042, 054; BEH-EA-036; ADR-004 and ADR-018 headers
+- Code: `ports/Keyset.ts`, `sql/KeysetSql.ts`, `sql/CoreTables.ts`, `sql/TenantScope.ts`, `sql/TenantScoped.ts`, `sql/SqlStore.ts`, `core/Auth.ts` (tenancy), `core/AuthEvents.ts`, `organization/{DomainClaims,OrganizationConnectionLifecycle,OrganizationDirectory,OrganizationDeletion,OrganizationMembers,OrganizationSystem,OrganizationConnections,ConnectionRecords,OrganizationBundle,records,index}.ts`, `organization/test/RecordsBoundary.test.ts`, `saml/{Sso,SamlConnections,SamlRecords,Saml}.ts`, `scim/{ScimConnections,Scim,ScimRecords}.ts`, `server/src/{Credentials.ts,internal/*}`, `server/Authentication.ts`, `qadi/SubjectExtractor.ts`, `web/src/Session.ts`, `test/src/{RecordsContract,TestMailbox,RedactionGuard,Rendezvous,TenantConformance}.ts`, `test/src/internal/{contract,composition}.ts`, `features/step-definitions/shared/EventCapture.ts`, `scripts/{circular,check-transactions}.mjs`
+
+---
+*Architecture research for: awthaq v1.1 Architecture Deepening, batch 4*
+*Researched: 2026-12-01*
