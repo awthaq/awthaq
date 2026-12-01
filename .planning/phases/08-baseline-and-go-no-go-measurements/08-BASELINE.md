@@ -134,3 +134,86 @@ Every line of `git diff --name-only 28324954 HEAD` matches the extended regex:
 ```text
 ^(\.planning/|packages/organization/test/OrganizationLiveGate\.sql\.test\.ts$|packages/web/test/Session\.test\.ts$|scripts/test-pg\.sh$)
 ```
+
+## Phase close
+
+**HEAD at the gate runs:** `ac07af3c7b6d706dd194211ac4e1f0b2712a7248` (branch `main`; the `scripts/test-pg.sh` switch commit, itself after every baseline capture commit). **Closed:** 2026-12-01. **Method:** the 16 SQLite-leg gates re-run exactly as in the capture (same commands, same order, `env -u AWTHAQ_POSTGRES_URL`, `npx tsc -b tsconfig.json` first, `date +%s` wall times, logs in `$TMPDIR/awthaq-p8/close-<gate>.log`). Every gate ran once and passed first time: no intermittent fired, no re-run. `git diff --quiet 28324954 HEAD -- knip.json` exit code 0 (the comparison tree is valid). The BASE-02 and BASE-03 outcomes behind the expected additions are in `08-GO-NO-GO.md` (both red).
+
+Expected additions, adjusted to the recorded outcomes (both red, so both held cases are `expected fail`, none became `passed`): SQLite `pnpm test`/`pnpm coverage`: Test Files skipped +1, passed +0; Tests passed +2 (the two BASE-03 pins), expected fail +1 (the BASE-03 outage case), skipped +2 (the race file's two cases); `pnpm format:check` matched files +1.
+
+### Gate comparison (SQLite leg)
+
+| Gate | Baseline summary | Close summary | Verdict |
+|------|------------------|---------------|---------|
+| tsc -b | exit 0; 0 `error TS`; 1 `warning TS377000` (`EventCapture.types.ts(30,6)`) | exit 0; 0 `error TS`; the same single `TS377000` warning (1 s, up-to-date incremental build) | matches |
+| tests typecheck | exit 0; 0 `error TS`; 2 `TS377149` in `TestingHarnessSteps.ts` (851, 853) | exit 0; 0 `error TS`; the same 2 `TS377149` warnings, same lines (12 s) | matches |
+| circular | exit 0, no findings | exit 0, no findings (10 s) | matches |
+| error tags | exit 0; 164 internal and 137 wire, none shared | exit 0; `error-tags: 164 internal and 137 wire error tags, none shared` | matches |
+| transactions | exit 0; no bare `sql.withTransaction` | exit 0; same line | matches |
+| contract tests | exit 0; all 21 plugin classes | exit 0; `contract-tests: all 21 plugin classes run the contract suite; @awthaq/test stays dev-only` (also after the script switch, which still names no test file) | matches |
+| lint | exit 0; 151 warning lines, none under `packages/` (87 `.claude/`, 53 `.codex/`, 4 `.reports/`, 7 `RequestContextSteps.ts` `require-yield`) | exit 0; 151 warning lines, the same split 87 / 53 / 4 / 7 | matches |
+| format | exit 1 (pre-existing); 26 untracked `.codex/` files; `Finished ... on 1306 files` | exit 1; `Format issues found in above 26 files`, every row under `.codex/` (0 rows elsewhere); `Finished in 92ms on 1307 files` (1306 + 1: `OrganizationLiveGate.sql.test.ts`) | matches (exit 1 accepted, rule 1) |
+| readmes | exit 0 | exit 0; `readme-status: every package README matches its package's shipped state` | matches |
+| workspace | exit 0; 29 packages and 3 examples | exit 0; `sync-workspace: 29 packages and 3 examples match every roster` | matches |
+| bdd | exit 0; Test Files 40 passed; Tests 1581 passed, 44 skipped (1625) | exit 0; Test Files 40 passed (40); Tests 1581 passed, 44 skipped (1625) | matches |
+| unit | exit 0; Test Files 429 passed, 8 skipped (437); Tests 6753 passed, 1 expected fail, 25 skipped (6779) | exit 0; Test Files 429 passed, 9 skipped (438); Tests 6755 passed, 2 expected fail, 27 skipped (6784) | matches baseline plus the expected additions: skipped files +1 (`OrganizationLiveGate.sql.test.ts`), passed +2, expected fail +1 (`it.fails` in `Session.test.ts`), skipped +2 (the race file's two cases); no other difference |
+| coverage | exit 0; 91.80 / 85.31 / 87.12 / 92.32 (floors 89 / 83 / 84 / 90) | exit 0; Statements 91.8, Branches 85.31, Functions 87.12, Lines 92.32; same 429 + 9 skipped files and 6755 / 2 expected fail / 27 skipped as `unit` | matches (all four axes equal to the baseline, margins unchanged) |
+| spec | exit 0; PASS 32, FAIL 0, SKIP 0 | exit 0; `PASS: 32   FAIL: 0   SKIP: 0 (strict: skips count as failures)` | matches |
+| knip | exit 1 (pre-existing); `Unused files (165)` under untracked dirs only | exit 1; `Unused files (165)`: 101 `.reports/`, 39 `.claude/`, 25 `.codex/`; filtered form (`grep -v` the three directories) is exactly `$ knip`, `Unused files (165)`, `[ELIFECYCLE] Command failed with exit code 1.`, identical to the baseline; no `Unlisted dependencies` section; `git diff --quiet 28324954 HEAD -- knip.json` exit 0 | matches (exit 1 accepted, rule 1) |
+| package smoke | exit 0; 30 `package:smoke: PASS`, 0 other | exit 0; 30 `package:smoke: PASS`, 0 other | matches |
+
+16 rows, 16 verdicts, no finding. Wall times (not a signal): tsc 1 s, tests typecheck 12 s, circular 10 s, error tags 1 s, transactions 1 s, contract tests 1 s, lint 3 s, format 1 s, readmes 1 s, workspace 1 s, bdd 25 s, unit 113 s, coverage 89 s, spec 66 s, knip 96 s, package smoke 56 s. `examples/prototype-devtools/` is still untracked and still enters no gate (`grep -c prototype-devtools` over the close lint, format, workspace and package smoke logs: 0, 0, 0, 0).
+
+Working-tree check: `git status --short -- packages spec features examples docs .changeset knip.json scripts` prints exactly `?? examples/prototype-devtools/`. The capture-time precondition `git diff --quiet 28324954 -- packages spec features examples docs .changeset knip.json scripts` no longer exits 0 by design: the tracked diff in those paths is exactly the three allowlisted files below.
+
+### Postgres leg at close
+
+Running containers recorded before the task (`docker ps --format '{{.Names}}'`): `awthaq-p8-pg`, `dawa-dev-api-1`, `dawa-dev-minio-1`, `dawa-dev-postgres-1`, `dawa-dev-print-agent-1`, `dawa-testdb-postgres-1`. `docker inspect -f '{{.Config.Image}}' awthaq-p8-pg` printed `postgres:16`. The phase container was recreated empty by exact name only: `docker rm -f awthaq-p8-pg`, then `docker run -d --name awthaq-p8-pg --shm-size=1g -e POSTGRES_PASSWORD=pw -e POSTGRES_DB=awthaq -p 55434:5432 postgres:16`; `pg_isready` accepting connections; `docker port awthaq-p8-pg 5432` printed `0.0.0.0:55434`; `PostgreSQL 16.16 (Debian 16.16-1.pgdg13+1) on aarch64-unknown-linux-gnu`; every database `en_US.utf8`.
+
+| Run | Command | Exit | Test Files | Tests | Failing tests | Verdict |
+|-----|---------|------|------------|-------|---------------|---------|
+| `pnpm test:pg`, vitest leg | `AWTHAQ_POSTGRES_URL=postgres://postgres:pw@localhost:55434/awthaq pnpm test:pg` | 0 | 438 passed (438) | 6800 passed, 4 expected fail, 1 skipped (6805) | none | matches baseline plus the expected additions (baseline 437 files, 6798 passed, 1 expected fail, 1 skipped): files +1, passed +2, expected fail +3 (the two `OrganizationLiveGate` cases and the BASE-03 outage case, now running instead of skipping), skipped +0 |
+| `pnpm test:pg`, bdd leg | (second command of the same run) | 0 | 40 passed (40) | 1581 passed, 44 skipped (1625) | none | matches (unchanged) |
+
+Wall time 158 s for both legs together (baseline 137 s; not a signal). The failing list is empty, so it did not grow (rule 6). Crash symptoms: 0 matches for `server closed|segfault|terminated unexpectedly|shared memory` in `$TMPDIR/awthaq-p8/close-test-pg.log`. No intermittent fired; the run was made once.
+
+run locally on the CI image (Debian postgres:16), CI confirmation open (no git remote)
+
+### scripts/test-pg.sh switch, end to end
+
+Commit `ac07af3c` changes only `scripts/test-pg.sh`: image `postgres:16-alpine` to `postgres:16`, `--shm-size=1g` added to `docker run`, header comment extended; the default port stays 55432 and the script names no test file. Proof run with no URL, because 55432 is held here by an unrelated container: `env -u AWTHAQ_POSTGRES_URL AWTHAQ_TEST_PG_PORT=55435 pnpm test:pg packages/organization/test/OrganizationLiveGate.sql.test.ts` started its own Debian `postgres:16` container, ran only that file (`Test Files 1 passed (1)`, `Tests 2 expected fail (2)`, exit 0) and its `trap` removed the container: `docker ps -a --filter name=awthaq-test-pg- --format '{{.Names}}'` prints nothing. `pnpm check:contract-tests` exits 0 afterwards. `grep -c 'postgres:16-alpine' scripts/test-pg.sh` prints 0.
+
+### No production change, path allowlist (rule 7)
+
+```text
+$ git diff --name-only 28324954 HEAD -- 'packages/*/src' 'packages/*/package.json' features/package.json 'examples/*/package.json' pnpm-lock.yaml
+(no output)
+
+$ git diff --name-only 28324954 HEAD | grep -vE '^(\.planning/|packages/organization/test/OrganizationLiveGate\.sql\.test\.ts$|packages/web/test/Session\.test\.ts$|scripts/test-pg\.sh$)'
+(no output)
+
+$ git diff --name-only 28324954 HEAD | grep -v '^\.planning/'
+packages/organization/test/OrganizationLiveGate.sql.test.ts
+packages/web/test/Session.test.ts
+scripts/test-pg.sh
+```
+
+The phase diff outside `.planning/` is exactly the race test, the BASE-03 describe in `Session.test.ts` and the script. (The final close commit adds only this file under `.planning/`, which the allowlist covers.)
+
+### Requirement status
+
+- BASE-01: this document, captured on the untouched tree and compared above (16 SQLite gates, `pnpm test:pg`, knip filtered form, expected additions).
+- BASE-02: `packages/organization/test/OrganizationLiveGate.sql.test.ts` and `08-GO-NO-GO.md` (`### BASE-02 outcome`): **red on both cases** (an orphan member row and an orphan team row for a deleted organization). Starts LIVE-01/03 for every child kind LIVE-01 lists; Phase 11 keeps its main scope and does not shrink to LIVE-02. The two cases are held with `it.effect.fails` until LIVE-03 flips them.
+- BASE-03: `packages/web/test/Session.test.ts` (BASE-03 describe, three tests) and `08-GO-NO-GO.md` (`### BASE-03 outcome`): **red**: `getSession` resolves `undefined` under a `Users` outage with the default resolver (`Session.ts:110`). RES-01 lands in Phase 14; the held `it.fails` case is its acceptance test and the companion pin stays green.
+- BASE-04: `08-ORDER-CENSUS.md` with `08-order-census-check.sh`.
+- BASE-05: `08-CAPTURE-SITES.md` with `08-capture-sites-check.sh`.
+- BASE-06: `08-COLLATION.md` with `08-collation-probe.sql` and `08-collation-probe.sh` (measured on Debian `postgres:16`).
+- BASE-07: `08-ADR-EA-041-DRAFT.md` with `08-lock-sites-check.sh`.
+
+The close outcomes are recorded in `08-GO-NO-GO.md`.
+
+### Cleanup and later phases
+
+`docker rm -f awthaq-p8-pg` (exact name; no prune, no filter-based removal). `docker ps -a --filter name=awthaq-p8-pg --format '{{.Names}}'` then printed nothing, and `docker ps -a --filter name=awthaq-test-pg- --format '{{.Names}}'` printed nothing. Every other container of the recorded list is still running: `dawa-dev-api-1`, `dawa-dev-minio-1`, `dawa-dev-postgres-1`, `dawa-dev-print-agent-1`, `dawa-testdb-postgres-1`; none was touched.
+
+Later phases recreate the environment either way: `pnpm test:pg` now starts Debian `postgres:16` with `--shm-size=1g` on its own (on this machine pass `AWTHAQ_TEST_PG_PORT=<free port>`, for example 55435, because 55432 is held by `dawa-dev-postgres-1`; the container name is `awthaq-test-pg-<pid>` and the script removes it on exit), or recreate the phase container with the recorded command `docker run -d --name awthaq-p8-pg --shm-size=1g -e POSTGRES_PASSWORD=pw -e POSTGRES_DB=awthaq -p 55434:5432 postgres:16` and pass `AWTHAQ_POSTGRES_URL=postgres://postgres:pw@localhost:55434/awthaq`.
