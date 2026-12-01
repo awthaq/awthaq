@@ -1,0 +1,48 @@
+{
+  "contract": "1.0.0",
+  "flavor": "core",
+  "milestone": "v1.0 — Architecture Deepening, batch 3",
+  "phases": [
+    {
+      "number": "1",
+      "name": "CLI views and ConfigList removal",
+      "status": "complete"
+    },
+    {
+      "number": "2",
+      "name": "Split TestAuth",
+      "status": "complete"
+    },
+    {
+      "number": "3",
+      "name": "Keyset-page module",
+      "status": "complete"
+    },
+    {
+      "number": "4",
+      "name": "Connection-lifecycle module",
+      "status": "complete"
+    },
+    {
+      "number": "5",
+      "name": "Core-table list cleanup",
+      "status": "complete"
+    },
+    {
+      "number": "6",
+      "name": "Record-store scaffolding (gated)",
+      "status": "complete"
+    },
+    {
+      "number": "7",
+      "name": "World scaffold and Credentials split (optional)",
+      "status": "complete"
+    }
+  ],
+  "next": {
+    "command": "/gsd-progress",
+    "label": "Show progress",
+    "reason": "Unsure of state — showing progress"
+  },
+  "updated_at": "2026-11-15T02:28:58.355Z"
+}
