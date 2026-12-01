@@ -5,16 +5,16 @@ milestone_name: Architecture Deepening, batch 4
 current_phase: 09
 current_phase_name: Event recorder
 status: executing
-stopped_at: Completed 09-02-PLAN.md
-last_updated: "2026-12-01T23:43:07.621Z"
+stopped_at: Completed 09-03-PLAN.md
+last_updated: "2026-12-01T23:47:57.571Z"
 last_activity: 2026-12-02
 last_activity_desc: Phase 09 execution started
-state_head: b9629164495d807dcc680cd3402b49691dc56bac
+state_head: 69c90bc63e5ae99adbda82c3e3293776bc30bca6
 progress:
   total_phases: 7
   completed_phases: 1
   total_plans: 13
-  completed_plans: 9
+  completed_plans: 10
   percent: 14
 ---
 
@@ -30,7 +30,7 @@ See: .planning/PROJECT.md (updated 2026-12-01)
 ## Current Position
 
 Phase: 09 (Event recorder) — EXECUTING
-Plan: 3 of 6
+Plan: 4 of 6
 Status: Ready to execute
 Last activity: 2026-12-02 — Phase 09 execution started
 
@@ -67,6 +67,7 @@ Progress: [█░░░░░░░░░] 14%
 | Phase 08 P07 | 25 min | 3 tasks | 2 files |
 | Phase 09 P01 | 8 min | 3 tasks | 7 files |
 | Phase 09 P02 | 12min | 3 tasks | 11 files |
+| Phase 09 P03 | 15min | 3 tasks | 6 files |
 
 ## Accumulated Context
 
@@ -91,6 +92,7 @@ Recent decisions affecting current work:
 - [Phase 08]: scripts/test-pg.sh defaults to Debian postgres:16 with --shm-size=1g (CI parity); default port unchanged
 - [Phase 09]: TestEvents.waitFor default deadline is 4 s (below vitest 5 s testTimeout); type-guard waitFor signature is an overload declaration, not a cast (packages/*/src forbids assertions); TestMailbox moved onto shared internal/recording.ts reads
 - [Phase 09]: 09-02: each World holds a local Ref cell of the recording's read (Effect.succeed([]) until the layer builds); no shared TestEvents.tap helper
+- [Phase 09]: 09-03: Sessions collecting helpers delete the yield loop (recorder drain records as published), no contingency caller needed
 
 ### Pending Todos
 
@@ -117,8 +119,8 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-12-01T23:43:07.592Z
-Stopped at: Completed 09-02-PLAN.md
+Last session: 2026-12-01T23:47:57.544Z
+Stopped at: Completed 09-03-PLAN.md
 Resume file: None
 
 ## Operator Next Steps
