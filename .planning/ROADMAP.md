@@ -65,12 +65,19 @@ Full phase detail: `.planning/milestones/v1.0-ROADMAP.md`. Requirements: `.plann
 **Plans**: 7 plans
 
 Plans:
+**Wave 1**
 - [ ] 08-01-PLAN.md — BASE-01 gate baseline (SQLite and Postgres legs, knip filtered form, comparison rule, path allowlist, test-pg.sh decision) on container awthaq-p8-pg (wave 1)
+
+**Wave 2** *(blocked on Wave 1 completion)*
 - [ ] 08-02-PLAN.md — BASE-02 go/no-go rules committed first, then the member and team hook-gap races measured on Postgres and held as recorded-red Postgres-only tests (wave 2)
-- [ ] 08-03-PLAN.md — BASE-03 web outage case measured in Session.test.ts, held as an expected fail, outcome appended (wave 3)
 - [ ] 08-04-PLAN.md — BASE-04 ORDER BY and memory-sort census with listing count and a cross-check script (wave 2)
 - [ ] 08-05-PLAN.md — BASE-05 event-capture site table, 47/58/59 settled, core/test probe against the baseline (wave 2)
 - [ ] 08-06-PLAN.md — BASE-06 collation probe on Debian postgres:16 and BASE-07 ADR-EA-041 lock-order draft with a checked lock inventory (wave 2)
+
+**Wave 3** *(blocked on Wave 2 completion)*
+- [ ] 08-03-PLAN.md — BASE-03 web outage case measured in Session.test.ts, held as an expected fail, outcome appended (wave 3)
+
+**Wave 4** *(blocked on Wave 3 completion)*
 - [ ] 08-07-PLAN.md — test-pg.sh switched to Debian postgres:16 in its own commit, phase close against the baseline, container removed (wave 4)
 **Research**: skip (the phase is the measurement). Plan-phase decides how a red Postgres race test is held (recorded red, Postgres-only suite) without failing the default gates until Phase 11 turns it green.
 
