@@ -34,10 +34,9 @@ import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Ref from "effect/Ref";
-import { captureEvents } from "./shared/EventCapture.ts";
 import { makeNamedRegistry } from "./shared/Harness.ts";
 import { snapshot, type Snapshot } from "./shared/WireJson.ts";
-import { TestAuth, TestMailbox, type UserAgent } from "@awthaq/test";
+import { TestAuth, TestEvents, TestMailbox, type UserAgent } from "@awthaq/test";
 import * as Cookies from "effect/http/Cookies";
 
 /** The record stores the memory layer provides, named so the inferred layer type below can be emitted. */
@@ -114,16 +113,21 @@ export interface AppHandle {
 
 const buildApp = Effect.fn("features.organization.buildApp")(function* (options: AppOptions) {
   // Every event, core's and the organization plugin's (ADR-EA-049): this world reads them back by tag.
-  // The capture cell lives outside the layer graph so a step can read it after the graph is sealed.
-  const events = yield* Ref.make<ReadonlyArray<AuthEvents.PublishedAny>>([]);
-  const eventsLayer = captureEvents(events);
+  // The cell lives outside the layer graph so a step can read it after the graph is sealed; it holds the recording's
+  // read, `[]` until the layer first builds.
+  const events = yield* Ref.make<Effect.Effect<ReadonlyArray<AuthEvents.PublishedAny>>>(
+    Effect.succeed([]),
+  );
+  const eventsLayer = Layer.effectDiscard(
+    Effect.flatMap(TestEvents.record(), (recording) => Ref.set(events, recording.events)),
+  );
   const app = yield* TestAuth.serve(buildAppLayer(options, eventsLayer));
   return {
     handler: app.handler,
     agent: () => app.agent(),
     withContext: (effect) => app.run(effect),
     mailbox: Effect.promise(() => app.run(TestMailbox.Mailbox)),
-    publishedEvents: Ref.get(events),
+    publishedEvents: Effect.flatten(Ref.get(events)),
   } satisfies AppHandle;
 });
 

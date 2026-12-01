@@ -48,7 +48,7 @@ const awaitEvent = Effect.fn("features.verification.awaitEvent")(function* (
 ) {
   const { probes } = yield* World;
   for (let attempt = 0; attempt < 500; attempt++) {
-    const seen = yield* Ref.get(probes.events);
+    const seen = yield* probes.events;
     const match = seen.find(
       (event) =>
         event._tag === tag &&
@@ -62,7 +62,7 @@ const awaitEvent = Effect.fn("features.verification.awaitEvent")(function* (
 
 const eventsTagged = Effect.fn("features.verification.eventsTagged")(function* (tag: string) {
   const { probes } = yield* World;
-  return (yield* Ref.get(probes.events)).filter((event) => event._tag === tag);
+  return (yield* probes.events).filter((event) => event._tag === tag);
 });
 
 /** A token the way its issuer holds it: the row's identifier plus the plaintext only the recipient sees. */
@@ -523,7 +523,7 @@ export const verificationSteps = defineSteps<World>(({ Given, When, Then }) => {
       const { strings, probes } = yield* World;
       const identifier = yield* strings.get("presented");
       yield* awaitEvent(REPLAY, identifier);
-      const seen = (yield* Ref.get(probes.events))
+      const seen = (yield* probes.events)
         .filter(AuthEvents.is(REPLAY))
         .filter((event) => event.identifier === identifier);
       assert.equal(seen.length, 1);

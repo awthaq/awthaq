@@ -14,11 +14,10 @@ import { mailedToken } from "./MailedToken.ts";
 import { awaitStable, makeNamedRegistry } from "./shared/Harness.ts";
 import { Admin, AdminAccounts } from "@awthaq/admin";
 import { Password } from "@awthaq/password";
-import { TestAuth, TestMailbox } from "@awthaq/test";
+import { TestAuth, TestEvents, TestMailbox } from "@awthaq/test";
 import { Api } from "@awthaq/api";
 import { parseCookieHeader } from "@awthaq/web/cookies";
 import { agentOver } from "./shared/Csrf.ts";
-import { captureEvents } from "./shared/EventCapture.ts";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as Config from "effect/Config";
 import * as ConfigProvider from "effect/ConfigProvider";
@@ -143,8 +142,8 @@ const openApp = <A, E>(app: TestAuth.App<A | ReadHandles | TestMailbox.Mailbox, 
   );
 
 /**
- * Mail is read through the app's own `TestMailbox`. Events are captured in a cell built *outside* the layer graph,
- * subscribing to `AuthEvents`'s real `PubSub` the same way `AuthEvents.test.ts`'s own `seen` `Ref` does.
+ * Mail is read through the app's own `TestMailbox`. Events are recorded by `TestEvents.record` in the app's layer; the
+ * cell is built *outside* the layer graph and holds the recording's read (`[]` until the layer first builds).
  */
 const buildApp = Effect.fn("features.password.buildApp")(function* (options: AppOptions) {
   // The never-answering mailer: releasing waits for the mail drain timeout with requests still in flight, so that
@@ -158,7 +157,9 @@ const buildApp = Effect.fn("features.password.buildApp")(function* (options: App
     yield* Effect.addFinalizer(() => Effect.forkDetach(Scope.close(served, Exit.void)));
   }
 
-  const events = yield* Ref.make<ReadonlyArray<AuthEvents.PublishedAny>>([]);
+  const events = yield* Ref.make<Effect.Effect<ReadonlyArray<AuthEvents.PublishedAny>>>(
+    Effect.succeed([]),
+  );
   const fault = yield* Ref.make<Fault>("none");
 
   const common = {
@@ -169,7 +170,9 @@ const buildApp = Effect.fn("features.password.buildApp")(function* (options: App
       Password.config(options.passwordConfig ?? {}),
       options.breachHttpClient ?? NoBreachHttpClient,
       ...(options.slowMailer === true ? [neverAnsweringMailer] : []),
-      captureEvents(events),
+      Layer.effectDiscard(
+        Effect.flatMap(TestEvents.record(), (recording) => Ref.set(events, recording.events)),
+      ),
     ),
     decorate: Layer.mergeAll(
       faultInjectingSessions(fault),
@@ -204,7 +207,7 @@ const buildApp = Effect.fn("features.password.buildApp")(function* (options: App
             ),
           )
         : yield* openApp(yield* serve(TestAuth.layer(built, common)));
-  return { handler, mailbox, publishedEvents: Ref.get(events), fault, inApp };
+  return { handler, mailbox, publishedEvents: Effect.flatten(Ref.get(events)), fault, inApp };
 });
 
 export interface ActorState {

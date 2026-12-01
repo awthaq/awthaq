@@ -130,7 +130,7 @@ const exportEvents = Effect.fn("features.userFields.exportEvents")(function* () 
   const { probes } = yield* World;
   // The bus subscriber runs on its own fiber and the real clock: give it a beat to record.
   yield* Effect.promise(() => new Promise<void>((resolve) => setTimeout(resolve, 25)));
-  return (yield* Ref.get(probes.events)).filter(AuthEvents.is("auth.user.dataExported"));
+  return (yield* probes.events).filter(AuthEvents.is("auth.user.dataExported"));
 });
 
 const exportAuditRows = Effect.fn("features.userFields.exportAuditRows")(function* () {

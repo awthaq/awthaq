@@ -23,7 +23,7 @@ import {
 } from "@awthaq/core";
 import { type PasswordHasher, RateLimiter } from "@awthaq/ports";
 import { Password } from "@awthaq/password";
-import { TestAuth, TestMailbox } from "@awthaq/test";
+import { TestAuth, TestEvents, TestMailbox } from "@awthaq/test";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
@@ -34,7 +34,6 @@ import * as HttpClient from "effect/http/HttpClient";
 import * as HttpClientResponse from "effect/http/HttpClientResponse";
 import * as SqlClient from "effect/sql/SqlClient";
 import { Profile } from "./UserFieldsFixture.ts";
-import { captureEvents } from "./shared/EventCapture.ts";
 import { makeNamedRegistry } from "./shared/Harness.ts";
 
 type NamedRegistry<A> = ReturnType<typeof makeNamedRegistry<A>>;
@@ -59,7 +58,9 @@ export interface Faults {
 export interface Probes {
   readonly faults: Ref.Ref<Faults>;
   readonly sightings: Ref.Ref<ReadonlyArray<TransactionSighting>>;
-  readonly events: Ref.Ref<ReadonlyArray<AuthEvents.PublishedAny>>;
+  /** The recording's read cell: `[]` until the app's layer first builds, then `TestEvents.record`'s `events`. */
+  readonly recorded: Ref.Ref<Effect.Effect<ReadonlyArray<AuthEvents.PublishedAny>>>;
+  readonly events: Effect.Effect<ReadonlyArray<AuthEvents.PublishedAny>>;
 }
 
 // BEH-EA-048/254: the composition carries one plugin, `profile`, that declares user fields and
@@ -167,16 +168,22 @@ const probesLayer = (probes: Probes) => {
   return { AccountsProbe, VerificationProbe, SessionsProbe };
 };
 
-const makeProbes = () => ({
-  faults: Ref.makeUnsafe<Faults>({
-    failCredentialUpdate: false,
-    failExportContribution: false,
-    enforceRateLimits: false,
-    allowZeroAccounts: false,
-  }),
-  sightings: Ref.makeUnsafe<ReadonlyArray<TransactionSighting>>([]),
-  events: Ref.makeUnsafe<ReadonlyArray<AuthEvents.PublishedAny>>([]),
-});
+const makeProbes = () => {
+  const recorded = Ref.makeUnsafe<Effect.Effect<ReadonlyArray<AuthEvents.PublishedAny>>>(
+    Effect.succeed([]),
+  );
+  return {
+    faults: Ref.makeUnsafe<Faults>({
+      failCredentialUpdate: false,
+      failExportContribution: false,
+      enforceRateLimits: false,
+      allowZeroAccounts: false,
+    }),
+    sightings: Ref.makeUnsafe<ReadonlyArray<TransactionSighting>>([]),
+    recorded,
+    events: Effect.flatten(Ref.get(recorded)),
+  };
+};
 
 const built = Auth.make([Profile, Password.Password]);
 
@@ -214,7 +221,11 @@ const buildStack = (probes: Probes) => {
       Password.config({}),
       switchableLimiter(probes),
       ProfileExport,
-      captureEvents(probes.events),
+      Layer.effectDiscard(
+        Effect.flatMap(TestEvents.record(), (recording) =>
+          Ref.set(probes.recorded, recording.events),
+        ),
+      ),
     ),
     decorate: Layer.mergeAll(AccountsProbe, VerificationProbe, SessionsProbe),
   });
