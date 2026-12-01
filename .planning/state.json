@@ -21,28 +21,28 @@
     {
       "number": "4",
       "name": "Connection-lifecycle module",
-      "status": "pending"
+      "status": "complete"
     },
     {
       "number": "5",
       "name": "Core-table list cleanup",
-      "status": "pending"
+      "status": "complete"
     },
     {
       "number": "6",
       "name": "Record-store scaffolding (gated)",
-      "status": "pending"
+      "status": "complete"
     },
     {
       "number": "7",
       "name": "World scaffold and Credentials split (optional)",
-      "status": "pending"
+      "status": "complete"
     }
   ],
   "next": {
-    "command": "/gsd-progress --next",
-    "label": "Advance to the next step (plan phase 4)",
-    "reason": "Phase 4 of 7 — needs a plan"
+    "command": "/gsd-progress",
+    "label": "Show progress",
+    "reason": "Unsure of state — showing progress"
   },
-  "updated_at": "2026-11-14T11:07:42.289Z"
+  "updated_at": "2026-11-15T02:28:58.355Z"
 }
