@@ -5,16 +5,16 @@ milestone_name: Architecture Deepening, batch 4
 current_phase: 08
 current_phase_name: Baseline and go/no-go measurements
 status: executing
-stopped_at: Completed 08-01-PLAN.md
-last_updated: "2026-12-01T21:25:57.089Z"
+stopped_at: Completed 08-02-PLAN.md
+last_updated: "2026-12-01T21:31:31.106Z"
 last_activity: 2026-12-01
 last_activity_desc: Phase 08 execution started
-state_head: ff056e9a808de2249e48819df81a87160a17438f
+state_head: a0751cdc9f20f294732c673300c73e862532bf8c
 progress:
   total_phases: 7
   completed_phases: 0
   total_plans: 7
-  completed_plans: 1
+  completed_plans: 2
   percent: 0
 ---
 
@@ -30,7 +30,7 @@ See: .planning/PROJECT.md (updated 2026-12-01)
 ## Current Position
 
 Phase: 08 (Baseline and go/no-go measurements) — EXECUTING
-Plan: 2 of 7
+Plan: 3 of 7
 Status: Ready to execute
 Last activity: 2026-12-01 — Phase 08 execution started
 
@@ -59,6 +59,7 @@ Progress: [░░░░░░░░░░] 0%
 | Plan | Duration | Tasks | Files |
 |------|----------|-------|-------|
 | Phase 08 P01 | 25min | 3 tasks | 1 files |
+| Phase 08 P02 | 10 min | 3 tasks | 2 files |
 
 ## Accumulated Context
 
@@ -73,6 +74,7 @@ Recent decisions affecting current work:
 - [Roadmap]: Phases run sequentially in one checkout (`workflow.use_worktrees=false`); Phases 10, 11, 13 share files; each SQL phase (10, 11, 12, 13) is its own PR with a CI Postgres confirmation
 - [Decided 2026-12-01]: claim table keeps `UNIQUE(domain, protocol)`; gate lock shared for writers and exclusive for delete; suspension takes no gate lock; `COLLATE "C"` stays locked out; web propagates `StoreUnavailable`; web's rotation rule everywhere
 - [Phase 08]: scripts/test-pg.sh will default to Debian postgres:16 with --shm-size=1g (plan 08-07)
+- [Phase 08]: BASE-02 red on both cases (member-create and team-create orphan after organization delete): LIVE-01/03 start, Phase 11 keeps main scope
 
 ### Pending Todos
 
@@ -97,8 +99,8 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-12-01T21:25:57.071Z
-Stopped at: Completed 08-01-PLAN.md
+Last session: 2026-12-01T21:31:31.084Z
+Stopped at: Completed 08-02-PLAN.md
 Resume file: None
 
 ## Operator Next Steps
