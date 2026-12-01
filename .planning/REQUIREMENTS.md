@@ -1,99 +1,102 @@
 # Requirements: awthaq
 
-**Defined:** 2026-11-14
+**Defined:** 2026-12-01
 **Core Value:** Composition is checked by the compiler: a missing plugin, port or duplicate slot is a compile error, not a runtime surprise.
 
-## v1.0 Requirements
+## v1.1 Requirements
 
-Milestone "Architecture Deepening, batch 3". Each maps to roadmap phases. Research: `.planning/research/SUMMARY.md`. Defaults taken on open decisions are listed under "Decisions taken".
+Milestone "Architecture Deepening, batch 4": the six candidates of the 2026-12-01 architecture review (C1 declared order, C2 DomainClaims index, C3 live-organization gate, C4 event recorder, C5 tenancy catalogue, C6 Credentials one call). Research: `.planning/research/SUMMARY.md`. Decisions the user took on 2026-12-01 are listed under "Decisions taken".
 
-### CLI views (C5)
+Every phase keeps the v1.0 discipline: pins and red tests commit before any `src` change, oracles stay unedited (a pin changes only in its own commit with its own reason), each spec change bumps Revision and Change History together, each breaking export ships a changeset with a `Migration:` line, and the gates are `tsc -b`, `pnpm test`, `pnpm test:bdd`, `pnpm circular`, `pnpm spec:verify:strict`, `pnpm knip` and coverage against the baseline, plus `pnpm test:pg` and a CI Postgres confirmation (Debian `postgres:16`) for every phase that touches a SQL adapter.
 
-- [ ] **CLI-01**: Maintainer can render every `plugin` view (hooks, rules, events, graph) through one views module that resolves `--format` and `--json` once, with identical output to today (graph: `dot` beats `--json`; hooks/rules/events have no dot branch)
-- [ ] **CLI-02**: A mode x (text, `--format json`, `--json`, dot) test matrix pins current CLI output before the refactor
-- [ ] **CLI-03**: `ConfigList` is removed from the package export and inlined, with a changeset carrying a `Migration:` line and `spec/behaviors/26-cli.md` (lines 46, 398) updated and Revision bumped
-- [ ] **CLI-04**: `Migration.apply` and `Openapi` use the same `Output` seam where it costs no behavior change
+### Baseline and go/no-go measurements
 
-### TestAuth split (C4)
+- [ ] **BASE-01**: Maintainer has a recorded gate baseline (test counts, coverage floors, knip, circular) on an untouched tree, and a decision on whether `scripts/test-pg.sh` defaults to the Debian `postgres:16` image CI uses
+- [ ] **BASE-02**: A deterministic Postgres race test (member-create and team-create vs organization-delete, driven by `Rendezvous`) records whether an orphan child row is possible today; its outcome is the go/no-go for LIVE-*, with the shrink rule fixed before it runs
+- [ ] **BASE-03**: A test records whether `@awthaq/web` `getSession` turns a `Users` `StoreUnavailable` into a signed-out answer today (go/no-go for RES-01)
+- [ ] **BASE-04**: A census lists every `ORDER BY` and memory sort in `packages/*/src` Records modules with direction, tie-break and memory twin, the four unordered listings, and each queue/CTE/"latest one" read proposed as exempt with a reason; it settles the listing count
+- [ ] **BASE-05**: A site table classifies every hand-written event capture in tests as adopt or exempt (with reason), settling the 47/58/59 count discrepancy and whether `core/test` may use `@awthaq/test`
+- [ ] **BASE-06**: A one-off measurement on Debian `postgres:16` records how `ORDER BY` orders domain-shaped and non-canonical `kid` strings against JS code-unit order
+- [ ] **BASE-07**: A draft ADR-EA-041 revision fixes the lock order for the live-organization gate, the domain-claim lock and the per-store locks
 
-- [ ] **TEST-01**: `packages/test/src/TestAuth.ts` is split into modules under `internal/` (composition, session/CSRF minting, app harness, contract runner) and `TestAuth.ts` stays as a facade; the exported `TestAuth.*` name set is identical before and after
-- [ ] **TEST-02**: `buildContext` is kept and `migratedSchema` still calls `TestSql.schemaOf`
-- [ ] **TEST-03**: The open-app counter stays beside `serve`/`openApps`, and `LeakGuard` accounting is unchanged
-- [ ] **TEST-04**: `spec/behaviors/25-testing-harness.md` and `spec/traceability.md` cite the new implementation locations while keeping cited test file names
+### Event recorder (C4)
 
-### Keyset page (C1)
+- [ ] **EVT-01**: Test author can record `AuthEvents` through one recorder in `@awthaq/test` beside `TestMailbox`, subscribed before it returns, with a typed filter, awaited `waitFor` and `refute` reads on real-clock deadlines, and a zero dropped-event check
+- [ ] **EVT-02**: Every site marked "adopt" in the BASE-05 table uses the recorder; `features/step-definitions/shared/EventCapture.ts` is removed or re-exports it; exempt sites (including `core/test/AuthEvents.test.ts`) stay hand-written
+- [ ] **EVT-03**: A guard fails when a new hand-written capture appears outside the exempt list, and the recorder's subscribe-timing guarantee is pinned by a test red under a recorded mutation
+- [ ] **EVT-04**: The AdminWorld scenarios that broke under a plain-fork recorder in v1.0 pass unedited three runs in a row; ADR-EA-054 is revised to name the recorder
 
-- [ ] **KEY-01**: A keyset-page module in `@awthaq/ports` owns limit clamp (1..200, default 50), `limit + 1` handling, next-cursor derivation and the in-memory comparator derived from the declared order
-- [ ] **KEY-02**: Users, organizations and impersonations adopt it, with one page contract (the store primitive owns `+1`; `OrganizationRecords.listPage` and `AdminTenants` change in one commit)
-- [ ] **KEY-03**: A SQL row-value predicate builder in `@awthaq/sql` replaces the expanded-`OR` spellings and refuses mixed-direction orders
-- [ ] **KEY-04**: Cursors stay byte-identical per listing (`startedAt` vs `createdAt`), proven by a golden test against today's three schemas
-- [ ] **KEY-05**: `StoreContract`/`RecordsContract` gain page-order cases (ties by id, exactly-full final page, sub-millisecond timestamps, mixed-case ids) and `pnpm test:pg` passes in CI
-- [ ] **KEY-06**: Duplicate `pageLimit`/`listLimit`/`MAX_PAGE_SIZE` copies are deleted (verified by grep), and the post-page admin gate stays in the caller
-- [ ] **KEY-07**: Membership offset paging, `SessionStore.listLive`, SCIM paging, audit log and webhook deliveries are explicitly untouched
-- [ ] **KEY-08**: `spec/overview.md` `surface:ports` lists the module; BEH-EA-036 is amended to scope "store ports" to core ports; keyset id ordering is declared collation-stable by construction with a mixed-case `test:pg` case
+### DomainClaims as the only email-domain index (C2)
 
-### Connection lifecycle (C2)
+- [ ] **DOM-01**: The claim table enforces `UNIQUE(domain, protocol)` through a migration with a pre-check, proven by a same-organization duplicate test red first on memory, SQLite and Postgres
+- [ ] **DOM-02**: `OrganizationConnectionLifecycle` exposes a read side (route a domain to its connections and protocols; list a connection's domains) and `Sso` routes through it without importing `DomainClaims`
+- [ ] **DOM-03**: OIDC and SAML connection records stop storing domains; `organization_oauth_connection_domain` and `saml_connection_domain` are dropped by later migrations in their own plugin ledgers, each after an idempotent re-backfill and a verification query that fails the migration instead of losing a route
+- [ ] **DOM-04**: Caller-visible answers are unchanged: `ConnectionDomainTaken`/`SamlDomainTaken`, refusal names the first foreign domain in input order, `emailDomains` read back ascending, uniform `SsoNotFound`, `preferred` wins; the v1.0 Postgres lifecycle race tests pass unedited
+- [ ] **DOM-05**: Tenancy declarations, `schema.sqlite.json` snapshots and composition tests reflect the dropped tables; BEH-EA-317/318 and ADR-EA-023/040 are revised
 
-- [ ] **CONN-01**: An exposed organization service owns the SAML/OIDC connection lifecycle (claim domain then connection row in one transaction, release on delete and on organization deletion), parameterized by a protocol descriptor
-- [ ] **CONN-02**: Create and update refuse a suspended organization for both SAML and OIDC (`findActive`); remove does not check; a failing scenario lands first and BEH-EA-237/318 are amended
-- [ ] **CONN-03**: BEH-EA-317 holds: claim first, claim and row atomic, memory twin compensates, no event is emitted for a rolled-back claim
-- [ ] **CONN-04**: The module takes `SqlTransaction` as a service (`check:transactions` passes), keeps protocol error tags and `onTaken`, and imports no SAML types into `organization`
-- [ ] **CONN-05**: `DomainClaims` leaves the organization root export; ADR-EA-040 gets a revision line; a Postgres update-vs-remove race case asserts outcome counts
-- [ ] **CONN-06**: SCIM is excluded except the shared active-organization gate and deletion hook; the SCIM `createConnection` orphan case is recorded as a finding
+### Live-organization write gate (C3)
 
-### Table list (C6)
+- [ ] **LIVE-01**: Organization child writes (member, team, invitation, role, SCIM connection, connection create) run under one gate: a shared advisory lock on a per-organization key plus an in-lock liveness re-check; organization deletion takes the key exclusively; SQLite keeps the re-check without the lock
+- [ ] **LIVE-02**: SCIM gets the gate directly, with no fake domain-claim protocol descriptor
+- [ ] **LIVE-03**: The BASE-02 race tests pass on Postgres for every gated child kind, with exact outcome counts and zero `StoreUnavailable` across three consecutive full-parallel Postgres runs
+- [ ] **LIVE-04**: A census records each operation as gated or exempt (cascade deletes, erasure, connection remove, reads); refusal answers per surface and the early check before veto hooks (BEH-EA-287) are unchanged; ADR-EA-041 is revised with the lock order and a per-backend guarantee table
+- [ ] **LIVE-05**: If BASE-02 does not go red, LIVE-01/03 shrink to the SCIM tidy-up (LIVE-02) and the finding is recorded
 
-- [ ] **CAT-01**: One core-table list in `@awthaq/sql` (name, owner, tenancy, sealed) is the source that `Auth.ts`, `LaggingReplica` and `TenantScope.coverage` project from
-- [ ] **CAT-02**: `auth_relay_cursor` and `rate_limit_buckets` are classified (included or documented as excluded)
-- [ ] **CAT-03**: The catalogue carries no column types or DDL (ADR-EA-004), the `core -> sql` edge stays, and a declaration-list snapshot protects sealed AADs
-- [ ] **CAT-04**: If only the `LaggingReplica` copy proves real after re-grep, ship it as a minimal fix and close the candidate
+### Tenancy catalogue (C5)
 
-### Record-store scaffolding (C7, gated)
+- [ ] **TEN-01**: A generated tenancy declaration matrix and a literal of the real composition's RLS-covered table list are pinned before any move
+- [ ] **TEN-02**: One tenancy catalogue in `@awthaq/sql` validates declarations (Derived parents, Global parents, cycles, stamped core tables) and derives coverage; `Auth.make` only maps its violations to `TenancyDeclarationInvalid`, which stays in core
+- [ ] **TEN-03**: One `IDENTIFIER` rule replaces the three copies; the `TenantScope` pass-through exports are dropped with a `Migration:` changeset; the TEN-01 pins reproduce byte for byte, including on CI Postgres
+- [ ] **TEN-04**: The rationale of ADR-EA-018 decision 10 and BEH-EA-328 for core's separate tenancy vocabulary is checked and either kept with a note or revised
 
-- [ ] **REC-01**: Plan 24 Track A is recorded closed (ADR-EA-041 revision note) and ADR-EA-046's fate is decided before any scaffolding work starts
-- [ ] **REC-02**: A spike on `DeviceClientRecords`, `ApiKeyClientRecords`, `ApiKeyRecords` and `DeviceGrantRecords` yields a go/no-go; no-go if fewer than ~5 files share a helper
-- [ ] **REC-03**: On go, shared comparators, tenant-visibility plumbing, `unavailable(op)` labelling, a dialect wire row helper and `SqlStore.make` adoption replace the repeated scaffolding, with no `*Shape` change
-- [ ] **REC-04**: Every `layerMemory` stays one `Ref<State>`; lock-key strings and operation labels stay byte-identical; `docs/plugin-authoring.md` and `examples/plugin-template/` update last
+### One declared order per Records listing (C1)
 
-### World scaffold (C3)
+- [ ] **ORD-01**: A Records listing declares its order once (an order-only `Keyset` declaration for unpaged lists); both the memory sort and the SQL `ORDER BY` derive from it, and each string key states whether it is canonical (exact order asserted) or collation-defined (self-consistency asserted)
+- [ ] **ORD-02**: Every listing in the BASE-04 census adopts a declaration or is exempt with a recorded reason; the four unordered Invitation/OrgRole listings get a deterministic order; `WebhookRecords` stops using `localeCompare` and its paging agrees with itself
+- [ ] **ORD-03**: `RecordsContract` fails a list operation with no declared order and runs one generated equal-`createdAt` case per declared listing on memory, SQLite and Postgres; the `RecordOrderPins` files are deleted only in the commit that proves the generated cases assert the same orders
+- [ ] **ORD-04**: Membership `offset` and SCIM `startIndex` stay on the wire with their `ORDER BY` derived from the declaration; cursor wire goldens pass unedited; the plugin template and `docs/plugin-authoring.md` show the declaration
+- [ ] **ORD-05**: BEH-EA-036 is revised to reconcile the `COLLATE "C"` sentence with the lock-out, and the v1.0 open `kid` collation item is closed as accepted (self-consistent)
 
-- [ ] **WORLD-01**: All Worlds are classified; a scaffold in `features/step-definitions/shared/` wraps `TestAuth.layer` for the shared tail (`lazyApp`, `TestClock`, capture layers) in the Worlds that repeat it
-- [ ] **WORLD-02**: The five hand-wired exempt Worlds are not migrated; `LeakGuard` accounting and the compile-error-on-missing-plugin gate are kept; no second host composer is created
+### Credentials one-call resolution (C6, last phase, droppable)
 
-### Credentials (C8)
-
-- [ ] **CRED-01**: `server/src/Credentials.ts` is split into files under `server/src/internal/` with every `Credentials.*` name still on the public namespace and ADR-EA-042 untouched
-
-### Cross-cutting gates
-
-- [ ] **GATE-01**: Every phase passes `tsc -b`, `pnpm test`, `pnpm test:bdd`, `pnpm circular`, `pnpm spec:verify:strict`, `pnpm check:error-tags`, `pnpm check:transactions`, `pnpm coverage` floors and `pnpm knip` against the recorded baseline; `tsc -b` runs before every cross-package vitest run
-- [ ] **GATE-02**: The knip baseline (3 unlisted deps in `packages/sql/test/fixtures/readme-quickstart.ts`, `.reports/`, untracked `.claude/`) is recorded before Phase 1
-- [ ] **GATE-03**: Every package-visible change ships one changeset per candidate with a `Migration:` line for breaking exports; spec Revision and Change History are bumped together
-- [ ] **GATE-04**: Phases touching SQL (keyset, lifecycle, record scaffolding) are verified on Postgres in CI and record "not run locally"
+- [ ] **RES-01**: If BASE-03 is red, `@awthaq/web` `getSession` propagates a `Users` `StoreUnavailable` while a missing user still answers signed out; this lands on its own even if RES-02..04 are dropped
+- [ ] **RES-02**: Rotation delivery uses one rule in shared code: only the rotation of the resolved session is delivered, on both the HTTP path and web, pinned by a test per path, with rotations still delivered at verify time when a later step fails
+- [ ] **RES-03**: Credentials resolves a request in one call returning principal, session, optional user facts and the rotation to deliver, with one user read concurrent with principal resolution; `@awthaq/web` stops decorating `PrincipalResolver`
+- [ ] **RES-04**: Path A keeps one `step` per declared scheme, the `CredentialsSurface` type pins pass under `tsc -b`, and ADR-EA-042 is revised (additive, not reopened)
 
 ## Future Requirements
 
-Deferred; tracked but not in this milestone.
-
-### Keyset follow-ups
-
-- **KEY-F1**: Convert `MembershipRecords` offset paging to keyset (wire change)
-- **KEY-F2**: Opaque cursor tokens
-
-### SCIM
-
-- **CONN-F1**: Bring SCIM into the connection lifecycle if it gains domains and update
+- **KEY-F1/F2**: Keyset paging on the membership `offset` and SCIM `startIndex` wires (a wire change)
+- Gating `saml_sp_key`, `saml_session`, `ActiveContextRecords` and SCIM `scim_resource` writes (recorded as findings by LIVE-04, not in scope)
+- A one-off audit of orphan rows left before the gate existed
+- Hiding suspended organizations from `Sso` discovery
 
 ## Out of Scope
 
 | Feature | Reason |
 |---------|--------|
-| Replacing memory twins with SQLite `:memory:` | SQLite cannot reproduce Postgres races; plan 25 and ADR-EA-041 decision 9 keep two adapters |
-| A second plugin-list-to-host composer | `TestAuth.layer` is the host (BEH-EA-342, ADR-EA-044) |
-| Reopening ADR-EA-042 | Landed days ago; C8 is a file split only |
-| New dependencies or version bumps | Research found none needed |
-| `SqlModel.makeRepository` | Unstable and lacks tenancy, sealed columns, leases and the memory twin |
-| Cursor wire change | Kept byte-identical by decision |
+| New end-user features | The milestone only deepens existing modules |
+| New dependencies or an `effect` bump | `effect/sql/*` is unstable and is the surface being touched |
+| Foreign keys, `SERIALIZABLE` or `FOR UPDATE` for the gate | ADR-EA-004 and ADR-EA-041 |
+| Real locking in memory adapters | ADR-EA-041 decision 9: the memory twin stays sequential |
+| `COLLATE "C"` on any key | User kept the v1.0 lock-out on 2026-12-01 |
+| Strict suspension linearisation | User chose the orphan fix only; suspension takes no gate lock |
+| Re-exporting `DomainClaims` `claim`/`release` at the organization root | v1.0 boundary test; the lifecycle is the only claim path |
+| A whole-chain Path A handler | ADR-EA-042 alternative (a) stays rejected |
+| Publishing to npm | The project stays unpublished |
+
+## Decisions taken (2026-12-01)
+
+| Decision | Choice |
+|----------|--------|
+| Claim table uniqueness | Keep one connection per domain per protocol: `UNIQUE(domain, protocol)` |
+| Gate lock | Shared advisory lock for child writers, exclusive for deletion; SQLite keeps the re-check only; final lock order fixed in BASE-07 |
+| Suspension | Orphan fix only; the in-lock re-check refuses a suspended organization, a write already past it may complete (documented) |
+| Collation | `COLLATE "C"` stays locked out; non-id text keys are collation-defined |
+| Web outage semantics | Propagate `StoreUnavailable`; a missing user stays signed out |
+| Rotation delivery | Web's stricter rule (resolved session only) everywhere |
+| C6 | Last phase, droppable; RES-01 lands regardless |
+| `Sso` discovery of suspended organizations | Unchanged (whether sign-in for a suspended organization is refused later in the flow is not verified; DOM-04 pins today's answer) |
 
 ## Traceability
 
@@ -101,60 +104,12 @@ Which phases cover which requirements. Updated during roadmap creation.
 
 | Requirement | Phase | Status |
 |-------------|-------|--------|
-| CLI-01 | Phase 1 | Pending |
-| CLI-02 | Phase 1 | Pending |
-| CLI-03 | Phase 1 | Pending |
-| CLI-04 | Phase 1 | Pending |
-| TEST-01 | Phase 2 | Pending |
-| TEST-02 | Phase 2 | Pending |
-| TEST-03 | Phase 2 | Pending |
-| TEST-04 | Phase 2 | Pending |
-| KEY-01 | Phase 3 | Pending |
-| KEY-02 | Phase 3 | Pending |
-| KEY-03 | Phase 3 | Pending |
-| KEY-04 | Phase 3 | Pending |
-| KEY-05 | Phase 3 | Pending |
-| KEY-06 | Phase 3 | Pending |
-| KEY-07 | Phase 3 | Pending |
-| KEY-08 | Phase 3 | Pending |
-| CONN-01 | Phase 4 | Pending |
-| CONN-02 | Phase 4 | Pending |
-| CONN-03 | Phase 4 | Pending |
-| CONN-04 | Phase 4 | Pending |
-| CONN-05 | Phase 4 | Pending |
-| CONN-06 | Phase 4 | Pending |
-| CAT-01 | Phase 5 | Pending |
-| CAT-02 | Phase 5 | Pending |
-| CAT-03 | Phase 5 | Pending |
-| CAT-04 | Phase 5 | Pending |
-| REC-01 | Phase 6 | Pending |
-| REC-02 | Phase 6 | Pending |
-| REC-03 | Phase 6 | Pending |
-| REC-04 | Phase 6 | Pending |
-| WORLD-01 | Phase 7 | Pending |
-| WORLD-02 | Phase 7 | Pending |
-| CRED-01 | Phase 7 | Pending |
-| GATE-01 | Phase 1 | Pending |
-| GATE-02 | Phase 1 | Pending |
-| GATE-03 | Phase 1 | Pending |
-| GATE-04 | Phase 3 | Pending |
 
 **Coverage:**
-- v1.0 requirements: 37 total
-- Mapped to phases: 37
-- Unmapped: 0 ✓
-
-GATE-01, GATE-03 and GATE-04 bind every relevant phase; each is mapped to the phase that first establishes it (GATE-01/02/03 to Phase 1, GATE-04 to Phase 3, applying also to Phases 4 and 6). REC-03 and REC-04 are conditional on the Phase 6 spike go decision.
-
-## Decisions taken (defaults, open to adjustment)
-
-- SAML suspended-organization gate: `findActive` on create and update, none on remove (user-confirmed)
-- Cursor wire format: byte-identical per listing (user-confirmed)
-- Postgres id collation: declare collation-stable by construction, not `COLLATE "C"`, unless CI shows drift
-- BEH-EA-036: amend wording; Membership offset paging stays
-- C3 scaffold lives in `features/step-definitions/shared` only
-- `plugin list --format dot` precedence preserved exactly
+- v1.1 requirements: 34 total
+- Mapped to phases: 0
+- Unmapped: 34
 
 ---
-*Requirements defined: 2026-11-14*
-*Last updated: 2026-11-14 after roadmap creation (traceability filled)*
+*Requirements defined: 2026-12-01*
+*Last updated: 2026-12-01 after definition*
