@@ -17,6 +17,7 @@ import { Api } from "@awthaq/api";
 import {
   AuditLog,
   AuthEvents,
+  Errors,
   Hooks,
   Persistence,
   SessionCookie,
@@ -107,6 +108,40 @@ const headersWithCookie = (cookieHeader: string | null): HeadersLike => ({
 
 const cookieHeaderFor = (token: Redacted.Redacted<string>): string =>
   `${Api.SessionCookie.key}=${Redacted.value(token)}`;
+
+/** BASE-03: every `Users` read fails with `StoreUnavailable`, the whole-store outage (Sessions still resolve). */
+const UsersDown = Layer.mock(Users.Users)({
+  findById: () => Effect.fail(new Errors.StoreUnavailable({ operation: "Users.findById" })),
+});
+
+/** `TestLayer`'s composition with the given `Users` and resolver layers substituted. */
+const outageLayer = (
+  users: Layer.Layer<Users.Users>,
+  resolver: Layer.Layer<Credentials.PrincipalResolver>,
+) =>
+  Layer.mergeAll(
+    users,
+    Sessions.layer.pipe(Layer.provide(Persistence.memory)),
+    resolver,
+    TestClock.layer(),
+  ).pipe(
+    Layer.provideMerge(NodeCrypto.layer),
+    Layer.provideMerge(AuthEvents.layer),
+    Layer.provideMerge(AuditLog.layer.pipe(Layer.provide(Persistence.memory))),
+    Layer.provideMerge(Hooks.HooksLive),
+  );
+
+/** One composite answer, so a wrong-reason failure shows a different diff than the measured one. */
+const answerOf = (promise: Promise<unknown>) =>
+  promise.then(
+    (value) => ({ resolved: value }),
+    (error: unknown) => ({
+      rejected:
+        typeof error === "object" && error !== null && "_tag" in error
+          ? String(error._tag)
+          : String(error),
+    }),
+  );
 
 describe("makeGetSession: the injected cookie-header resolver (BO-004)", () => {
   it("routes the whole cookie header through the injected resolver, so an adapter can dedupe per render: two calls in one render verify once", () =>
@@ -469,5 +504,25 @@ describe("getSession rotation rendering (IC-001, BEH-EA-185)", () => {
       if (fresh === undefined) throw new Error("expected the own session to rotate");
       const again = await getSession(headersWithCookie(cookieHeaderFor(fresh)), runtime);
       assert.strictEqual(again?.session.id, own.session.id);
+    }));
+});
+
+describe("getSession under a Users outage (BASE-03, go/no-go for RES-01)", () => {
+  // The session is issued for a user with no row: `Sessions` does not read `Users`.
+  // RES-01 turns this green: flip it.fails to it in the same commit as the fix.
+  it.fails("rejects with StoreUnavailable when every Users read fails while the session still resolves (default PrincipalResolverLive)", () =>
+    withRuntime(outageLayer(UsersDown, Credentials.PrincipalResolverLive), async (runtime) => {
+      const issued = await runtime.runPromise(
+        Effect.gen(function* () {
+          const sessions = yield* Sessions.Sessions;
+          return yield* sessions
+            .issue({ userId: Users.UserId("ghost") })
+            .pipe(TestAuth.withoutRequest);
+        }),
+      );
+      assert.deepStrictEqual(
+        await answerOf(getSession(headersWithCookie(cookieHeaderFor(issued.token)), runtime)),
+        { rejected: "StoreUnavailable" },
+      );
     }));
 });
