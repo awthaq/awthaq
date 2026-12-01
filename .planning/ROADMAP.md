@@ -3,6 +3,19 @@
 ## Milestones
 
 - ✅ **v1.0 Architecture Deepening, batch 3** - Phases 1-7 (shipped 2026-11-15)
+- 🚧 **v1.1 Architecture Deepening, batch 4** - Phases 8-14 (in progress)
+
+## Overview
+
+This milestone resolves the six deepening candidates from the 2026-12-01 architecture review (C1 declared order, C2 `DomainClaims` index, C3 live-organization gate, C4 event recorder, C5 tenancy catalogue, C6 Credentials one call). No end-user feature ships: each phase moves one piece of knowledge into one module behind a small interface and proves the move with pins that stay unedited. Research found that two premises written from code reading may not hold (the C3 orphan race and the C6 outage swallow), and that C1 and C2 each hide a behaviour change inside a mechanical step (collation order, the dropped per-protocol uniqueness). So the journey starts with a measurement phase that fixes every go/no-go rule before it runs, then the cheap test-only recorder (C4), then the correctness-bearing organization cluster (C2, then C3 on the settled lifecycle), then the contained tenancy catalogue (C5), then the widest change (C1, the declared order), and last the droppable Credentials one-call resolution (C6). Placement follows the strata rule (`api < ports < sql < core < server < qadi < plugins < cli/test/features`); no new package edge, dependency or `effect` bump.
+
+## Execution Notes
+
+- **Sequential, one PR per SQL phase.** `workflow.use_worktrees=false` and the phases share files (Phases 10, 11 and 13 all touch the organization stores and the four records files), so they run one after the other in the milestone checkout.
+- **CI Postgres confirmation for every SQL-touching phase** (10 `DomainClaims`, 11 gate, 12 catalogue, 13 order): the phase runs `pnpm test:pg` and is confirmed on the Debian `postgres:16` image CI uses (local `test:pg` defaults to alpine and hides collation drift until BASE-01 decides otherwise). Record the CI run id; where hosted CI cannot run, record "CI confirmation open" as v1.0 did.
+- **Gates at every phase close:** `tsc -b` (before any cross-package vitest run), `pnpm test`, `pnpm test:bdd`, `pnpm circular`, `pnpm spec:verify:strict`, `pnpm check:error-tags`, `pnpm check:transactions`, `pnpm coverage` and `pnpm knip` against the Phase 8 baseline. Pins and red tests commit before any `src` change; a pin changes only in its own commit with its own reason; each spec change bumps Revision and Change History together; each breaking export ships a changeset with a `Migration:` line.
+- **Contingent scope.** LIVE shrinks to the SCIM tidy-up if the BASE-02 race does not go red (LIVE-05). RES-01 lands even if RES-02..04 are dropped. If scope must shrink further, cut RES-02..04 first.
+- **Decisions already taken (2026-12-01)** are listed in `.planning/REQUIREMENTS.md` under "Decisions taken" (claim table `UNIQUE(domain, protocol)`, shared advisory gate lock, orphan fix only, `COLLATE "C"` stays locked out, web propagates `StoreUnavailable`, web's stricter rotation rule everywhere, C6 last and droppable).
 
 ## Phases
 
@@ -20,3 +33,124 @@
 Full phase detail: `.planning/milestones/v1.0-ROADMAP.md`. Requirements: `.planning/milestones/v1.0-REQUIREMENTS.md`. Audit: `.planning/milestones/v1.0-MILESTONE-AUDIT.md`. Phase artifacts: `.planning/milestones/v1.0-phases/`.
 
 </details>
+
+### 🚧 v1.1 Architecture Deepening, batch 4 (In Progress)
+
+**Milestone Goal:** Each piece of knowledge (listing order, domain routing, the live-organization guarantee, event capture, tenancy resolution, request credential resolution) lives in one module behind a small interface, with every caller-visible answer unchanged except the fixes recorded as requirements.
+
+**Phase Numbering:**
+- Integer phases (8, 9, 10): Planned milestone work, continuing from v1.0 (Phases 1-7)
+- Decimal phases (9.1, 9.2): Urgent insertions (marked with INSERTED)
+
+- [ ] **Phase 8: Baseline and go/no-go measurements** - Recorded gate baseline, the C3 race and C6 outage measured, collation probed, listing and capture-site censuses taken, lock order drafted; no `src` change
+- [ ] **Phase 9: Event recorder** - One `AuthEvents` recorder in `@awthaq/test` beside `TestMailbox`, adopted by every site the census marks "adopt", with a guard against new hand-written captures
+- [ ] **Phase 10: DomainClaims as the only email-domain index** - `UNIQUE(domain, protocol)` first, then `Sso` routes through a lifecycle read side and the OIDC and SAML domain tables are dropped
+- [ ] **Phase 11: Live-organization write gate** - Organization child writes and SCIM run under one shared advisory gate that deletion takes exclusively (shrinks to the SCIM tidy-up if the Phase 8 race stays green)
+- [ ] **Phase 12: Tenancy catalogue** - One catalogue in `@awthaq/sql` validates declarations and derives coverage; `Auth.make` only maps its violations
+- [ ] **Phase 13: One declared order per Records listing** - Each listing declares its order once and both the memory sort and the SQL `ORDER BY` derive from it, with the contract refusing an undeclared order
+- [ ] **Phase 14: Credentials one-call resolution (droppable)** - `getSession` stops hiding a `Users` outage (RES-01, always lands), then one rotation rule and one call that resolves a whole request (RES-02..04, droppable)
+
+## Phase Details
+
+### Phase 8: Baseline and go/no-go measurements
+**Goal**: The maintainer knows, from recorded measurements instead of code reading, which of the milestone's premises hold, how many listings and capture sites are in scope, how Postgres orders non-canonical keys and in what order the locks are taken, before any `src` change.
+**Depends on**: Nothing (first phase of v1.1)
+**Requirements**: BASE-01, BASE-02, BASE-03, BASE-04, BASE-05, BASE-06, BASE-07
+**Success Criteria** (what must be TRUE):
+  1. A gate baseline (test file and test counts, coverage floors, knip, circular) is committed from an untouched tree, together with the recorded decision on whether `scripts/test-pg.sh` defaults to the Debian `postgres:16` image CI uses.
+  2. The deterministic Postgres race test (member-create and team-create vs organization-delete, driven by `Rendezvous`) and the web `getSession` `StoreUnavailable` test are committed and run on Debian `postgres:16`; each outcome (red or green) is recorded next to the go/no-go and shrink rule that was written before it ran.
+  3. The `ORDER BY` and memory-sort census (direction, tie-break, memory twin, the four unordered listings, queue/CTE/"latest one" reads proposed as exempt with a reason) and the event-capture site table (adopt or exempt with a reason, the 47/58/59 count discrepancy settled, whether `core/test` may use `@awthaq/test` decided) are committed, so later phases say "every site in the table" and not a number.
+  4. A one-off measurement on Debian `postgres:16` records how `ORDER BY` orders domain-shaped and non-canonical `kid` strings against JS code-unit order, and a draft ADR-EA-041 revision fixes the lock order for the live-organization gate, the domain-claim lock and the per-store locks.
+  5. No production `src` file changes: the phase diff is tests, measurement scripts and planning or spec drafts, and every existing gate still matches the recorded baseline.
+**Plans**: TBD
+**Research**: skip (the phase is the measurement). Plan-phase decides how a red Postgres race test is held (recorded red, Postgres-only suite) without failing the default gates until Phase 11 turns it green.
+
+### Phase 9: Event recorder
+**Goal**: Test authors capture `AuthEvents` through one recorder in `@awthaq/test`, so the subscribe-timing guarantee lives once and every hand-written capture that can adopt it does.
+**Depends on**: Phase 8 (the BASE-05 site table is the adoption list)
+**Requirements**: EVT-01, EVT-02, EVT-03, EVT-04
+**Success Criteria** (what must be TRUE):
+  1. A test author records `AuthEvents` with one recorder exported beside `TestMailbox`: it is subscribed before it returns, takes a typed filter, offers awaited `waitFor` and `refute` reads on real-clock deadlines, and fails a zero-dropped-events check.
+  2. Every site marked "adopt" in the BASE-05 table uses the recorder; `features/step-definitions/shared/EventCapture.ts` is removed or only re-exports it; exempt sites (including `core/test/AuthEvents.test.ts`, the recorder's own oracle) stay hand-written.
+  3. A guard fails when a new hand-written capture appears outside the exempt list, and a test pins the subscribe-timing guarantee and goes red under a recorded mutation of the recorder.
+  4. The AdminWorld scenarios that broke under a plain-fork recorder in v1.0 pass unedited three runs in a row, and ADR-EA-054 is revised (Revision and Change History together) to name the recorder.
+**Plans**: TBD
+**Research**: skip (`TestMailbox` is the template; the Phase 8 site table is the only input). Test-only phase: no production behaviour change, no Postgres confirmation required.
+
+### Phase 10: DomainClaims as the only email-domain index
+**Goal**: One table answers "which connection owns this email domain": `Sso` routes through a read side on the connection lifecycle, the OIDC and SAML connection records stop storing domains, and no caller-visible answer changes.
+**Depends on**: Phase 8 (BASE-06 collation measurement, BASE-07 lock-order draft), Phase 9 (the recorder backs the no-event-on-refusal assertions)
+**Requirements**: DOM-01, DOM-02, DOM-03, DOM-04, DOM-05
+**Success Criteria** (what must be TRUE):
+  1. A second connection for the same domain and protocol inside one organization is refused on memory, SQLite and Postgres, with the duplicate test committed red before the `UNIQUE(domain, protocol)` migration (with its pre-check) turns it green.
+  2. `Sso` discovery and sign-in routing resolve a domain to its connections and protocols through the `OrganizationConnectionLifecycle` read side (route a domain; list a connection's domains) and `Sso` no longer imports `DomainClaims`, a boundary test keeping it so.
+  3. OIDC and SAML connection records no longer store domains: `organization_oauth_connection_domain` and `saml_connection_domain` are dropped by later migrations in their own plugin ledgers, each after an idempotent re-backfill and a verification query that fails the migration rather than lose a route.
+  4. Caller-visible answers are unchanged: `ConnectionDomainTaken` and `SamlDomainTaken`, refusal naming the first foreign domain in input order, `emailDomains` read back ascending, uniform `SsoNotFound`, `preferred` winning; the v1.0 opposite-order and update-vs-remove Postgres race tests pass unedited.
+  5. Tenancy declarations, `schema.sqlite.json` snapshots and composition tests reflect the dropped tables, BEH-EA-317/318 and ADR-EA-023/040 are revised, and the phase is confirmed on the Debian `postgres:16` CI image.
+**Plans**: TBD
+**Research**: needed. Parity-assertion migrations on both dialects, whether expand/contract is warranted (default: one release, pre-1.0 and unpublished), view composition for `emailDomains`, the `Sso` protocol vocabulary (`"oauth"` in claims vs `"oidc"` in `SsoProtocol`); discovery of suspended organizations stays unchanged and DOM-04 pins today's answer.
+
+### Phase 11: Live-organization write gate
+**Goal**: A child row cannot be written into an organization that is gone or suspended, on Postgres, through one gate shared by the connection lifecycle, SCIM and every organization child write.
+**Depends on**: Phase 8 (BASE-02 race outcome, BASE-07 lock order), Phase 10 (the gate lands on an already-rewritten lifecycle, so it is rewritten once)
+**Requirements**: LIVE-01, LIVE-02, LIVE-03, LIVE-04, LIVE-05
+**Success Criteria** (what must be TRUE):
+  1. Member, team, invitation, role, SCIM connection and connection create writes take a shared advisory lock on a per-organization key and re-check liveness inside it; organization deletion takes the key exclusively; SQLite keeps the re-check without the lock; no IO or veto hook runs under the lock.
+  2. SCIM takes the gate directly, with no fake domain-claim protocol descriptor.
+  3. The Phase 8 race tests pass on Postgres for every gated child kind with exact outcome counts and zero `StoreUnavailable` across three consecutive full-parallel Postgres runs.
+  4. A census records every operation as gated or exempt (cascade deletes, erasure, connection remove, reads); refusal answers per surface and the early check before veto hooks (BEH-EA-287) are unchanged; ADR-EA-041 is revised with the lock order and a per-backend guarantee table (memory stays sequential only).
+  5. If the Phase 8 race did not go red, the phase shrinks to the SCIM tidy-up (LIVE-02) and the finding is recorded (LIVE-05); LIVE-01 and LIVE-03 then close as "not needed" with the measurement as evidence.
+**Plans**: TBD
+**Research**: needed. Lock hierarchy proof (shared vs exclusive, order against the claim lock and per-store locks), the deterministic race harness (`Rendezvous`, `waitForAdvisoryWaiter`), whether SCIM `scim_resource` rows are children needing the gate, lock acquisition for invitations (inviter-scoped) and roles. Suspension takes no gate lock (orphan fix only): the in-lock re-check refuses a suspended organization and a write already past it may complete, documented.
+
+### Phase 12: Tenancy catalogue
+**Goal**: One tenancy catalogue in `@awthaq/sql` owns declaration validation and coverage derivation, and `Auth.make` only calls it, with row-level-security coverage byte-for-byte unchanged.
+**Depends on**: Phase 10 (the dropped tables change the real-composition covered list, which is then written once); runs after Phase 11 in the sequential order
+**Requirements**: TEN-01, TEN-02, TEN-03, TEN-04
+**Success Criteria** (what must be TRUE):
+  1. A generated tenancy declaration matrix and a literal of the real composition's RLS-covered table list are committed before any move and reproduce byte for byte afterwards, including on CI Postgres.
+  2. A single catalogue validates declarations (Derived parents, Global parents, cycles, stamped core tables) and derives coverage; `Auth.make` only maps its violations to `TenancyDeclarationInvalid`, which stays in core with the same tag, four causes and messages.
+  3. One `IDENTIFIER` rule replaces the three copies, and the `TenantScope` pass-through exports are dropped with a changeset carrying a `Migration:` line.
+  4. The rationale of ADR-EA-018 decision 10 and BEH-EA-328 for core's separate tenancy vocabulary is checked and either kept with a note or revised.
+**Plans**: TBD
+**Research**: skip (the `CoreTables` precedent exists; the pin matrix is the work). `TenancyCatalogue.ts` must not import `TenantScope.ts`.
+
+### Phase 13: One declared order per Records listing
+**Goal**: Every Records listing declares its order once, and both the memory comparator and the SQL `ORDER BY` derive from that declaration, with the records contract refusing a listing that declares none.
+**Depends on**: Phase 8 (BASE-04 census, BASE-06 collation measurement), Phase 10 (the domain listings are gone), Phase 11 (shares the four records files)
+**Requirements**: ORD-01, ORD-02, ORD-03, ORD-04, ORD-05
+**Success Criteria** (what must be TRUE):
+  1. A listing declares its order once (an order-only `Keyset` declaration for unpaged lists) and its memory sort and SQL `ORDER BY` derive from it; each string key states whether it is canonical (exact order asserted) or collation-defined (self-consistency asserted), with `COLLATE "C"` still unused.
+  2. Every listing in the BASE-04 census adopts a declaration or is exempt with a recorded reason; the four unordered Invitation and OrgRole listings return a deterministic order; `WebhookRecords` no longer uses `localeCompare` and its paging agrees with itself.
+  3. `RecordsContract` fails a list operation with no declared order and runs one generated equal-`createdAt` case per declared listing on memory, SQLite and Postgres; the `RecordOrderPins` files are deleted only in the commit that proves the generated cases assert the same orders.
+  4. Membership `offset` and SCIM `startIndex` stay on the wire with their `ORDER BY` derived from the declaration, cursor wire goldens pass unedited, and the plugin template and `docs/plugin-authoring.md` show the declaration.
+  5. BEH-EA-036 is revised to reconcile the `COLLATE "C"` sentence with the lock-out, the v1.0 open `kid` collation item is closed as accepted (self-consistent), and the phase is confirmed on the Debian `postgres:16` CI image.
+**Plans**: TBD
+**Research**: needed. Collation policy for non-id text keys (domain, `kid`, `clientId`), the type-level `list` verdict, whether `sql(k.column)` escapes qualified columns such as `c.depth` and `t."createdAt"` for the Team CTE (mixed-direction and qualified-column listings are supported or exempt with a reason).
+
+### Phase 14: Credentials one-call resolution (droppable)
+**Goal**: A `Users` outage is no longer reported as signed out by `@awthaq/web`, and, if the phase proceeds, Credentials resolves a whole request in one call with one rotation rule.
+**Depends on**: Phase 8 (BASE-03 outcome); otherwise independent, so it runs last and can be dropped
+**Requirements**: RES-01, RES-02, RES-03, RES-04
+**Success Criteria** (what must be TRUE):
+  1. If BASE-03 was red, `@awthaq/web` `getSession` propagates a `Users` `StoreUnavailable` while a missing user still answers signed out; this lands on its own, with a changeset and spec note, even if RES-02..04 are dropped. If BASE-03 was green, the finding is recorded and RES-01 closes with it.
+  2. (Droppable) Only the rotation of the resolved session is delivered, by one rule in shared code, on both the HTTP path and web, pinned by a test per path, with rotations still delivered at verify time when a later step fails.
+  3. (Droppable) Credentials resolves a request in one call returning principal, session, optional user facts and the rotation to deliver, with one user read concurrent with principal resolution, and `@awthaq/web` no longer decorates `PrincipalResolver`.
+  4. (Droppable) Path A keeps one `step` per declared scheme, the `CredentialsSurface` type pins pass under `tsc -b` (and the test tsconfig) in every plan, and ADR-EA-042 is revised additively, not reopened.
+**Plans**: TBD
+**Research**: design pass first for `PrincipalResolver.resolve(session, facts?)` and which call sites besides web use `PrincipalResolverWithUserFactsLive`. Cut order if scope must shrink: RES-02..04 first, RES-01 stays.
+
+## Progress
+
+**Execution Order:**
+Phases execute in numeric order: 8 → 9 → 10 → 11 → 12 → 13 → 14
+
+| Phase | Milestone | Plans Complete | Status | Completed |
+|-------|-----------|----------------|--------|-----------|
+| 8. Baseline and go/no-go measurements | v1.1 | 0/0 | Not started | - |
+| 9. Event recorder | v1.1 | 0/0 | Not started | - |
+| 10. DomainClaims as the only email-domain index | v1.1 | 0/0 | Not started | - |
+| 11. Live-organization write gate | v1.1 | 0/0 | Not started | - |
+| 12. Tenancy catalogue | v1.1 | 0/0 | Not started | - |
+| 13. One declared order per Records listing | v1.1 | 0/0 | Not started | - |
+| 14. Credentials one-call resolution (droppable) | v1.1 | 0/0 | Not started | - |

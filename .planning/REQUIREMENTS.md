@@ -104,12 +104,46 @@ Which phases cover which requirements. Updated during roadmap creation.
 
 | Requirement | Phase | Status |
 |-------------|-------|--------|
+| BASE-01 | Phase 8 | Pending |
+| BASE-02 | Phase 8 | Pending |
+| BASE-03 | Phase 8 | Pending |
+| BASE-04 | Phase 8 | Pending |
+| BASE-05 | Phase 8 | Pending |
+| BASE-06 | Phase 8 | Pending |
+| BASE-07 | Phase 8 | Pending |
+| EVT-01 | Phase 9 | Pending |
+| EVT-02 | Phase 9 | Pending |
+| EVT-03 | Phase 9 | Pending |
+| EVT-04 | Phase 9 | Pending |
+| DOM-01 | Phase 10 | Pending |
+| DOM-02 | Phase 10 | Pending |
+| DOM-03 | Phase 10 | Pending |
+| DOM-04 | Phase 10 | Pending |
+| DOM-05 | Phase 10 | Pending |
+| LIVE-01 | Phase 11 | Pending |
+| LIVE-02 | Phase 11 | Pending |
+| LIVE-03 | Phase 11 | Pending |
+| LIVE-04 | Phase 11 | Pending |
+| LIVE-05 | Phase 11 | Pending |
+| TEN-01 | Phase 12 | Pending |
+| TEN-02 | Phase 12 | Pending |
+| TEN-03 | Phase 12 | Pending |
+| TEN-04 | Phase 12 | Pending |
+| ORD-01 | Phase 13 | Pending |
+| ORD-02 | Phase 13 | Pending |
+| ORD-03 | Phase 13 | Pending |
+| ORD-04 | Phase 13 | Pending |
+| ORD-05 | Phase 13 | Pending |
+| RES-01 | Phase 14 | Pending |
+| RES-02 | Phase 14 | Pending |
+| RES-03 | Phase 14 | Pending |
+| RES-04 | Phase 14 | Pending |
 
 **Coverage:**
 - v1.1 requirements: 34 total
-- Mapped to phases: 0
-- Unmapped: 34
+- Mapped to phases: 34
+- Unmapped: 0
 
 ---
 *Requirements defined: 2026-12-01*
-*Last updated: 2026-12-01 after definition*
+*Last updated: 2026-12-01 after roadmap creation (phases 8-14)*
