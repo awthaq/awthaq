@@ -30,7 +30,59 @@ Research and the capture machine win over the CONTEXT facts:
 |------|---------|------|----------------------|-----------|
 | tsc -b | `env -u AWTHAQ_POSTGRES_URL npx tsc -b tsconfig.json` | 0 | 0 `error TS`; 1 `warning TS377000` in `features/step-definitions/shared/EventCapture.types.ts(30,6)` ("@effect-diagnostics directive has no effect"), printed twice | 4 s |
 
-<!-- gsd:write-continue -->
+| tests typecheck | `npx tsc -p tsconfig.test.json` | 0 | 0 `error TS`; 2 pre-existing `warning TS377149` in `features/step-definitions/TestingHarnessSteps.ts` (lines 851, 853: `AnonymousPrincipal`, `PrincipalRef` object literals) | 31 s |
+| circular | `pnpm circular` | 0 | `$ node scripts/circular.mjs` (no findings) | 14 s |
+| error tags | `pnpm check:error-tags` | 0 | `error-tags: 164 internal and 137 wire error tags, none shared` | 2 s |
+| transactions | `pnpm check:transactions` | 0 | `check-transactions: no bare sql.withTransaction in packages/*/src` | 1 s |
+| contract tests | `pnpm check:contract-tests` | 0 | `contract-tests: all 21 plugin classes run the contract suite; @awthaq/test stays dev-only` | 2 s |
+| lint | `pnpm lint` | 0 | oxlint prints no summary line: 151 warning lines, no errors, none under `packages/`: 87 under untracked `.claude/`, 53 under untracked `.codex/`, 4 under untracked `.reports/`, 7 in `features/step-definitions/RequestContextSteps.ts` (`require-yield`) | 2 s |
+| format | `pnpm format:check` | **1 (pre-existing, from untracked `.codex/`)** | `Format issues found in above 26 files` (all 26 are `.codex/hooks/*` and `.codex/hooks/package.json`, untracked; none under `packages/`, `spec/`, `features/`, `examples/`, `docs/`, `scripts/`); `Finished in 67ms on 1306 files` | 1 s |
+| readmes | `pnpm check:readmes` | 0 | `readme-status: every package README matches its package's shipped state` | 2 s |
+| workspace | `pnpm workspace:check` | 0 | `sync-workspace: 29 packages and 3 examples match every roster` | 1 s |
+| bdd | `pnpm test:bdd` | 0 | Test Files 40 passed (40); Tests 1581 passed, 44 skipped (1625) | 18 s |
+| unit | `pnpm test` | 0 | Test Files 429 passed, 8 skipped (437); Tests 6753 passed, 1 expected fail, 25 skipped (6779) | 114 s |
+| coverage | `pnpm coverage` | 0 | Statements 91.80, Branches 85.31, Functions 87.12, Lines 92.32 (floors 89 / 83 / 84 / 90); same 429 + 8 skipped files, 6753 passed / 1 expected fail / 25 skipped tests | 151 s |
+| spec | `pnpm spec:verify:strict` | 0 | `PASS: 32   FAIL: 0   SKIP: 0 (strict: skips count as failures)` | 66 s |
+| knip | `pnpm knip` | **1 (pre-existing)** | `Unused files (165)` (101 under `.reports/`, 39 under `.claude/`, 25 under `.codex/`, all untracked); no `Unlisted dependencies` section | 80 s |
+| package smoke | `pnpm package:smoke` | 0 | `package:smoke: PASS <pkg>` for each of 30 packages (30 PASS, 0 other) | 57 s |
+
+Coverage floors (`vitest.config.ts` global thresholds): statements 89, branches 83, functions 84, lines 90 (89 / 83 / 84 / 90). Measured 91.80 / 85.31 / 87.12 / 92.32, margins 2.80 / 2.31 / 3.12 / 2.32. The per-package floors (`packages/core/src/**`, `packages/password/src/**`, ...) passed as part of the same exit 0.
+
+The `unit` and `coverage` runs execute the same 429 files and 6753 tests; the 8 skipped files and 25 skipped tests are the Postgres-only suites that skip without `AWTHAQ_POSTGRES_URL`. SQLite versus the v1.0 Phase 6 capture (423 + 6 skipped files, 6699 passed, 1 expected fail, 23 skipped; bdd 39 files, 1580 passed): v1.0 Phase 7 added files and tests since, so counts differ by design; the phase-close rule below compares against this capture, not that one.
+
+Two findings of this capture (both pre-existing and caused by untracked tool directories, not by the tree under test):
+
+1. `pnpm format:check` exits 1 because oxfmt scans the untracked `.codex/hooks/` directory (26 files). The v1.0 capture predates `.codex/`. This is recorded, not fixed, and the phase-close rule accepts exactly this failure.
+2. `pnpm knip` is dirty for the untracked `.reports/`, `.claude/`, `.codex/` rows only; see the next section.
+
+Research A7: `examples/prototype-devtools/` enters no gate. `grep -c prototype-devtools` over the saved lint, format, workspace and package smoke logs prints 0, 0, 0, 0.
+
+## knip (raw)
+
+Full `pnpm knip` output (trailing whitespace trimmed), exit code 1: 165 `Unused files` rows, all under untracked tool directories (101 under `.reports/`, 39 under `.claude/`, 25 under `.codex/`; summarized as one line per directory, as 06-BASELINE.md did), no `Unlisted dependencies` section:
+
+```text
+$ knip
+Unused files (165)
+.reports/... (101 rows, all under .reports/)
+.claude/... (39 rows, all under .claude/)
+.codex/... (25 rows, all under .codex/)
+[ELIFECYCLE] Command failed with exit code 1.
+```
+
+Filtered form, `pnpm knip 2>&1 | grep -v '^\.claude/' | grep -v '^\.reports/' | grep -v '^\.codex/'`:
+
+```text
+$ knip
+Unused files (165)
+[ELIFECYCLE] Command failed with exit code 1.
+```
+
+No unused exports, no unused dependencies, nothing under `packages/`, `spec/`, `features/`, `examples/` or `scripts/`. The CONTEXT "three unlisted deps" line is stale: `knip.json` carries an `ignoreIssues` entry for `packages/sql/test/fixtures/readme-quickstart.ts` (commit `2f16075c`). The knip baseline is recorded, never fixed by adding `@awthaq/core` to `@awthaq/sql` (that is a dependency cycle).
+
+## Known intermittents
+
+None fired in the SQLite leg: every gate ran once and passed first time (the two known intermittents are `packages/passkey/test/Contract.test.ts` "consume [atomic]: false for any other value, a tampered one included" and `packages/organization/test/TenantMiddleware.test.ts` suspended-organization case). Rule for later plans: a command whose only failures are one of these two cases is re-run at most twice and every run is recorded; any other failure is a real regression.
 
 ## Postgres
 
