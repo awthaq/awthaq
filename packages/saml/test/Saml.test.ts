@@ -1,7 +1,7 @@
 // BEH-EA-238 through 245 (spec/behaviors/29-saml-sp.md), through the service: SP-initiated login, then the ACS
 // chain against signed responses the fixtures' IdP produces — and against every way of getting one wrong. The
 // invariant asserted throughout: every rejection is the SAME `SamlAssertionRejected`, and never a session.
-import { TestAuth } from "@awthaq/test";
+import { TestAuth, TestEvents } from "@awthaq/test";
 import { Accounts, Auth, AuthEvents, RateLimits, Users } from "@awthaq/core";
 import { Organization } from "@awthaq/organization";
 import { OrganizationRecords } from "@awthaq/organization/records";
@@ -12,8 +12,6 @@ import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
-import * as Ref from "effect/Ref";
-import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
 import * as Saml from "../src/Saml.ts";
 import * as SamlConnections from "../src/SamlConnections.ts";
@@ -534,14 +532,9 @@ describe("the chain refuses, uniformly", () => {
     () =>
       Effect.gen(function* () {
         yield* atNow;
-        const events = yield* AuthEvents.AuthEvents;
-        const seen = yield* Ref.make<ReadonlyArray<string>>([]);
-        yield* events.stream.pipe(
-          Stream.filter(AuthEvents.is("auth.user.signInFailed")),
-          Stream.runForEach((event) =>
-            Ref.update(seen, (all) => [...all, `${event.strategy}|${event.reason}`]),
-          ),
-          Effect.forkScoped({ startImmediately: true }),
+        const recording = yield* TestEvents.record(AuthEvents.is("auth.user.signInFailed"));
+        const seen = Effect.map(recording.events, (all) =>
+          all.map((event) => `${event.strategy}|${event.reason}`),
         );
         const { connection, organizationId } = yield* seedConnection();
         const started = yield* startLogin(connection.id);
@@ -555,13 +548,13 @@ describe("the chain refuses, uniformly", () => {
           [],
         );
         yield* TestClock.adjust(Duration.millis(10));
-        assert.deepStrictEqual(yield* Ref.get(seen), [
+        assert.deepStrictEqual(yield* seen, [
           `saml:${organizationId}:${connection.id}|assertionInvalid`,
         ]);
         // Before the connection is known (no state at all) the strategy is just `saml`.
         yield* acs("AAAA", undefined).pipe(Effect.flip);
         yield* TestClock.adjust(Duration.millis(10));
-        assert.include(yield* Ref.get(seen), "saml|assertionInvalid");
+        assert.include(yield* seen, "saml|assertionInvalid");
       }).pipe(Effect.scoped, TestAuth.withoutRequest, Effect.provide(SamlLive())),
   );
 });
