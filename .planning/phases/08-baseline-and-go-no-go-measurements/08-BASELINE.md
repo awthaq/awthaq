@@ -91,3 +91,46 @@ Tracer: the first Postgres-only file, to prove the URL reaches the container and
 | Run | Command | Exit | Summary line printed | Failing tests | Wall time |
 |-----|---------|------|----------------------|---------------|-----------|
 | tracer | `AWTHAQ_POSTGRES_URL=postgres://postgres:pw@localhost:55434/awthaq npx vitest run packages/organization/test/OrganizationConnectionLifecycle.sql.test.ts` | 0 | Test Files 1 passed (1); Tests 3 passed (3) (0 skipped) | none | 16 s |
+| `pnpm test:pg`, vitest leg | `AWTHAQ_POSTGRES_URL=postgres://postgres:pw@localhost:55434/awthaq pnpm test:pg` (runs `pnpm exec vitest run --testTimeout=60000`, then `pnpm test:bdd`) | 0 | Test Files 437 passed (437); Tests 6798 passed, 1 expected fail, 1 skipped (6800) | none | 137 s (both legs together) |
+| `pnpm test:pg`, bdd leg | (second command of the same run) | 0 | Test Files 40 passed (40); Tests 1581 passed, 44 skipped (1625) | none | (in the 137 s above) |
+
+The unit leg on Postgres is 437 files (the 8 Postgres-only files stop skipping) and 6798 passed against 6753 on SQLite, with 1 skipped instead of 25. This is `pnpm test:pg` on Debian `postgres:16`, `AWTHAQ_POSTGRES_URL` passed explicitly, container created with `--shm-size=1g`. Verbatim failing-test list: empty. Crash symptoms: 0 matches for `server closed|segfault|terminated unexpectedly|shared memory` in `$OUT/test-pg.log`. No intermittent fired; the run was made once.
+
+run locally on the CI image (Debian postgres:16), CI confirmation open (no git remote)
+
+Re-run after the last gate: `git diff --quiet 28324954 -- packages spec features examples docs .changeset knip.json scripts` exit code 0; `git status --short -- packages spec features examples docs .changeset knip.json scripts` printed exactly `?? examples/prototype-devtools/`. The precondition held before the first gate and after the last.
+
+## test-pg.sh default decision
+
+Decided: `scripts/test-pg.sh` starts Debian `postgres:16` (the CI service image in `.github/workflows/check.yml`) instead of `postgres:16-alpine`, and passes `--shm-size=1g` to `docker run`. Reasons: CI parity; the glibc `en_US.utf8` collation is visible locally (BASE-06; the alpine image uses musl); and `--shm-size=1g` is the container every recorded Phase 8 Postgres run used (v1.0 saw timeouts on the default 64 MB `/dev/shm`, research A6, not re-measured here). Implemented in plan 08-07 as its own commit after this capture; the script keeps naming no test file (`pnpm check:contract-tests`). Machine note: port 55432, the script default, is held here by an unrelated container, so a local `pnpm test:pg` without a URL needs `AWTHAQ_TEST_PG_PORT`; the default port is not changed.
+
+## Expected additions
+
+What the phase's two new test files add; anything else that moves is a finding. If both measurements are red as the pre-phase spikes predict:
+
+- `pnpm test` and `pnpm coverage` without a URL: Test Files skipped +1 (`packages/organization/test/OrganizationLiveGate.sql.test.ts`), passed files unchanged; Tests passed +2, expected fail +1, skipped +2 (the race file's two cases skip; `packages/web/test/Session.test.ts` gains one held outage case and two passing pins).
+- The vitest leg of `pnpm test:pg`: Test Files passed +1; Tests passed +2, expected fail +3.
+- `pnpm format:check`: matched files +1.
+- `pnpm test:bdd`, `pnpm knip`, `pnpm circular`, `pnpm spec:verify:strict`, error tags, contract tests, readmes, transactions, workspace, package smoke: unchanged.
+
+A green measurement keeps that case as a plain passing test, moving one count from expected fail to passed; record it beside the outcome.
+
+## Phase-close comparison rule
+
+The comparison is made on a tree where `git diff --stat 28324954 HEAD -- knip.json` is empty.
+
+1. Every gate exits as here: all 0 except `pnpm knip` (exit 1, the untracked-directory rows only) and `pnpm format:check` (exit 1, the 26 untracked `.codex/hooks/` rows only, none outside `.codex/`).
+2. Test Files counts and the expected-fail count equal this capture plus the expected additions; any other difference in passed or skipped tests is recorded with the files that account for it; coverage stays at or above 89 / 83 / 84 / 90 and no axis falls more than 0.02 below this capture (91.80 / 85.31 / 87.12 / 92.32).
+3. `pnpm check:error-tags` and `pnpm check:contract-tests` print the same numbers as here (164 / 137, 21 plugin classes), `pnpm check:readmes`, `pnpm circular`, `pnpm check:transactions` exit 0, both tsc runs print 0 `error TS` with the same warnings.
+4. knip's filtered output gains nothing (no row outside `.reports/`, `.claude/`, `.codex/`) and `git diff --stat 28324954 HEAD -- knip.json` is empty.
+5. `pnpm spec:verify:strict` keeps FAIL 0, SKIP 0 and PASS at or above 32.
+6. The Postgres failing list does not grow (empty here); the two known intermittents each allow up to two recorded re-runs.
+7. No production or dependency change: `git diff --name-only 28324954 HEAD -- 'packages/*/src' 'packages/*/package.json' features/package.json 'examples/*/package.json' pnpm-lock.yaml` prints nothing.
+
+### Path allowlist
+
+Every line of `git diff --name-only 28324954 HEAD` matches the extended regex:
+
+```text
+^(\.planning/|packages/organization/test/OrganizationLiveGate\.sql\.test\.ts$|packages/web/test/Session\.test\.ts$|scripts/test-pg\.sh$)
+```
