@@ -4,17 +4,17 @@ milestone: v1.1
 milestone_name: Architecture Deepening, batch 4
 current_phase: 08
 current_phase_name: Baseline and go/no-go measurements
-status: executing
-stopped_at: Completed 08-03-PLAN.md
-last_updated: "2026-12-01T22:01:40.025Z"
+status: verifying
+stopped_at: Completed 08-07-PLAN.md
+last_updated: "2026-12-01T22:17:39.897Z"
 last_activity: 2026-12-01
 last_activity_desc: Phase 08 execution started
-state_head: 0297e88b1b45a0a31dd2a6515259e79d7d34e0ee
+state_head: f7447fee08de40c1d1f99609cfbc9473d0e8bbe0
 progress:
   total_phases: 7
   completed_phases: 0
   total_plans: 7
-  completed_plans: 6
+  completed_plans: 7
   percent: 0
 ---
 
@@ -31,7 +31,7 @@ See: .planning/PROJECT.md (updated 2026-12-01)
 
 Phase: 08 (Baseline and go/no-go measurements) — EXECUTING
 Plan: 7 of 7
-Status: Ready to execute
+Status: Phase complete — ready for verification
 Last activity: 2026-12-01 — Phase 08 execution started
 
 Progress: [░░░░░░░░░░] 0%
@@ -64,6 +64,7 @@ Progress: [░░░░░░░░░░] 0%
 | Phase 08 P05 | 40 min | 3 tasks | 2 files |
 | Phase 08 P06 | 20 min | 2 tasks | 5 files |
 | Phase 08 P03 | 8 min | 2 tasks | 2 files |
+| Phase 08 P07 | 25 min | 3 tasks | 2 files |
 
 ## Accumulated Context
 
@@ -85,6 +86,7 @@ Recent decisions affecting current work:
 - [Phase 08]: Gate key organization_live:org:<id> (shared for child writes, exclusive for deletion) taken before the domain-claim lock and per-store keys; no upgrade, no IO or veto hook under any lock (draft in 08-ADR-EA-041-DRAFT.md)
 - [Phase 08]: Collation: PG en_US.utf8 differs from JS code-unit order, COLLATE C equals it, keyset seek self-consistent; DOM-04 and ORD-01/05 assert self-consistency
 - [Phase 08]: BASE-03 is red: getSession resolves undefined under default PrincipalResolverLive on a Users StoreUnavailable outage (Session.ts:110 Effect.option); RES-01 lands in Phase 14
+- [Phase 08]: scripts/test-pg.sh defaults to Debian postgres:16 with --shm-size=1g (CI parity); default port unchanged
 
 ### Pending Todos
 
@@ -109,8 +111,8 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-12-01T22:01:40.005Z
-Stopped at: Completed 08-03-PLAN.md
+Last session: 2026-12-01T22:17:39.872Z
+Stopped at: Completed 08-07-PLAN.md
 Resume file: None
 
 ## Operator Next Steps

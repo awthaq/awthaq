@@ -12,12 +12,12 @@ Every phase keeps the v1.0 discipline: pins and red tests commit before any `src
 ### Baseline and go/no-go measurements
 
 - [x] **BASE-01**: Maintainer has a recorded gate baseline (test counts, coverage floors, knip, circular) on an untouched tree, and a decision on whether `scripts/test-pg.sh` defaults to the Debian `postgres:16` image CI uses
-- [ ] **BASE-02**: A deterministic Postgres race test (member-create and team-create vs organization-delete, driven by `Rendezvous`) records whether an orphan child row is possible today; its outcome is the go/no-go for LIVE-*, with the shrink rule fixed before it runs
-- [ ] **BASE-03**: A test records whether `@awthaq/web` `getSession` turns a `Users` `StoreUnavailable` into a signed-out answer today (go/no-go for RES-01)
-- [ ] **BASE-04**: A census lists every `ORDER BY` and memory sort in `packages/*/src` Records modules with direction, tie-break and memory twin, the four unordered listings, and each queue/CTE/"latest one" read proposed as exempt with a reason; it settles the listing count
-- [ ] **BASE-05**: A site table classifies every hand-written event capture in tests as adopt or exempt (with reason), settling the 47/58/59 count discrepancy and whether `core/test` may use `@awthaq/test`
-- [ ] **BASE-06**: A one-off measurement on Debian `postgres:16` records how `ORDER BY` orders domain-shaped and non-canonical `kid` strings against JS code-unit order
-- [ ] **BASE-07**: A draft ADR-EA-041 revision fixes the lock order for the live-organization gate, the domain-claim lock and the per-store locks
+- [x] **BASE-02**: A deterministic Postgres race test (member-create and team-create vs organization-delete, driven by `Rendezvous`) records whether an orphan child row is possible today; its outcome is the go/no-go for LIVE-*, with the shrink rule fixed before it runs
+- [x] **BASE-03**: A test records whether `@awthaq/web` `getSession` turns a `Users` `StoreUnavailable` into a signed-out answer today (go/no-go for RES-01)
+- [x] **BASE-04**: A census lists every `ORDER BY` and memory sort in `packages/*/src` Records modules with direction, tie-break and memory twin, the four unordered listings, and each queue/CTE/"latest one" read proposed as exempt with a reason; it settles the listing count
+- [x] **BASE-05**: A site table classifies every hand-written event capture in tests as adopt or exempt (with reason), settling the 47/58/59 count discrepancy and whether `core/test` may use `@awthaq/test`
+- [x] **BASE-06**: A one-off measurement on Debian `postgres:16` records how `ORDER BY` orders domain-shaped and non-canonical `kid` strings against JS code-unit order
+- [x] **BASE-07**: A draft ADR-EA-041 revision fixes the lock order for the live-organization gate, the domain-claim lock and the per-store locks
 
 ### Event recorder (C4)
 
@@ -105,12 +105,12 @@ Which phases cover which requirements. Updated during roadmap creation.
 | Requirement | Phase | Status |
 |-------------|-------|--------|
 | BASE-01 | Phase 8 | Complete |
-| BASE-02 | Phase 8 | Pending |
-| BASE-03 | Phase 8 | Pending |
-| BASE-04 | Phase 8 | Pending |
-| BASE-05 | Phase 8 | Pending |
-| BASE-06 | Phase 8 | Pending |
-| BASE-07 | Phase 8 | Pending |
+| BASE-02 | Phase 8 | Complete |
+| BASE-03 | Phase 8 | Complete |
+| BASE-04 | Phase 8 | Complete |
+| BASE-05 | Phase 8 | Complete |
+| BASE-06 | Phase 8 | Complete |
+| BASE-07 | Phase 8 | Complete |
 | EVT-01 | Phase 9 | Pending |
 | EVT-02 | Phase 9 | Pending |
 | EVT-03 | Phase 9 | Pending |
