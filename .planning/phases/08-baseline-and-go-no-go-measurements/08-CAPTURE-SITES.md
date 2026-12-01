@@ -17,7 +17,7 @@ The union of M1, M2 and M3 is 122 distinct `file:line` locations in 32 files; ev
 
 **Table conventions.** Id is `EVT-<area>-<n>` (area = package name, `features` or `examples`). The first column of the location cell is the subscription line; a capture whose subscribe/stream line and `startImmediately` line are separate grep hits is one row listing both `file:line` values. Mechanism is `subscribe`, `stream`, `scaffold:captureEvents` or `PubSub`. Asserts is `collect-then-assert`, `refute`, `count`, `ordering` or `bus behaviour` (stall, overflow, drop, stream-versus-subscribe semantics, type-level checks of the bus); `ordering` marks a row whose assertions rely on publish order, which Phase 9's recorder must keep. Status is `adopt` (Phase 9 moves it onto the recorder, EVT-02) or `exempt` (stays hand-written; Phase 9's guard, EVT-03, lists it).
 
-**Site count:** 0
+**Site count:** 59 (42 adopt, 17 exempt). Exempt: 13 `core/test` bus-oracle and bus-behaviour rows (9 in `AuthEvents.test.ts`, 2 in `AuthEvents.types.test.ts`, 2 in `AuthEventsUnitOfWork.test.ts`), 3 `features/` bus-behaviour rows and the plugin-template row. 13 further hits are excluded hits, not sites (below).
 
 ## Sites
 
@@ -58,6 +58,30 @@ The union of M1, M2 and M3 is 122 distinct `file:line` locations in 32 files; ev
 | EVT-core-27 | `packages/core/test/Verification.test.ts:244`, `packages/core/test/Verification.test.ts:249` | stream | count | adopt | Concurrent redemption: collects one `auth.token.replay` (`take(1)`) and asserts the count. |
 | EVT-core-28 | `packages/core/test/Verification.test.ts:520`, `packages/core/test/Verification.test.ts:525` | stream | count | adopt | `collectReplays(take)` helper (one caller, `collectReplays(1)` at line 664): `auth.token.replay` events for the redeem test, asserts the count. |
 | EVT-core-29 | `packages/core/test/Verification.test.ts:690`, `packages/core/test/Verification.test.ts:695` | stream | collect-then-assert | adopt | Collects one `auth.token.replay` and asserts its `identifier`. |
+| EVT-admin-1 | `packages/admin/test/Admin.test.ts:110`, `packages/admin/test/Admin.test.ts:115` | stream | collect-then-assert | adopt | Collects the first `auth.admin.impersonationDenied` (`take(1)`) and joins it. |
+| EVT-admin-2 | `packages/admin/test/Admin.test.ts:289`, `packages/admin/test/Admin.test.ts:294` | stream | refute | adopt | Takes the first `auth.admin.impersonation*` event for a ghost target and asserts the fiber is still unresolved (`seen.pollUnsafe()` undefined) after the clock advances: no impersonation event was published. |
+| EVT-admin-3 | `packages/admin/test/Admin.test.ts:322`, `packages/admin/test/Admin.test.ts:336` | stream | collect-then-assert | adopt | `collectStopped`: every `impersonationStopped` event from now on (session, `endedBy`, both parties) into a Ref, compared as a list. |
+| EVT-admin-4 | `packages/admin/test/AdminAccounts.test.ts:136`, `packages/admin/test/AdminAccounts.test.ts:139` | stream | collect-then-assert | adopt | Helper that collects the admin test events (`adminTestEvents`) into a Ref returned to the caller. |
+| EVT-admin-5 | `packages/admin/test/AdminGate.test.ts:314`, `packages/admin/test/AdminGate.test.ts:322` | stream | collect-then-assert | adopt | Collects `actionDenied` and `impersonationDenied` (action or operation names) into a Ref for the gate scenario. |
+| EVT-admin-6 | `packages/admin/test/AdminGate.test.ts:395`, `packages/admin/test/AdminGate.test.ts:398` | stream | collect-then-assert | adopt | Collects `adminTestEvents` into a Ref for the gate matrix. |
+| EVT-admin-7 | `packages/admin/test/AdminGate.test.ts:448`, `packages/admin/test/AdminGate.test.ts:451` | stream | collect-then-assert | adopt | Collects `adminTestEvents` into a Ref around a denied admin call. |
+| EVT-admin-8 | `packages/admin/test/AdminGate.test.ts:486`, `packages/admin/test/AdminGate.test.ts:489` | stream | collect-then-assert | adopt | Collects `adminTestEvents` into a Ref around a session-issuing admin call. |
+| EVT-admin-9 | `packages/admin/test/AdminUsers.test.ts:61`, `packages/admin/test/AdminUsers.test.ts:64` | stream | collect-then-assert | adopt | Helper that collects the admin test events into a Ref returned to the caller. |
+| EVT-passkey-1 | `packages/passkey/test/PasskeyCeremony.test.ts:840`, `packages/passkey/test/PasskeyCeremony.test.ts:845` | stream | count | adopt | Collects the first `auth.passkey.counterAnomaly` (`take(1)`) and asserts one was published. |
+| EVT-password-1 | `packages/password/test/Password.test.ts:253` | stream | ordering | adopt | Takes two `auth.user.signInFailed` events and asserts their reasons in order (`suspended`, `invalidCredentials`). The only fork in the M1/M2 sets with no `startImmediately` (it yields once with `Effect.yieldNow` instead), so the recorder must register before the first publish by construction. |
+| EVT-password-2 | `packages/password/test/Password.test.ts:310`, `packages/password/test/Password.test.ts:315` | stream | collect-then-assert | adopt | Collects one `auth.user.signInFailed` (`take(1)`); the test joins it twice, once per sign-in attempt. |
+| EVT-password-3 | `packages/password/test/Password.test.ts:345`, `packages/password/test/Password.test.ts:350` | stream | collect-then-assert | adopt | Collects one `auth.user.signInFailed` (`take(1)`) and inspects its payload. |
+| EVT-password-4 | `packages/password/test/Password.test.ts:505`, `packages/password/test/Password.test.ts:510` | stream | ordering | adopt | Takes two `auth.session.issued` events and reads them by position (`fromSignUp`, `fromSignIn`). |
+| EVT-password-5 | `packages/password/test/Password.test.ts:688`, `packages/password/test/Password.test.ts:695` | stream | collect-then-assert | adopt | Collects two events (`resetCompleted`, `session.revoked`) and finds each by `_tag`; order is not asserted. |
+| EVT-password-6 | `packages/password/test/Password.test.ts:806`, `packages/password/test/Password.test.ts:817` | stream | collect-then-assert | adopt | Collects three events (`password.changed`, `session.revoked`, `session.issued`) and finds each by `_tag`; order is not asserted. |
+| EVT-password-7 | `packages/password/test/PasswordChangeEmail.test.ts:113`, `packages/password/test/PasswordChangeEmail.test.ts:118` | subscribe | collect-then-assert | adopt | Collects every event tag into a Ref and asserts `auth.user.emailChanged` is among them (`assert.include`). |
+| EVT-password-8 | `packages/password/test/PasswordChangeEmail.test.ts:149`, `packages/password/test/PasswordChangeEmail.test.ts:155` | subscribe | collect-then-assert | adopt | Collects every `AuthEvents.eventTags` event into a Ref and filters the revocations for the assertion. |
+| EVT-password-9 | `packages/password/test/PasswordMail.test.ts:144`, `packages/password/test/PasswordMail.test.ts:149` | stream | collect-then-assert | adopt | Collects the first `auth.mail.failed` (`take(1)`) and serializes it to prove the payload is redacted. |
+| EVT-saml-1 | `packages/saml/test/Saml.test.ts:539`, `packages/saml/test/Saml.test.ts:544` | stream | collect-then-assert | adopt | Collects `strategy|reason` of every `auth.user.signInFailed` into a Ref. |
+| EVT-two-factor-1 | `packages/two-factor/test/TwoFactor.test.ts:608`, `packages/two-factor/test/TwoFactor.test.ts:613` | stream | collect-then-assert | adopt | Collects the first `auth.rateLimit.exceeded` (`take(1)`) after twenty confirm attempts and joins it. |
+| EVT-two-factor-2 | `packages/two-factor/test/TwoFactor.test.ts:707` | subscribe | count | adopt | Subscribes inline (no fork), then pulls one `TwoFactorChallengeFailedEvent` with `take(1)` and asserts one was delivered; there is no `startImmediately` line because the subscription is pulled by the test fiber. |
+| EVT-webhooks-1 | `packages/webhooks/test/WebhooksAdmin.test.ts:83`, `packages/webhooks/test/WebhooksAdmin.test.ts:86` | stream | collect-then-assert | adopt | Collects the `action` of every `auth.admin.actionDenied` into a Ref (the package-level twin of EVT-features-6). |
+| EVT-examples-1 | `examples/plugin-template/test/Template.test.ts:346` | subscribe | collect-then-assert | exempt | The plugin template teaches the typed-subscriber idiom: `events.subscribe` narrowed by `typed.is` (the composition guard) is what the test demonstrates to plugin authors, so it stays a visible raw subscription rather than a recorder call. Revisit only if Phase 9 documents the recorder in the template. |
 
 ## Excluded hits (not capture sites)
 
@@ -70,10 +94,35 @@ The union of M1, M2 and M3 is 122 distinct `file:line` locations in 32 files; ev
 | `features/step-definitions/ReactSteps.ts:329` | M1 | `registry.subscribe(AuthClientAtom.subjectAtom, ...)`: an atom-registry subscription, not `AuthEvents`. |
 | `features/features/_guard/world-table.steps.test.ts:111` | M1 | A message template literal that mentions `.stream` and `.subscribe`; the guard test is itself the thing that flags inline subscriptions. |
 | `packages/core/test/MailDispatch.test.ts:185` | M3 | `startImmediately` on the fork of `Scope.close(scope, Exit.void)` (the shutdown-drain test); not an `AuthEvents` subscription. |
+| `packages/password/test/PasswordCredential.test.ts:258` | M3 | `heldTo100ms` forks `Effect.exit(effect)` to prove a verify is still pending at +60 ms; a timing helper, no `AuthEvents`. |
+| `packages/password/test/PasswordCredential.test.ts:323` | M3 | Forks `credential.verify(...)` for the constant-time (dummy hash) check; no `AuthEvents`. |
+| `packages/password/test/PasswordCredential.test.ts:531` | M3 | Forks `hintsFor(...)` against a never-responding breach check to test its timeout; no `AuthEvents`. |
+| `packages/password/test/PasswordCredential.test.ts:547` | M3 | Forks `hintsFor(...)` with `onUnavailable: "reject"` to test failing closed; no `AuthEvents`. |
+| `packages/ports/test/PasswordHasherConcurrency.test.ts:50` | M3 | Forks `hasher.verify(...)` three times to measure hasher concurrency; non-event `startImmediately`. |
+| `packages/webhooks/test/WebhookDelivery.test.ts:331` | M3 | Forks `WebhookDelivery.drainDue` to step the clock through a delivery attempt; the subject is delivery, not event capture. |
 
 ## Reconciling 47, 58 and 59
 
-(filled in Task 3)
+Numbers at HEAD `ff8be2e8`, all from the three methods above (non-comment lines only, over `packages/*/test features examples`). Every one of the 122 distinct hit locations is either one of the 109 `file:line` values inside the 59 site rows or one of the 13 excluded hits (109 + 13 = 122). A site is a subscription, not a grep line: 50 sites carry a second `startImmediately` line, 9 sites have none (they pull the stream inline or yield once instead), so the site count is neither M1 nor M3.
+
+| Hit set | Lines | Files | In site rows | Excluded hits |
+|---------|-------|-------|--------------|---------------|
+| M1 `.stream` / `.subscribe` / `PubSub.subscribe` | 64 | 27 | 59, each the first line of one site | 5: `EventsSteps.ts:754`, `EventsSteps.ts:797`, `EventsWorld.ts:157`, `ReactSteps.ts:329`, `world-table.steps.test.ts:111` |
+| M2 `events`/`authEvents` `.stream` / `.subscribe` | 60 | 25 | 59, the same 59 first lines | 1: `EventsWorld.ts:157` |
+| M3 `startImmediately` | 58 | 23 | 50, each the second line of a site (never a first line) | 8: `EventsSteps.ts:226`, `MailDispatch.test.ts:185`, `PasswordCredential.test.ts` 258, 323, 531, 547, `PasswordHasherConcurrency.test.ts:50`, `WebhookDelivery.test.ts:331` |
+
+**58 (the review: sites in 23 files).** Method: `startImmediately` lines. M3 today is 58 non-comment lines in 23 files, so the number and the file count reproduce exactly (64 lines in 23 files if comment lines are kept). But it is not a count of sites: 58 = 59 sites, minus the 9 sites with no `startImmediately` line, plus the 8 non-event `startImmediately` lines (publisher and timing forks in `EventsSteps.ts`, `MailDispatch.test.ts`, `PasswordCredential.test.ts`, `PasswordHasherConcurrency.test.ts`, `WebhookDelivery.test.ts`).
+
+**59 (FEATURES: about 59 `startImmediately` occurrences in 22 files).** Method: `startImmediately` occurrences. Not reproduced: M3 is 58 lines in 23 files (64 lines with comments), so the review-era tree or the scope differed (tree growth, v1.0 Phase 7 added test files, and which comment lines were counted). The site count of this table is also 59, but that equality is a coincidence of two different quantities (subscriptions versus a grep line count) and is not a reconciliation: the two 59s share no composition. Neither is used as a requirement number.
+
+**47 (ARCHITECTURE: `.stream`/`.subscribe` occurrences in tests, about 29 in 10 `core/test` files).** Method: `.stream`/`.subscribe` occurrences, nearest M1 (64 lines, 27 files) or M2 (60 lines, 25 files); `core/test` alone is M1 = 29 lines in 9 files today (the "about 29" reproduces, the 10 files do not). Of M1, 59 lines are sites and 5 are not (assertion strings on `"ev.stream"`, a function named `subscribe`, an atom-registry `registry.subscribe`, and a message template). Why 47 differs from today's counts: method (a different pattern and file filter), scope, and tree growth. 47 is not a site count: ARCHITECTURE's own figure includes the roughly 29 `core/test` lines, oracle files among them, while a site count is 59.
+
+**Research hypotheses tested.**
+- **A3** (47 = M2 60 minus the three bus-oracle core files): the arithmetic holds today, 60 minus 13 (9 + 2 + 2 lines in `AuthEvents.test.ts`, `AuthEventsUnitOfWork.test.ts`, `AuthEvents.types.test.ts`) is 47. It is a coincidence, not the method behind 47: by composition the 47 is 46 non-oracle site first lines plus 1 non-site (`EventsWorld.ts:157`, the helper named `subscribe`), and ARCHITECTURE's 47 includes the `core/test` lines this subtraction removes. The identity does not survive reclassifying either the definition line or an oracle row.
+- **SUMMARY.md line 170** (59 `startImmediately` sites minus 11 in `AuthEvents.test.ts` and 1 in `ports/test/PasswordHasherConcurrency.test.ts` is 47): does not match today's counts. `AuthEvents.test.ts` holds 9 M3 lines (not 11) and M3 is 58, so 58 - 9 - 1 = 48.
+- **PITFALLS, 63 files touching `.stream`/`.subscribe`/`PubSub`:** not reproduced; the pattern over the same test trees touches 28 files (32 with `packages/*/src`), so the old scope was wider.
+
+**Settled number.** The site count is **59** (42 adopt, 17 exempt), defined by the CONTEXT rule and checked by `08-capture-sites-check.sh`. 47, 58 and 59 are the results of three different greps with three different scopes and none of them is a count of sites. Later phases say "every site marked adopt in the BASE-05 table" (EVT-02) and "every site marked exempt" (EVT-03), never a number.
 
 ## core/test and @awthaq/test
 
@@ -103,4 +152,21 @@ No probe-only issue arose, so nothing had to be fixed in the probe. Clean-up: bo
 
 ## Cross-check
 
-(filled in Task 3)
+`bash .planning/phases/08-baseline-and-go-no-go-measurements/08-capture-sites-check.sh` exits 0; its last line, verbatim:
+
+```text
+M1=64 M2=60 M3=58 sites=59 missing=0
+```
+
+It checks that every M1/M2/M3 `file:line` appears in this document as a whole token, that `**Site count:**` equals the number of `| EVT-` rows (59), and that every row naming `packages/core/test/AuthEvents.test.ts:` has status `exempt`. M1, M2 and M3 equal the plan's figures at 914ab1b0 (64 / 60 / 58): plan 08-02's one new test file (`OrganizationLiveGate.sql.test.ts`) contains no event capture, so no count difference arose.
+
+**Mutation run.** A copy of this table with one hit-bearing row deleted, `grep -v '^| EVT-core-1 |' 08-CAPTURE-SITES.md > $TMPDIR/awthaq-p8/sites-mutant.md` (the row is `packages/core/test/AccountErasure.test.ts:470`), run as `SITES_DOC=$TMPDIR/awthaq-p8/sites-mutant.md bash .planning/phases/08-baseline-and-go-no-go-measurements/08-capture-sites-check.sh`:
+
+```text
+missing packages/core/test/AccountErasure.test.ts:470 (M1)
+missing packages/core/test/AccountErasure.test.ts:470 (M2)
+site count mismatch: declared '59' vs 58 '| EVT-' rows
+M1=64 M2=60 M3=58 sites=58 missing=3
+```
+
+Exit code 1. The script names the unlisted hit and the count check fires as well; the real table still exits 0.
