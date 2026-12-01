@@ -42,7 +42,7 @@ Full phase detail: `.planning/milestones/v1.0-ROADMAP.md`. Requirements: `.plann
 - Integer phases (8, 9, 10): Planned milestone work, continuing from v1.0 (Phases 1-7)
 - Decimal phases (9.1, 9.2): Urgent insertions (marked with INSERTED)
 
-- [ ] **Phase 8: Baseline and go/no-go measurements** - Recorded gate baseline, the C3 race and C6 outage measured, collation probed, listing and capture-site censuses taken, lock order drafted; no `src` change
+- [x] **Phase 8: Baseline and go/no-go measurements** - Recorded gate baseline, the C3 race and C6 outage measured, collation probed, listing and capture-site censuses taken, lock order drafted; no `src` change (completed 2026-12-01)
 - [ ] **Phase 9: Event recorder** - One `AuthEvents` recorder in `@awthaq/test` beside `TestMailbox`, adopted by every site the census marks "adopt", with a guard against new hand-written captures
 - [ ] **Phase 10: DomainClaims as the only email-domain index** - `UNIQUE(domain, protocol)` first, then `Sso` routes through a lifecycle read side and the OIDC and SAML domain tables are dropped
 - [ ] **Phase 11: Live-organization write gate** - Organization child writes and SCIM run under one shared advisory gate that deletion takes exclusively (shrinks to the SCIM tidy-up if the Phase 8 race stays green)
@@ -62,7 +62,7 @@ Full phase detail: `.planning/milestones/v1.0-ROADMAP.md`. Requirements: `.plann
   3. The `ORDER BY` and memory-sort census (direction, tie-break, memory twin, the four unordered listings, queue/CTE/"latest one" reads proposed as exempt with a reason) and the event-capture site table (adopt or exempt with a reason, the 47/58/59 count discrepancy settled, whether `core/test` may use `@awthaq/test` decided) are committed, so later phases say "every site in the table" and not a number.
   4. A one-off measurement on Debian `postgres:16` records how `ORDER BY` orders domain-shaped and non-canonical `kid` strings against JS code-unit order, and a draft ADR-EA-041 revision fixes the lock order for the live-organization gate, the domain-claim lock and the per-store locks.
   5. No production `src` file changes: the phase diff is tests, measurement scripts and planning or spec drafts, and every existing gate still matches the recorded baseline.
-**Plans**: 7/7 plans executed
+**Plans**: 7/7 plans complete
 
 Plans:
 **Wave 1**
@@ -163,7 +163,7 @@ Phases execute in numeric order: 8 → 9 → 10 → 11 → 12 → 13 → 14
 
 | Phase | Milestone | Plans Complete | Status | Completed |
 |-------|-----------|----------------|--------|-----------|
-| 8. Baseline and go/no-go measurements | v1.1 | 7/7 | In Progress | - |
+| 8. Baseline and go/no-go measurements | v1.1 | 7/7 | Complete    | 2026-12-01 |
 | 9. Event recorder | v1.1 | 0/0 | Not started | - |
 | 10. DomainClaims as the only email-domain index | v1.1 | 0/0 | Not started | - |
 | 11. Live-organization write gate | v1.1 | 0/0 | Not started | - |
