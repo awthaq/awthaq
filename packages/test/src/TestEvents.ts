@@ -16,6 +16,8 @@ import * as Stream from "effect/Stream";
 import * as SubscriptionRef from "effect/SubscriptionRef";
 import { reads } from "./internal/recording.ts";
 
+type WaitOptions = { readonly nth?: number; readonly timeout?: Duration.Input };
+
 /** Which recorded events a wait or a refutation is about: a tag, a list of tags, or a predicate. */
 export type Match<E extends AuthEvents.PublishedAny = AuthEvents.PublishedAny> =
   | string
@@ -98,15 +100,22 @@ export function record(keep: (event: AuthEvents.PublishedAny) => boolean = () =>
           : Effect.void,
       ),
     );
-    return {
-      events: SubscriptionRef.get(ref),
-      ...reads(ref, {
-        owner: "TestEvents",
-        noun: "event",
-        timeout: "4 seconds",
-        matches,
-        describe,
-      }),
-    } as Recording;
+    const read = reads(ref, {
+      owner: "TestEvents",
+      noun: "event",
+      timeout: "4 seconds",
+      matches,
+      describe,
+    });
+    // The type-guard signature is a declaration over the one implementation: the event returned is the one matched.
+    function waitFor<F extends AuthEvents.PublishedAny>(
+      match: (event: AuthEvents.PublishedAny) => event is F,
+      options?: WaitOptions,
+    ): Effect.Effect<F>;
+    function waitFor(match: Match, options?: WaitOptions): Effect.Effect<AuthEvents.PublishedAny>;
+    function waitFor(match: Match, options?: WaitOptions) {
+      return read.waitFor(match, options);
+    }
+    return { events: SubscriptionRef.get(ref), waitFor, refute: read.refute };
   });
 }

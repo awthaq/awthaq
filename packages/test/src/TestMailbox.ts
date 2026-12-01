@@ -5,15 +5,14 @@
 // Suites run under `TestClock`, so every deadline here is a real timer (`setTimeout`), never `Clock`, `sleep` or
 // `timeout`. A failure text names the template, the position and the count recorded; never a recipient or `data`
 // (EOTS-010).
-import { Defects, Mailer, SmsSender } from "@awthaq/ports";
+import { Mailer, SmsSender } from "@awthaq/ports";
 import * as Context from "effect/Context";
 import type * as Duration from "effect/Duration";
-import * as DurationModule from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
-import * as PubSub from "effect/PubSub";
 import * as Redacted from "effect/Redacted";
 import * as SubscriptionRef from "effect/SubscriptionRef";
+import { reads } from "./internal/recording.ts";
 
 /** Which recorded messages a wait or a refutation is about: fields to equal, or a predicate. */
 export type Match<M> =
@@ -62,34 +61,6 @@ const describe = <M>(match: Match<M>) =>
     ? "a predicate"
     : `template ${match.template ?? "(any)"}${match.to === undefined ? "" : " for a given recipient"}`;
 
-/** A real-clock timer that runs `onFire` after `duration`; interruption clears it. */
-const realTimer = <A>(duration: Duration.Input, onFire: () => Effect.Effect<A>) =>
-  Effect.callback<A>((resume) => {
-    const handle = setTimeout(() => resume(onFire()), DurationModule.toMillis(duration));
-    return Effect.sync(() => clearTimeout(handle));
-  });
-
-/**
- * Each snapshot of the recording, starting with the current one: subscribe first, then read, so an append between
- * the two shows up in both rather than in neither.
- */
-const untilSnapshot = <M, A>(
-  ref: SubscriptionRef.SubscriptionRef<ReadonlyArray<M>>,
-  decide: (snapshot: ReadonlyArray<M>) => A | undefined,
-) =>
-  Effect.scoped(
-    Effect.gen(function* () {
-      const subscription = yield* PubSub.subscribe(ref.pubsub);
-      let snapshot = yield* SubscriptionRef.get(ref);
-      let decided = decide(snapshot);
-      while (decided === undefined) {
-        snapshot = yield* PubSub.take(subscription);
-        decided = decide(snapshot);
-      }
-      return decided;
-    }),
-  );
-
 const makeOutbox = <M extends { readonly to: string; readonly template: string }>() =>
   Effect.gen(function* () {
     const ref = yield* SubscriptionRef.make<ReadonlyArray<M>>([]);
@@ -97,36 +68,13 @@ const makeOutbox = <M extends { readonly to: string; readonly template: string }
       SubscriptionRef.update(ref, (existing) => [...existing, message]);
     const outbox: Outbox<M> = {
       messages: SubscriptionRef.get(ref),
-      waitFor: (match, options = {}) => {
-        const nth = options.nth ?? 1;
-        const found = untilSnapshot(ref, (snapshot) => snapshot.filter(matches(match))[nth - 1]);
-        const deadline = realTimer(options.timeout ?? "5 seconds", () =>
-          Effect.flatMap(SubscriptionRef.get(ref), (recorded) =>
-            Defects.invariantViolation(
-              "TestMailbox",
-              `no mail matching ${describe(match)} (#${nth}) arrived in time; ${recorded.length} recorded`,
-            ),
-          ),
-        );
-        return Effect.raceFirst(found, deadline);
-      },
-      refute: (match, options = {}) => {
-        const beyond = options.beyond ?? 0;
-        const tooMany = untilSnapshot(ref, (snapshot) =>
-          snapshot.filter(matches(match)).length > beyond ? snapshot.length : undefined,
-        ).pipe(
-          Effect.flatMap((recorded) =>
-            Defects.invariantViolation(
-              "TestMailbox",
-              `more than ${beyond} mail matching ${describe(match)} was recorded (${recorded} in all)`,
-            ),
-          ),
-        );
-        return Effect.raceFirst(
-          tooMany,
-          realTimer(options.window ?? "50 millis", () => Effect.void),
-        );
-      },
+      ...reads(ref, {
+        owner: "TestMailbox",
+        noun: "mail",
+        timeout: "5 seconds",
+        matches,
+        describe,
+      }),
     };
     return { outbox, record };
   });
