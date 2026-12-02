@@ -6,9 +6,11 @@
 // count only in a file that names `AuthEvents` (the typed bus is reached through it), so a `server.on` or `process.on`
 // elsewhere is not a capture. A file outside EXEMPT with a capture, an EXEMPT file whose count moved either way, or a
 // stale entry fails the guard.
-// Scope: every test tree (packages/*/test, features, examples) and packages/test/src, the shared test helpers; build
-// output (`lib`, `dist`, `build`, `out`, `coverage`, `node_modules` and every dot-directory) is never scanned, so a
-// local build cannot fail the guard on one machine only.
+// Scope: every test tree (packages/*/test, features, examples) and packages/test/src, the shared test helpers. A
+// directory is skipped only if the repo's `.gitignore` names it (`node_modules`, `lib`, `dist`, `coverage`; a test
+// asserts it), at any depth: git cannot track source there, so a local build cannot fail the guard on one machine
+// only and no tracked source is hidden. Any other directory (`build`, `out`, a dot-directory) and every file, hidden
+// or not, is scanned.
 // Limits of a token scan, deliberately not chased with weaker rules: a name held in a variable (`events[key]`),
 // destructuring in a parameter list or an assignment expression, a capture reached through a helper in a file the scan
 // does not cover (including `on` on a bus handed in from a file that never names `AuthEvents`), and a swap inside an
@@ -18,6 +20,7 @@
 // A `typeof` access (`typeof AuthEvents.on`) and a destructuring default (`{ a = { stream: 1 } }`) do not count.
 // The sample sources below sit in string literals, which the scan ignores, so this file has no hit of its own.
 import * as fs from "node:fs";
+import * as os from "node:os";
 import * as path from "node:path";
 import { fileURLToPath } from "node:url";
 import { assert, describe, it } from "@effect/vitest";
@@ -221,23 +224,16 @@ const captures = (text: string): number => {
 
 const SOURCE = /\.[cm]?[jt]sx?$/;
 
-// Build output and tool caches: gitignored, so present on one machine and not on another.
-const BUILD_OUTPUT: ReadonlySet<string> = new Set([
-  "node_modules",
-  "lib",
-  "dist",
-  "build",
-  "out",
-  "coverage",
-]);
+// Directories `.gitignore` ignores at any depth: build output, present on one machine and not on another.
+const IGNORED_DIRECTORIES: ReadonlyArray<string> = ["node_modules", "lib", "dist", "coverage"];
 
 const walk = (dir: string, out: Array<string>): void => {
   if (!fs.existsSync(dir)) return;
   for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
-    if (BUILD_OUTPUT.has(entry.name) || entry.name.startsWith(".")) continue;
     const full = path.join(dir, entry.name);
-    if (entry.isDirectory()) walk(full, out);
-    else if (SOURCE.test(entry.name)) out.push(full);
+    if (entry.isDirectory()) {
+      if (!IGNORED_DIRECTORIES.includes(entry.name)) walk(full, out);
+    } else if (SOURCE.test(entry.name)) out.push(full);
   }
 };
 
@@ -379,6 +375,28 @@ describe("TestEvents guard (BEH-EA-354)", () => {
     for (const source of emitters) {
       assert.strictEqual(captures(source), 0, source);
       assert.isAbove(captures(`${BUS}${source}`), 0, source);
+    }
+  });
+
+  it("walk skips only the directories .gitignore names, at any depth", () => {
+    const gitignore = fs.readFileSync(path.join(ROOT, ".gitignore"), "utf8").split("\n");
+    for (const name of IGNORED_DIRECTORIES) assert.include(gitignore, `${name}/`);
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "guard-walk-"));
+    try {
+      const sources = ["a.test.ts", "build/b.test.ts", "x/out/c.test.ts", ".hidden/d.ts", ".e.ts"];
+      const skipped = ["lib/f.ts", "x/dist/g.ts", "node_modules/h.ts", "coverage/i.ts"];
+      for (const file of [...sources, ...skipped]) {
+        fs.mkdirSync(path.dirname(path.join(dir, file)), { recursive: true });
+        fs.writeFileSync(path.join(dir, file), "");
+      }
+      const found: Array<string> = [];
+      walk(dir, found);
+      assert.deepStrictEqual(
+        found.map((file) => path.relative(dir, file).split(path.sep).join("/")).sort(),
+        [...sources].sort(),
+      );
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
     }
   });
 
