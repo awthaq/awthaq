@@ -274,6 +274,32 @@ describe("OrganizationConnectionStore (BEH-EA-235)", () => {
     }).pipe(TestAuth.withoutRequest, Effect.provide(ConnectionsLive)),
   );
 
+  it.effect(
+    "a view answers its claimed domains in code-unit order on create, list and an update naming none",
+    () =>
+      Effect.gen(function* () {
+        const store = yield* OrganizationConnections.OrganizationConnectionStore;
+        const sorted = ["acme-corp.example", "acme2.example"];
+        const created = yield* store.create(
+          actor,
+          oidcInput("org-1", { emailDomains: ["acme2.example", "acme-corp.example"] }),
+        );
+        assert.deepStrictEqual(created.emailDomains, sorted);
+        const renamed = yield* store.update(actor, "org-1", created.id, { name: "Renamed" });
+        assert.deepStrictEqual(renamed.emailDomains, sorted);
+        const bare = yield* store.create(actor, oidcInput("org-1", { emailDomains: [] }));
+        assert.deepStrictEqual(bare.emailDomains, []);
+        const listed = yield* store.list("org-1");
+        assert.deepStrictEqual(
+          listed.map((view) => [view.id, view.emailDomains]),
+          [
+            [created.id, sorted],
+            [bare.id, []],
+          ],
+        );
+      }).pipe(TestAuth.withoutRequest, Effect.provide(ConnectionsLive)),
+  );
+
   it.effect("discover routes by organization id, then by email domain", () =>
     Effect.gen(function* () {
       const store = yield* OrganizationConnections.OrganizationConnectionStore;
