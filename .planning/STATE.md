@@ -5,16 +5,16 @@ milestone_name: Architecture Deepening, batch 4
 current_phase: 10
 current_phase_name: DomainClaims as the only email-domain index
 status: executing
-stopped_at: Completed 10-02-PLAN.md
-last_updated: "2026-12-02T14:25:27.109Z"
+stopped_at: Completed 10-03-PLAN.md
+last_updated: "2026-12-02T14:36:28.616Z"
 last_activity: 2026-12-02
 last_activity_desc: Phase 10 execution started
-state_head: 6d3a656dd27cdc4c5364a6bbd2f86dd6fe9728fb
+state_head: 4b02843268385bdf9f48a243925f2e4c120d9a3a
 progress:
   total_phases: 7
   completed_phases: 2
   total_plans: 21
-  completed_plans: 15
+  completed_plans: 16
   percent: 29
 ---
 
@@ -30,7 +30,7 @@ See: .planning/PROJECT.md (updated 2026-12-02)
 ## Current Position
 
 Phase: 10 (DomainClaims as the only email-domain index) — EXECUTING
-Plan: 3 of 8
+Plan: 4 of 8
 Status: Ready to execute
 Last activity: 2026-12-02 — Phase 10 execution started
 
@@ -74,6 +74,7 @@ Progress: [███░░░░░░░] 29%
 | Phase 09 P06 | 25 min | 3 tasks | 5 files |
 | Phase 10 P01 | 7 min | 2 tasks | 9 files |
 | Phase 10 P02 | 10min | 3 tasks | 7 files |
+| Phase 10 P03 | 7 min | 2 tasks | 8 files |
 
 ## Accumulated Context
 
@@ -106,6 +107,7 @@ Recent decisions affecting current work:
 - [Phase 10]: 10-01: same-organization same-protocol duplicate check runs after the foreign-owner loop so a foreign domain is still named first; migration organization_domain_claim_unique_domain_protocol fails naming duplicates and deletes nothing
 - [Phase 10]: 10-02: DomainClaims reads take a CrossTenant witness; the lifecycle mints its own, so callers of the exposed lifecycle need none
 - [Phase 10]: 10-02: PreparedUpdate.previous and remove's previous parameter removed; the lifecycle restores what domainsOf read before the unit
+- [Phase 10]: 10-03: Sso dependsOn Organization (reads the exposed lifecycle); emailDomainOf is the one email parse, last @; the SAML store and Sso multi-@ answer flipped in reviewed pin commits with a changeset
 
 ### Pending Todos
 
@@ -131,8 +133,8 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-12-02T14:25:27.071Z
-Stopped at: Completed 10-02-PLAN.md
+Last session: 2026-12-02T14:36:28.565Z
+Stopped at: Completed 10-03-PLAN.md
 Resume file: None
 
 ## Operator Next Steps

@@ -116,7 +116,7 @@ Plans:
   3. OIDC and SAML connection records no longer store domains: `organization_oauth_connection_domain` and `saml_connection_domain` are dropped by later migrations in their own plugin ledgers, each after an idempotent re-backfill and a verification query that fails the migration rather than lose a route.
   4. Caller-visible answers are unchanged: `ConnectionDomainTaken` and `SamlDomainTaken`, refusal naming the first foreign domain in input order, `emailDomains` read back ascending, uniform `SsoNotFound`, `preferred` winning; the v1.0 opposite-order and update-vs-remove Postgres race tests pass unedited.
   5. Tenancy declarations, `schema.sqlite.json` snapshots and composition tests reflect the dropped tables, BEH-EA-317/318 and ADR-EA-023/040 are revised, and the phase is confirmed on the Debian `postgres:16` CI image.
-**Plans:** 2/8 plans executed
+**Plans:** 3/8 plans executed
 
 Plans:
 **Wave 1**
@@ -126,7 +126,7 @@ Plans:
 - [x] 10-02-PLAN.md — Lifecycle read side `routes`/`domainsOf`, `previous` input removed, domain races moved to the lifecycle suite (wave 2)
 
 **Wave 3** *(blocked on Wave 2 completion)*
-- [ ] 10-03-PLAN.md — Sso discovery pins (multi-`@`), `emailDomainOf`, Sso and both store discovers through `routes`, boundary assertion (wave 3)
+- [x] 10-03-PLAN.md — Sso discovery pins (multi-`@`), `emailDomainOf`, Sso and both store discovers through `routes`, boundary assertion (wave 3)
 
 **Wave 4** *(blocked on Wave 3 completion)*
 - [ ] 10-04-PLAN.md — OIDC connection records without domains; views composed through `domainsOf` (wave 4)
@@ -201,7 +201,7 @@ Phases execute in numeric order: 8 → 9 → 10 → 11 → 12 → 13 → 14
 |-------|-----------|----------------|--------|-----------|
 | 8. Baseline and go/no-go measurements | v1.1 | 7/7 | Complete    | 2026-12-01 |
 | 9. Event recorder | v1.1 | 6/6 | Complete    | 2026-12-02 |
-| 10. DomainClaims as the only email-domain index | v1.1 | 2/8 | In Progress | - |
+| 10. DomainClaims as the only email-domain index | v1.1 | 3/8 | In Progress | - |
 | 11. Live-organization write gate | v1.1 | 0/0 | Not started | - |
 | 12. Tenancy catalogue | v1.1 | 0/0 | Not started | - |
 | 13. One declared order per Records listing | v1.1 | 0/0 | Not started | - |
