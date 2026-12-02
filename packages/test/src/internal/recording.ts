@@ -55,6 +55,13 @@ export const reads = <T, M>(
     options: { readonly nth?: number; readonly timeout?: Duration.Input } = {},
   ): Effect.Effect<T> => {
     const nth = options.nth ?? 1;
+    // A position below 1 or a fraction matches nothing, so it would wait out the whole deadline; reject it now.
+    if (!Number.isInteger(nth) || nth < 1) {
+      return Defects.invariantViolation(
+        spec.owner,
+        `waitFor needs nth to be a positive integer, got ${nth}`,
+      );
+    }
     const found = untilSnapshot(ref, (snapshot) => snapshot.filter(spec.matches(match))[nth - 1]);
     const deadline = realTimer(options.timeout ?? spec.timeout, () =>
       Effect.flatMap(SubscriptionRef.get(ref), (recorded) =>

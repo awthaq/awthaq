@@ -30,6 +30,37 @@ const publishLater = (identifier: string, ms: number) =>
     );
   });
 
+/** How many events past the bus's capacity the dropped-events test publishes, and so how many the bus drops. */
+const OVERFLOW = 76;
+
+/** A `keep` that throws a payload-bearing error: neither the error nor `LEAK` may reach a failure text. */
+const throwingKeep = (): boolean => {
+  throw new Error(LEAK);
+};
+
+/**
+ * Runs `body` over a recording whose `keep` throws and checks what it returns (a failure text) and the failure of the
+ * scope's close: both must name the keep predicate and carry no payload.
+ */
+const withThrowingKeep = (
+  body: (recording: TestEvents.Recording) => Effect.Effect<string, never, AuthEvents.AuthEvents>,
+) =>
+  Effect.gen(function* () {
+    let text = "";
+    const exit = yield* Effect.exit(
+      Effect.scoped(
+        Effect.gen(function* () {
+          text = yield* body(yield* TestEvents.record(throwingKeep));
+        }),
+      ),
+    );
+    for (const seen of [text, failureText(exit)]) {
+      assert.include(seen, "TestEvents");
+      assert.include(seen, "the keep predicate threw while recording");
+      assert.notInclude(seen, LEAK);
+    }
+  });
+
 /** The squashed defect text of a failed exit. */
 const failureText = (exit: Exit.Exit<unknown>) => {
   assert.isTrue(Exit.isFailure(exit));
@@ -196,15 +227,71 @@ describe("TestEvents (BEH-EA-354)", () => {
           Effect.scoped(
             Effect.gen(function* () {
               const bus = yield* AuthEvents.AuthEvents;
-              // A subscriber nothing pulls: its queue fills and the bus starts dropping at its capacity (1024).
+              // A subscriber nothing pulls: its queue fills and the bus starts dropping at its capacity.
               yield* Effect.asVoid(bus.subscribe);
               yield* TestEvents.record();
-              for (let i = 0; i < 1100; i++) yield* bus.publish(replay(String(i)));
+              for (let i = 0; i < AuthEvents.CAPACITY + OVERFLOW; i++) {
+                yield* bus.publish(replay(String(i)));
+              }
             }),
           ),
         );
-        assert.include(failureText(exit), "the bus dropped 76 event(s) while recording");
+        assert.include(failureText(exit), `the bus dropped ${OVERFLOW} event(s) while recording`);
       }).pipe(Effect.provide(Live)),
+  );
+
+  it.effect(
+    "a keep that throws is a defect naming the recorder at the next wait, never a deadline",
+    () =>
+      withThrowingKeep((recording) =>
+        Effect.gen(function* () {
+          const bus = yield* AuthEvents.AuthEvents;
+          yield* bus.publish(replay("a"));
+          // The wait would otherwise run to its 5 s deadline and report "0 recorded".
+          const text = failureText(
+            yield* Effect.exit(recording.waitFor("auth.user.created", { timeout: "5 seconds" })),
+          );
+          assert.notInclude(text, "arrived in time");
+          return text;
+        }),
+      ).pipe(Effect.provide(Live)),
+  );
+
+  it.effect("a keep that throws while a wait is pending ends that wait with the defect", () =>
+    withThrowingKeep((recording) =>
+      Effect.gen(function* () {
+        yield* publishLater("late", 20);
+        return failureText(
+          yield* Effect.exit(recording.waitFor("auth.user.created", { timeout: "5 seconds" })),
+        );
+      }),
+    ).pipe(Effect.provide(Live)),
+  );
+
+  it.effect("a keep that throws fails a plain read and a refute, never a quiet bus", () =>
+    withThrowingKeep((recording) =>
+      Effect.gen(function* () {
+        const bus = yield* AuthEvents.AuthEvents;
+        yield* bus.publish(replay("a"));
+        yield* Effect.yieldNow;
+        const read = failureText(yield* Effect.exit(recording.events));
+        const refuted = failureText(yield* Effect.exit(recording.refute(() => true)));
+        return `${read}\n${refuted}`;
+      }),
+    ).pipe(Effect.provide(Live)),
+  );
+
+  it.effect("waitFor rejects an nth that is not a positive integer without waiting", () =>
+    Effect.gen(function* () {
+      const recording = yield* TestEvents.record();
+      for (const nth of [0, -1, 1.5, Number.NaN]) {
+        const text = failureText(
+          yield* Effect.exit(recording.waitFor(() => true, { nth, timeout: "5 seconds" })),
+        );
+        assert.include(text, `waitFor needs nth to be a positive integer, got ${nth}`);
+        assert.notInclude(text, "arrived in time");
+      }
+    }).pipe(Effect.scoped, Effect.provide(Live)),
   );
 
   it.effect("a recording that lost nothing closes its scope with a success", () =>

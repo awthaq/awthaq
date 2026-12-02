@@ -9,6 +9,7 @@
 // while core tests use `src`, so an event definition is never compared by identity.
 import { AuthEvents } from "@awthaq/core";
 import { Defects } from "@awthaq/ports";
+import * as Deferred from "effect/Deferred";
 import type * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import type * as Scope from "effect/Scope";
@@ -28,9 +29,10 @@ export interface Recording<E extends AuthEvents.PublishedAny = AuthEvents.Publis
   /** Every event recorded so far, in publish order. */
   readonly events: Effect.Effect<ReadonlyArray<E>>;
   /**
-   * The nth (1-based, default 1) event matching `match`, as soon as it is recorded. Dies at a real-clock deadline
-   * (default 4 s, below vitest's 5 s `testTimeout`, so the recorder's text and not vitest's timeout reports a miss)
-   * naming the match and the count, never a payload. A type-guard `match` narrows the event returned.
+   * The nth (1-based positive integer, default 1; anything else is a defect) event matching `match`, as soon as it is
+   * recorded. Dies at a real-clock deadline (default 4 s, below vitest's 5 s `testTimeout`, so the recorder's text
+   * and not vitest's timeout reports a miss) naming the match and the count, never a payload. A type-guard `match`
+   * narrows the event returned.
    */
   readonly waitFor: {
     <F extends E>(
@@ -67,7 +69,10 @@ const describe = (match: Match) =>
 
 /**
  * Records the events `keep` accepts (default all) from now on, in the caller's `Scope`. Fails the scope's close,
- * naming the count, if the bus dropped events while it recorded.
+ * naming the count, if the bus dropped events while it recorded. The count is bus-global (`droppedCount` is the
+ * bus's, not the recording's): an unrelated subscriber that stalls on the same bus fails every recording open at
+ * the time. A `keep` that throws ends the drain and is a defect at the recording's next read and at its close,
+ * never a silent stop; the defect names the recorder and carries no event data.
  */
 export function record(): Effect.Effect<Recording, never, AuthEvents.AuthEvents | Scope.Scope>;
 export function record<E extends AuthEvents.PublishedAny>(
@@ -81,23 +86,48 @@ export function record(keep: (event: AuthEvents.PublishedAny) => boolean = () =>
     const bus = yield* AuthEvents.AuthEvents;
     const before = yield* bus.droppedCount;
     const ref = yield* SubscriptionRef.make<ReadonlyArray<AuthEvents.PublishedAny>>([]);
+    // Set when `keep` throws: the drain ends, and every read and the close then die instead of reporting a quiet bus.
+    const broken = yield* Deferred.make<void>();
     // Registration at call time is correctness: an event published after `record` returns must be seen.
     const stream = yield* bus.subscribe;
     // Started immediately, the drain has run up to its subscription by the time `record` returns; its wake-up on
     // each publish is what un-polled reads observe.
     yield* stream.pipe(
-      Stream.filter(keep),
-      Stream.runForEach((event) => SubscriptionRef.update(ref, (all) => [...all, event])),
+      Stream.runForEach((event) =>
+        Effect.try(() => keep(event)).pipe(
+          Effect.flatMap((kept) =>
+            kept ? SubscriptionRef.update(ref, (all) => [...all, event]) : Effect.void,
+          ),
+        ),
+      ),
+      // Only `keep`'s throw is a typed failure here; the thrown value is dropped, it may hold event data.
+      Effect.catch(() => Deferred.succeed(broken, undefined)),
       Effect.forkScoped({ startImmediately: true }),
     );
+    const keepThrew = Defects.invariantViolation(
+      "TestEvents",
+      "the keep predicate threw while recording; the recording stopped",
+    );
+    const intact = Effect.flatMap(Deferred.isDone(broken), (done) =>
+      done ? keepThrew : Effect.void,
+    );
+    // A wait: runs `effect` once the recording is known intact, and dies the moment `keep` throws while it runs.
+    const guarded = <A>(effect: Effect.Effect<A>) =>
+      Effect.andThen(
+        intact,
+        Effect.raceFirst(effect, Effect.andThen(Deferred.await(broken), keepThrew)),
+      );
     yield* Effect.addFinalizer(() =>
-      Effect.flatMap(bus.droppedCount, (after) =>
-        after > before
-          ? Defects.invariantViolation(
-              "TestEvents",
-              `the bus dropped ${after - before} event(s) while recording`,
-            )
-          : Effect.void,
+      Effect.andThen(
+        intact,
+        Effect.flatMap(bus.droppedCount, (after) =>
+          after > before
+            ? Defects.invariantViolation(
+                "TestEvents",
+                `the bus dropped ${after - before} event(s) while recording`,
+              )
+            : Effect.void,
+        ),
       ),
     );
     const read = reads(ref, {
@@ -114,8 +144,15 @@ export function record(keep: (event: AuthEvents.PublishedAny) => boolean = () =>
     ): Effect.Effect<F>;
     function waitFor(match: Match, options?: WaitOptions): Effect.Effect<AuthEvents.PublishedAny>;
     function waitFor(match: Match, options?: WaitOptions) {
-      return read.waitFor(match, options);
+      return guarded(read.waitFor(match, options));
     }
-    return { events: SubscriptionRef.get(ref), waitFor, refute: read.refute };
+    return {
+      events: Effect.andThen(intact, SubscriptionRef.get(ref)),
+      waitFor,
+      refute: (
+        match: Match,
+        options?: { readonly beyond?: number; readonly window?: Duration.Input },
+      ) => guarded(read.refute(match, options)),
+    };
   });
 }
