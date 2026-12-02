@@ -4,17 +4,17 @@ milestone: v1.1
 milestone_name: Architecture Deepening, batch 4
 current_phase: 12
 current_phase_name: Tenancy catalogue
-status: executing
-stopped_at: Completed 12-03-PLAN.md
-last_updated: "2026-12-02T22:31:28.765Z"
+status: verifying
+stopped_at: Completed 12-04-PLAN.md
+last_updated: "2026-12-02T22:44:02.329Z"
 last_activity: 2026-12-02
 last_activity_desc: Phase 12 execution started
-state_head: a02eefcae00d889dc83e218ed88f4278184342cb
+state_head: 45b0ed3c2762dafb944004cbd241f404829852e7
 progress:
   total_phases: 7
   completed_phases: 4
   total_plans: 33
-  completed_plans: 32
+  completed_plans: 33
   percent: 57
 ---
 
@@ -31,7 +31,7 @@ See: .planning/PROJECT.md (updated 2026-12-02)
 
 Phase: 12 (Tenancy catalogue) — EXECUTING
 Plan: 4 of 4
-Status: Ready to execute
+Status: Phase complete — ready for verification
 Last activity: 2026-12-02 — Phase 12 execution started
 
 Progress: [██████░░░░] 57%
@@ -93,6 +93,7 @@ Progress: [██████░░░░] 57%
 | Phase 12 P01 | 15 min | 3 tasks | 4 files |
 | Phase 12 P02 | 8 min | 3 tasks | 7 files |
 | Phase 12 P03 | 14min | 3 tasks | 13 files |
+| Phase 12 P04 | 13 min | 3 tasks | 7 files |
 
 ## Accumulated Context
 
@@ -151,6 +152,7 @@ Recent decisions affecting current work:
 - [Phase 12]: 12-01: policy text pinned on Debian postgres:16 from the pre-move run; a different Postgres major deparsing differently is an environment change
 - [Phase 12]: 12-02: TenancyCatalogue.declared/violations take a private structural Declaring type; violations returns every refusal and Auth.make throws the first (same as the old pass order)
 - [Phase 12]: 12-03: 12-pin-neutral.sh also ignores a formatter-added trailing comma before a closing bracket, so an oxfmt call wrap in a pin file is not reported as a content change
+- [Phase 12]: TEN-04: core's CoreTables.Tenancy (partitioned, directory, none) stays separate from the four plugin kinds; rationale written in ADR-EA-018 decision 10 and BEH-EA-328, unification of the two Derived-parent rules deferred
 
 ### Pending Todos
 
@@ -177,8 +179,8 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-12-02T22:31:28.632Z
-Stopped at: Completed 12-03-PLAN.md
+Last session: 2026-12-02T22:44:02.202Z
+Stopped at: Completed 12-04-PLAN.md
 Resume file: None
 
 ## Operator Next Steps

@@ -44,10 +44,10 @@ Every phase keeps the v1.0 discipline: pins and red tests commit before any `src
 
 ### Tenancy catalogue (C5)
 
-- [ ] **TEN-01**: A generated tenancy declaration matrix and a literal of the real composition's RLS-covered table list are pinned before any move
+- [x] **TEN-01**: A generated tenancy declaration matrix and a literal of the real composition's RLS-covered table list are pinned before any move
 - [x] **TEN-02**: One tenancy catalogue in `@awthaq/sql` validates declarations (Derived parents, Global parents, cycles, stamped core tables) and derives coverage; `Auth.make` only maps its violations to `TenancyDeclarationInvalid`, which stays in core
-- [ ] **TEN-03**: One `IDENTIFIER` rule replaces the three copies; the `TenantScope` pass-through exports are dropped with a `Migration:` changeset; the TEN-01 pins reproduce byte for byte, including on CI Postgres
-- [ ] **TEN-04**: The rationale of ADR-EA-018 decision 10 and BEH-EA-328 for core's separate tenancy vocabulary is checked and either kept with a note or revised
+- [x] **TEN-03**: One `IDENTIFIER` rule replaces the three copies; the `TenantScope` pass-through exports are dropped with a `Migration:` changeset; the TEN-01 pins reproduce byte for byte, including on CI Postgres
+- [x] **TEN-04**: The rationale of ADR-EA-018 decision 10 and BEH-EA-328 for core's separate tenancy vocabulary is checked and either kept with a note or revised
 
 ### One declared order per Records listing (C1)
 
@@ -125,10 +125,10 @@ Which phases cover which requirements. Updated during roadmap creation.
 | LIVE-03 | Phase 11 | Complete |
 | LIVE-04 | Phase 11 | Complete |
 | LIVE-05 | Phase 11 | Complete |
-| TEN-01 | Phase 12 | Pending |
+| TEN-01 | Phase 12 | Complete |
 | TEN-02 | Phase 12 | Complete |
-| TEN-03 | Phase 12 | Pending |
-| TEN-04 | Phase 12 | Pending |
+| TEN-03 | Phase 12 | Complete |
+| TEN-04 | Phase 12 | Complete |
 | ORD-01 | Phase 13 | Pending |
 | ORD-02 | Phase 13 | Pending |
 | ORD-03 | Phase 13 | Pending |
