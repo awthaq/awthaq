@@ -5,16 +5,16 @@ milestone_name: Architecture Deepening, batch 4
 current_phase: 10
 current_phase_name: DomainClaims as the only email-domain index
 status: executing
-stopped_at: Completed 10-06-PLAN.md
-last_updated: "2026-12-02T15:17:55.435Z"
+stopped_at: Completed 10-07-PLAN.md
+last_updated: "2026-12-02T15:38:26.904Z"
 last_activity: 2026-12-02
 last_activity_desc: Phase 10 execution started
-state_head: 5422793c2bda8cdd075f88606c018e0eda54d86c
+state_head: 7bf3efbd8f25351bb26c9f8be9f9d18c0ce6e76b
 progress:
   total_phases: 7
   completed_phases: 2
   total_plans: 21
-  completed_plans: 19
+  completed_plans: 20
   percent: 29
 ---
 
@@ -30,7 +30,7 @@ See: .planning/PROJECT.md (updated 2026-12-02)
 ## Current Position
 
 Phase: 10 (DomainClaims as the only email-domain index) — EXECUTING
-Plan: 7 of 8
+Plan: 8 of 8
 Status: Ready to execute
 Last activity: 2026-12-02 — Phase 10 execution started
 
@@ -78,6 +78,7 @@ Progress: [███░░░░░░░] 29%
 | Phase 10 P04 | 14 min | 2 tasks | 8 files |
 | Phase 10 P05 | 25min | 3 tasks | 8 files |
 | Phase 10 P06 | 15 min | 2 tasks | 12 files |
+| Phase 10 P07 | 12min | 2 tasks | 6 files |
 
 ## Accumulated Context
 
@@ -114,6 +115,7 @@ Recent decisions affecting current work:
 - [Phase 10]: 10-04: OIDC records hold no domains; views compose emailDomains from the claims (claimed set on writes, lifecycle.domainsOf on list and a domain-less update); records writes are single statements, ConnectionDomainTaken stays exported
 - [Phase 10]: 10-05: SamlConnectionStore composes views from lifecycle.domainsOf (row-only recordOf for write paths); signIn email trust reads lifecycle.domainsOf and fails closed with StoreUnavailable
 - [Phase 10]: 10-06: drop migration verifies two-way (also fails on an oauth claim no stored domain backs); orphan domain rows dropped unverified
+- [Phase 10]: 10-07: saml drop uses the same two-way verification as 10-06 (saml.domainRouteMismatch); orphan domain rows dropped unverified
 
 ### Pending Todos
 
@@ -139,8 +141,8 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-12-02T15:17:55.239Z
-Stopped at: Completed 10-06-PLAN.md
+Last session: 2026-12-02T15:38:26.758Z
+Stopped at: Completed 10-07-PLAN.md
 Resume file: None
 
 ## Operator Next Steps
