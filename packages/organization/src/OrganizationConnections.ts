@@ -491,7 +491,7 @@ export const layerStore = Layer.effect(
 
     const update: OrganizationConnectionStoreShape["update"] = Effect.fnUntraced(
       function* (actor, organizationId, connectionId, patch) {
-        const { record, emailDomains } = yield* lifecycle.update(
+        const { record, viewDomains } = yield* lifecycle.update(
           oauthProtocol,
           organizationId,
           Effect.gen(function* () {
@@ -531,6 +531,9 @@ export const layerStore = Layer.effect(
               patch.clientSecret === undefined || patch.clientSecret === null
                 ? patch.clientSecret
                 : yield* records.sealSecret(connectionId, patch.clientSecret);
+            // An update naming no domains leaves them as they are: read them here, before the write, so a read
+            // outage fails the call before anything commits or emits.
+            const viewDomains = emailDomains ?? (yield* lifecycle.domainsOf(connectionId));
             return {
               connectionId,
               domains: emailDomains,
@@ -547,7 +550,7 @@ export const layerStore = Layer.effect(
                   clientSecret,
                   scopes: patch.scopes,
                 })
-                .pipe(Effect.map((updated) => ({ record: updated, emailDomains }))),
+                .pipe(Effect.map((updated) => ({ record: updated, viewDomains }))),
             };
           }),
         );
@@ -560,12 +563,7 @@ export const layerStore = Layer.effect(
           ),
           actorUserId: OrganizationActor.userIdOf(actor),
         });
-        return toView(
-          record,
-          emailDomains === undefined
-            ? yield* lifecycle.domainsOf(connectionId)
-            : emailDomains.toSorted(),
-        );
+        return toView(record, viewDomains.toSorted());
       },
     );
 

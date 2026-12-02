@@ -18,6 +18,7 @@ import * as Redacted from "effect/Redacted";
 import { fakeHttpClient } from "../../oauth/test/FakeProvider.ts";
 import * as DateTime from "effect/DateTime";
 import * as ConnectionRecords from "../src/ConnectionRecords.ts";
+import { StoreFailure } from "@awthaq/sql";
 import * as DomainClaims from "../src/DomainClaims.ts";
 import * as OrganizationConnectionLifecycle from "../src/OrganizationConnectionLifecycle.ts";
 import * as OrganizationConnections from "../src/OrganizationConnections.ts";
@@ -85,12 +86,13 @@ const StubDirectoryLive = Layer.succeed(
 const connectionsLive = (
   encryption: Layer.Layer<Encryption.Encryption, Config.ConfigError>,
   transaction: Layer.Layer<SqlTransaction.SqlTransaction>,
+  claims: Layer.Layer<DomainClaims.DomainClaims> = DomainClaims.layerMemory,
 ) =>
   Layer.mergeAll(OrganizationConnections.layerStore, OrganizationConnections.oauthConnections).pipe(
     Layer.provideMerge(OrganizationConnections.OrganizationConnections.layer),
     Layer.provideMerge(OrganizationConnectionLifecycle.OrganizationConnectionLifecycle.layer),
     Layer.provideMerge(ConnectionRecords.layerMemory),
-    Layer.provideMerge(DomainClaims.layerMemory),
+    Layer.provideMerge(claims),
     Layer.provideMerge(transaction),
     Layer.provideMerge(StubDirectoryLive),
     Layer.provideMerge(encryption),
@@ -385,6 +387,45 @@ const RealLive = Layer.mergeAll(
     TestAuth.layer(Auth.make([Organization.Organization]), { services: Organization.config({}) }),
   ),
 );
+
+/** The memory claims, but reading a connection's domains fails while `outage.on` is set. */
+const outage = { on: false };
+const FlakyClaims = Layer.effect(
+  DomainClaims.DomainClaims,
+  Effect.map(DomainClaims.DomainClaims, (real) =>
+    DomainClaims.DomainClaims.of({
+      ...real,
+      domainsOf: (grant, connectionId) =>
+        outage.on
+          ? Effect.fail(new StoreFailure.StoreUnavailable({ operation: "domainsOf" }))
+          : real.domainsOf(grant, connectionId),
+    }),
+  ),
+).pipe(Layer.provide(DomainClaims.layerMemory));
+
+describe("an update that names no domains reads them before it writes", () => {
+  it.effect("a read outage fails the update before anything commits or is published", () =>
+    Effect.gen(function* () {
+      const store = yield* OrganizationConnections.OrganizationConnectionStore;
+      const auditLog = yield* AuditLog.AuditLog;
+      const view = yield* store.create(actor, oidcInput("org-1"));
+      outage.on = true;
+      const failure = yield* store
+        .update(actor, "org-1", view.id, { clientId: "client-2" })
+        .pipe(Effect.flip, Effect.ensuring(Effect.sync(() => void (outage.on = false))));
+      assert.strictEqual(failure._tag, "StoreUnavailable");
+      const [stored] = yield* store.list("org-1");
+      assert.strictEqual(stored?.clientId, "client-1");
+      assert.strictEqual(
+        (yield* auditLog.list({ eventTag: "auth.organization.connectionUpdated" })).length,
+        0,
+      );
+    }).pipe(
+      TestAuth.withoutRequest,
+      Effect.provide(connectionsLive(EncryptionLive, SqlTransaction.layerNoop, FlakyClaims)),
+    ),
+  );
+});
 
 describe("connections belong to an active organization, and go with it (BEH-EA-235)", () => {
   it.effect("create and update refuse an unknown or suspended organization", () =>

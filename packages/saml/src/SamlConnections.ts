@@ -411,7 +411,7 @@ export const layerStore = Layer.effect(
 
     const update: SamlConnectionStoreShape["update"] = Effect.fnUntraced(function* (id, patch) {
       const current = yield* recordOf(id);
-      const { record: updated, emailDomains } = yield* lifecycle.update(
+      const { record: updated, viewDomains } = yield* lifecycle.update(
         samlProtocol,
         current.organizationId,
         Effect.gen(function* () {
@@ -439,6 +439,9 @@ export const layerStore = Layer.effect(
             patch.roleMapping === undefined
               ? undefined
               : yield* validatedRoleMapping(current.organizationId, patch.roleMapping);
+          // An update naming no domains leaves them as they are: read them before the write, so a read outage
+          // fails the call before anything commits.
+          const viewDomains = emailDomains ?? (yield* lifecycle.domainsOf(id));
           const write = records
             .update(current.organizationId, id, {
               name: patch.name?.trim(),
@@ -456,22 +459,19 @@ export const layerStore = Layer.effect(
               Effect.catchTag("SamlRecordNotFound", () =>
                 Effect.fail(new SamlConnectionNotFound({ id })),
               ),
-              Effect.map((record) => ({ record, emailDomains })),
+              Effect.map((record) => ({ record, viewDomains })),
             );
           return { connectionId: id, domains: emailDomains, write };
         }),
       );
       yield* ensureSigningKey(updated);
-      return viewOf(
-        updated,
-        emailDomains === undefined ? yield* lifecycle.domainsOf(id) : emailDomains.toSorted(),
-      );
+      return viewOf(updated, viewDomains.toSorted());
     });
 
     const refreshMetadata: SamlConnectionStoreShape["refreshMetadata"] = Effect.fnUntraced(
       function* (id, metadataXml) {
         const current = yield* recordOf(id);
-        const refreshed = yield* lifecycle.refresh(
+        const { record: refreshed, viewDomains } = yield* lifecycle.refresh(
           samlProtocol,
           current.organizationId,
           Effect.gen(function* () {
@@ -487,6 +487,8 @@ export const layerStore = Layer.effect(
             const sloUrl =
               metadata.slo === undefined ? null : yield* validatedUrl("sloUrl", metadata.slo.url);
             const idpCertificates = yield* certificatesOf(metadata.certificates);
+            // Read before the write, so a read outage fails the call before anything commits.
+            const viewDomains = yield* lifecycle.domainsOf(id);
             const write = records
               .refresh(current.organizationId, id, {
                 ssoUrl,
@@ -498,11 +500,12 @@ export const layerStore = Layer.effect(
                 Effect.catchTag("SamlRecordNotFound", () =>
                   Effect.fail(new SamlConnectionNotFound({ id })),
                 ),
+                Effect.map((record) => ({ record, viewDomains })),
               );
             return { write };
           }),
         );
-        return viewOf(refreshed, yield* lifecycle.domainsOf(id));
+        return viewOf(refreshed, viewDomains);
       },
     );
 
