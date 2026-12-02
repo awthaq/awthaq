@@ -4,12 +4,12 @@
 > | Property | Value |
 > |---|---|
 > | Document ID | EFAUTH-MOD-10 |
-> | Revision | 1.2 |
-> | Effective Date | 2026-09-29 |
+> | Revision | 1.3 |
+> | Effective Date | 2026-12-02 |
 > | Status | Effective |
 > | Author | awthaq Engineering |
 > | Classification | Planning |
-> | Change History | 1.0 (2026-09-12): Initial release (CCR-EA-001) <br> 1.1 (2026-09-29): Scheduled, SP-only, with the `SamlApi` contract, the `SamlSigner` port and the ordered validation chain designed (AOMS-009, SFS-003, SFS-007; [ADR-EA-023](../decisions/023-enterprise-federation-packages.md)) <br> 1.2 (2026-09-29): implemented as `@awthaq/saml`; the port is `XmlSignature` (generic XML-DSig, `@awthaq/ports`), verified by a Node adapter over `xml-crypto` (SFS-003) |
+> | Change History | 1.0 (2026-09-12): Initial release (CCR-EA-001) <br> 1.1 (2026-09-29): Scheduled, SP-only, with the `SamlApi` contract, the `SamlSigner` port and the ordered validation chain designed (AOMS-009, SFS-003, SFS-007; [ADR-EA-023](../decisions/023-enterprise-federation-packages.md)) <br> 1.2 (2026-09-29): implemented as `@awthaq/saml`; the port is `XmlSignature` (generic XML-DSig, `@awthaq/ports`), verified by a Node adapter over `xml-crypto` (SFS-003) <br> 1.3 (2026-12-02): a connection's email domains are claims, not a column (phase 10) |
 ---
 
 ## What it is
@@ -60,7 +60,7 @@ Two endpoints under the `saml` group ([BEH-EA-4](../behaviors/01-plugin-contract
 
 SP-initiated login starts from the `Sso` dispatcher ([ADR-EA-023](../decisions/023-enterprise-federation-packages.md) Decision 4) or `Saml.authnRequest(connectionId)`, which reserves the request id (see below) and returns the redirect.
 
-`saml_connection` (owned by this plugin, an organization's own IdP, exactly the shape `organization_oauth_connection` has for OIDC): `id`, `organizationId`, `name`, `idpEntityId`, `ssoUrl`, `idpCertificates` (the trust set, JSON: PEM + `notBefore`/`notAfter` per certificate, so a rotation overlaps), `emailDomains` (routed like the OIDC connection's), `trustsEmail`, `authnRequestsSigned`, `sloUrl`/`sloBinding` (the IdP's logout endpoint), `metadataUrl`, `roleMapping` (rules, ceiling, defaults), `createdAt`/`updatedAt`. Alongside it: `saml_sp_key` (the SP's own signing keys per connection: certificate plus the private key SEALED with `Encryption`) and `saml_session` (the NameID/SessionIndex of each session a connection's sign-in created, for Single Logout). Provider ids are `saml:<organizationId>:<connectionId>`; accounts link on `(providerId, NameID)`; `trustsEmail` trusts the asserted address only inside the connection's `emailDomains`.
+`saml_connection` (owned by this plugin, an organization's own IdP, exactly the shape `organization_oauth_connection` has for OIDC): `id`, `organizationId`, `name`, `idpEntityId`, `ssoUrl`, `idpCertificates` (the trust set, JSON: PEM + `notBefore`/`notAfter` per certificate, so a rotation overlaps), `trustsEmail`, `authnRequestsSigned`, `sloUrl`/`sloBinding` (the IdP's logout endpoint), `metadataUrl`, `roleMapping` (rules, ceiling, defaults), `createdAt`/`updatedAt`. Alongside it: `saml_sp_key` (the SP's own signing keys per connection: certificate plus the private key SEALED with `Encryption`) and `saml_session` (the NameID/SessionIndex of each session a connection's sign-in created, for Single Logout). Provider ids are `saml:<organizationId>:<connectionId>`; accounts link on `(providerId, NameID)`; a connection's email domains are not a column: they are claims in `organization_domain_claim` (protocol `saml`, one owner organization per domain), answered by `SamlConnectionStore` as `emailDomains` ascending; `trustsEmail` trusts the asserted address only inside the domains the connection claims.
 
 ## The `XmlSignature` port
 A port in `@awthaq/ports` ([ADR-EA-010](../decisions/010-plugins-require-ports-never-provide.md)), required by the plugin and provided by the application. It is generic XML-DSig, not SAML: the SAML-specific reading of an assertion is the plugin's, done over what the port returns. The production adapter is `XmlSignatureNode` in `@awthaq/saml`, over `xml-crypto` (evaluated before adoption — never home-grown crypto; see ADR-EA-023 Decision 3).
