@@ -2,20 +2,20 @@
 gsd_state_version: "1.0"
 milestone: v1.1
 milestone_name: Architecture Deepening, batch 4
-current_phase: 10
-current_phase_name: DomainClaims as the only email-domain index
-status: verifying
-stopped_at: Completed 10-08-PLAN.md
-last_updated: "2026-12-02T15:53:58.334Z"
+current_phase: 11
+current_phase_name: Live-organization write gate
+status: planning
+stopped_at: Phase 10 complete, ready to plan Phase 11
+last_updated: "2026-12-02T16:34:28.400Z"
 last_activity: 2026-12-02
-last_activity_desc: Phase 10 execution started
-state_head: 488900bbdb291e3650e9cc4a80bc6b23b03b3d4b
+last_activity_desc: Phase 10 complete, transitioned to Phase 11
+state_head: 7b91e6293a9ed36e52c99d102d0709796e116814
 progress:
   total_phases: 7
-  completed_phases: 2
+  completed_phases: 3
   total_plans: 21
   completed_plans: 21
-  percent: 29
+  percent: 43
 ---
 
 # Project State
@@ -25,21 +25,21 @@ progress:
 See: .planning/PROJECT.md (updated 2026-12-02)
 
 **Core value:** Composition is checked by the compiler: a missing plugin, port or duplicate slot is a compile error, not a runtime surprise.
-**Current focus:** Phase 10 — DomainClaims as the only email-domain index
+**Current focus:** Phase 11 — Live-organization write gate
 
 ## Current Position
 
-Phase: 10 (DomainClaims as the only email-domain index) — EXECUTING
-Plan: 8 of 8
-Status: Phase complete — ready for verification
-Last activity: 2026-12-02 — Phase 10 execution started
+Phase: 11 — Live-organization write gate
+Plan: Not started
+Status: Ready to plan
+Last activity: 2026-12-02 — Phase 10 complete, transitioned to Phase 11
 
-Progress: [███░░░░░░░] 29%
+Progress: [████░░░░░░] 43%
 
 ## Performance Metrics
 
 **Velocity:**
-- Total plans completed: 13 (v1.1); v1.0 closed at 52 plans over 7 phases
+- Total plans completed: 21 (v1.1); v1.0 closed at 52 plans over 7 phases
 - Average duration: -
 - Total execution time: 0.0 hours
 
@@ -49,6 +49,7 @@ Progress: [███░░░░░░░] 29%
 |-------|-------|-------|----------|
 | 08 | 7 | - | - |
 | 9 | 6 | - | - |
+| 10 | 8 | - | - |
 
 **Recent Trend:**
 - Last 5 plans: -
@@ -118,6 +119,9 @@ Recent decisions affecting current work:
 - [Phase 10]: 10-06: drop migration verifies two-way (also fails on an oauth claim no stored domain backs); orphan domain rows dropped unverified
 - [Phase 10]: 10-07: saml drop uses the same two-way verification as 10-06 (saml.domainRouteMismatch); orphan domain rows dropped unverified
 - [Phase 10]: 10-08: spec Effective Date moves with Revision and Change History; BEH-EA-318 race list reads update, refresh, remove, saveSession
+- [Phase 10]: correction to the 10-06 note: the shipped `create_organization_domain_claim` backfill has no JOIN, so a real upgrade gives an orphan OIDC domain row a claim and the OIDC drop refuses it (`claim whose connection is gone`, operator remedy in the message and changeset); SAML orphan rows never get a claim and are discarded with the table. Nothing is deleted automatically
+- [Phase 10]: code review: Sso's OIDC email leg goes through `oidc.discover` (a dangling claim routes nowhere, as SAML), updates read `domainsOf` before the write; deferred `SamlRecords.refresh` removal (public API) and a batched `domainsOf` for `list`
+- [Phase 10]: work is on branch `gsd/phase-10` (user's choice 2026-12-02: phase branches, the user merges to `main`); Phase 11 stacks on it as `gsd/phase-11` until `gsd/phase-10` is merged
 
 ### Pending Todos
 
@@ -130,7 +134,7 @@ None yet.
 - [Phase 11]: two held `it.effect.fails` race cases in `OrganizationLiveGate.sql.test.ts` turn green under LIVE-03; the unheld controls prove the hook is reached
 - [Phase 13]: ORD-02 covers 9 unordered listings (not 4); `WebhookRecords.ts` `localeCompare` (:560, :800) and the `kid` tie-break in `SigningKeyRecords.findCurrent` are flagged
 - [Phase 14]: RES-01 flips the held `it.fails` case in `packages/web/test/Session.test.ts` (BASE-03); cause is `Effect.option` at `Session.ts:110`
-- [Phase 10-13]: Hosted CI may be unavailable (no git remote); record "CI confirmation open" with the local Debian `postgres:16` run, as Phase 8 did
+- [Phase 11-13]: Hosted CI may be unavailable (no git remote); record "CI confirmation open" with the local Debian `postgres:16` run, as Phase 8 did
 - [Known open from v1.0]: worker-keyed schema collisions when two vitest processes share a database, and load-induced timing flakes; new race and recorder tests are flake candidates, assert counts never timing
 
 ## Deferred Items
@@ -143,10 +147,11 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-12-02T15:53:58.244Z
-Stopped at: Completed 10-08-PLAN.md
+Last session: 2026-12-02T18:00:00.000Z
+Stopped at: Phase 10 complete, ready to plan Phase 11
 Resume file: None
 
 ## Operator Next Steps
 
-- Plan Phase 10 with /gsd-plan-phase 10 (or /gsd-discuss-phase 10 first)
+- Merge `gsd/phase-10` into `main` when ready (Phase 11 work stacks on it as `gsd/phase-11`)
+- Plan Phase 11 with /gsd-plan-phase 11 (or /gsd-discuss-phase 11 first)

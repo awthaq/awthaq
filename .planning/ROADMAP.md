@@ -44,7 +44,7 @@ Full phase detail: `.planning/milestones/v1.0-ROADMAP.md`. Requirements: `.plann
 
 - [x] **Phase 8: Baseline and go/no-go measurements** - Recorded gate baseline, the C3 race and C6 outage measured, collation probed, listing and capture-site censuses taken, lock order drafted; no `src` change (completed 2026-12-01)
 - [x] **Phase 9: Event recorder** - One `AuthEvents` recorder in `@awthaq/test` beside `TestMailbox`, adopted by every site the census marks "adopt", with a guard against new hand-written captures (completed 2026-12-02)
-- [ ] **Phase 10: DomainClaims as the only email-domain index** - `UNIQUE(domain, protocol)` first, then `Sso` routes through a lifecycle read side and the OIDC and SAML domain tables are dropped
+- [x] **Phase 10: DomainClaims as the only email-domain index** - `UNIQUE(domain, protocol)` first, then `Sso` routes through a lifecycle read side and the OIDC and SAML domain tables are dropped (completed 2026-12-02)
 - [ ] **Phase 11: Live-organization write gate** - Organization child writes and SCIM run under one shared advisory gate that deletion takes exclusively (shrinks to the SCIM tidy-up if the Phase 8 race stays green)
 - [ ] **Phase 12: Tenancy catalogue** - One catalogue in `@awthaq/sql` validates declarations and derives coverage; `Auth.make` only maps its violations
 - [ ] **Phase 13: One declared order per Records listing** - Each listing declares its order once and both the memory sort and the SQL `ORDER BY` derive from it, with the contract refusing an undeclared order
@@ -116,7 +116,7 @@ Plans:
   3. OIDC and SAML connection records no longer store domains: `organization_oauth_connection_domain` and `saml_connection_domain` are dropped by later migrations in their own plugin ledgers, each after an idempotent re-backfill and a verification query that fails the migration rather than lose a route.
   4. Caller-visible answers are unchanged: `ConnectionDomainTaken` and `SamlDomainTaken`, refusal naming the first foreign domain in input order, `emailDomains` read back ascending, uniform `SsoNotFound`, `preferred` winning; the v1.0 opposite-order and update-vs-remove Postgres race tests pass unedited.
   5. Tenancy declarations, `schema.sqlite.json` snapshots and composition tests reflect the dropped tables, BEH-EA-317/318 and ADR-EA-023/040 are revised, and the phase is confirmed on the Debian `postgres:16` CI image.
-**Plans:** 8/8 plans executed
+**Plans:** 8/8 plans complete
 
 Plans:
 **Wave 1**
@@ -201,7 +201,7 @@ Phases execute in numeric order: 8 → 9 → 10 → 11 → 12 → 13 → 14
 |-------|-----------|----------------|--------|-----------|
 | 8. Baseline and go/no-go measurements | v1.1 | 7/7 | Complete    | 2026-12-01 |
 | 9. Event recorder | v1.1 | 6/6 | Complete    | 2026-12-02 |
-| 10. DomainClaims as the only email-domain index | v1.1 | 8/8 | In Progress | - |
+| 10. DomainClaims as the only email-domain index | v1.1 | 8/8 | Complete    | 2026-12-02 |
 | 11. Live-organization write gate | v1.1 | 0/0 | Not started | - |
 | 12. Tenancy catalogue | v1.1 | 0/0 | Not started | - |
 | 13. One declared order per Records listing | v1.1 | 0/0 | Not started | - |
