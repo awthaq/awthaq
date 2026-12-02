@@ -41,8 +41,8 @@ files_reviewed_list:
 findings:
   critical: 0
   warning: 0
-  info: 9
-  total: 9
+  info: 3
+  total: 3
   necessity: 0
 status: issues_found
 ---
@@ -50,114 +50,56 @@ status: issues_found
 # Phase 9: Code Review Report
 
 **Reviewed:** 2026-12-02
-**Depth:** standard (iteration 2 re-review; only `packages/test/test/TestEvents.guard.test.ts` changed since the previous review)
-**Files Reviewed:** 34
+**Depth:** standard (iteration 4 re-review of the fixes in `639a3de9`, `efbcb995`, `a637087c`, `0792dce4`, `4ab650ab`)
+**Files Reviewed:** 34 (phase scope)
 **Status:** issues_found
+
+**Re-reviewed this pass (7 files, `git diff 7ddea492 HEAD`):** `features/step-definitions/UserFieldsSteps.ts`, `packages/test/src/TestEvents.ts`, `packages/test/src/TestMailbox.ts`, `packages/test/test/TestEvents.guard.test.ts`, `packages/test/test/TestEvents.test.ts`, `packages/test/test/TestMailbox.test.ts`, `spec/behaviors/25-testing-harness.md` (BEH-EA-354 rev 1.19).
 
 ## Summary
 
-WR-01 and WR-02 from the previous review are resolved. There are no Critical or Warning findings left. Nine Info items remain: IN-01 to IN-05 carried forward unchanged, and IN-06 to IN-09 new.
+`npx vitest run packages/test/test/TestEvents.guard.test.ts packages/test/test/TestEvents.test.ts packages/test/test/TestMailbox.test.ts` passes (33 tests); `TestEvents.test.ts` plus `TestMailbox.test.ts` ran 15 more times with the same result (25/25 each run). `oxfmt --check` and `oxlint` are clean on the touched files. `git ls-files | grep -E '/(lib|dist|coverage|node_modules)/' | grep -E '\.(test|steps)\.|step-definitions|/test/'` returns nothing, so no tracked test source sits in a directory the walk now skips. There are no Critical or Warning findings. All five fixes hold; three Info items remain.
 
-I ran `npx vitest run packages/test/test/TestEvents.guard.test.ts`: 6 of 6 pass. I also copied the tokenizer and scan into a scratch module, printed the real per-file counts, and compared them with a plain grep of every scanned root.
-- The scan returns exactly the 15 EXEMPT entries with matching counts.
-- The only grep hit outside EXEMPT is the template-literal message in `world-table.steps.test.ts:111`, which the token scan correctly ignores.
-- The guard's own file produces no hit, so its self-scan is green.
+### Verdict per fix
 
-**WR-01 (missed capture shapes): resolved.** The scan now counts `.`/`?.` access to `stream`, `subscribe`, `on`, `onBatch` and `fromPubSub`, plus a bare `fromPubSub`, literal bracket keys and destructuring declarations. It reads `.mts`, `.cts`, `.js` and `.mjs`, and it scans `packages/test/src`. A line that starts with a block comment is no longer skipped, because the scan is token-based. I checked `AuthEvents.on(...)`, `typed\n.onBatch(...)`, `events["stream"]`, `const { stream } = ...`, nested destructuring, `Stream.fromPubSub` and nested template substitutions. All behave as the header claims. I checked `AuthEventsShape` for another way to read the bus. There is none: `publish`, `emit` and `droppedCount` are not reads, and the rest of the interface is `stream`, `subscribe` and the `on`/`onBatch`/`typed` layers.
-
-**WR-02 (per-line count, strings count, swap hidden): resolved apart from the swap hole.** The count is now per capture. Strings, comments and template text are ignored, and the tests pin each of those cases. A swap inside an EXEMPT file that leaves the count unchanged still passes. The header states this openly, and I agree with leaving it alone: closing it needs per-hit fingerprints.
-
-**Scanner correctness.** The scanner behaves correctly on all the cases I tried:
-- string, template (including nested `${}`) and comment handling;
-- regex literals with `/` inside a class or an escaped `/`;
-- division after an identifier, `)`, `]`, `}` or `.length`;
-- the unterminated-quote line-end stop.
-
-The gaps I found are all in rare shapes and are listed under IN-07. Each is outside the header's "Limits" paragraph. None is hit by the current tree.
-
-**EXEMPT reasons.** I checked every entry against the actual hit lines.
-- The three Node http files are accurate: `incoming.on("data"|"end")` and `outgoing.on("error")` give 3 in `HttpErrorSteps.ts`, 2 in `PinnedHttp.test.ts`, and 1 `request.on("error")` in `BodyLimit.test.ts`.
-- `ReactSteps.ts` is `registry.subscribe`, as stated.
-- `EventsSteps.ts` is `events.stream` at lines 760 and 802. `EventsWorld.ts` is `AuthEvents.on` at line 168 and `events.subscribe` at line 197.
-- `AuthEventsUnitOfWork` is lines 41 and 161. `AuthEvents.types` is lines 64 and 69. `Template.test` is `AuthEvents.on` plus `events.subscribe`. `EventComposition` is `typed.on` at line 248. `TestEvents.test` is the stuck subscriber at line 200.
-- `recording.ts:28` is `PubSub.subscribe(ref.pubsub)`. The reason, "its own SubscriptionRef changes, not the bus", is accurate.
-- `packages/test/src/RedactionGuard.ts:207` (`layerEvents`) is a real `events.subscribe` feeding a `forkScoped` `runForEach` that calls `guard.inspectEvent`. The reason holds: it pushes every event to an inspector and reads nothing back, and `TestEvents.record` offers no push hook. It is correctly exempted, not hidden.
-
-**Not covered.** I did not run the BDD suite or `tsc`; only the guard file changed, and it passed in vitest. I did not load `necessity-review.md` this iteration, so `necessity: 0` is carried from the previous review rather than reassessed.
+1. **WR-01 `exportEvents` (holds).** `waitFor` then `refute(dataExported, { beyond: 1 })` fails when a second export is recorded already or within the 50 ms window, because `refute` checks the current snapshot first and then each new one for `count > 1`. The return value is unchanged (`probes.events` filtered), and the only caller (`UserFieldsSteps.ts:473`) is not affected. The `refute(dataExported)` at line 146 is the unrelated "none" step.
+2. **IN-01 drain after a `keep` throw (holds).**
+   - The drain is one fiber, so the `Deferred.isDone(broken)` check and the `keep` call cannot interleave. After the throw it consumes without recording, so `droppedCount` stays 0.
+   - Mutation check: I put the old drain back (end on throw), and the new "no dead subscription filling" test failed; I restored the file, and `git status` shows it clean. The test therefore does discriminate.
+   - The close finalizer is registered after the fork, so it runs before the drain fiber is interrupted. `intact` runs first and dies with the constant keep message, so the close is deterministic. A probe with one publish and an immediate scope close, and no read, still failed the close; I deleted the probe afterwards.
+   - Failure texts carry only the owner, the constant keep message, tags or "a predicate", and counts. The thrown value is dropped (`Effect.catch(() => ...)`), and the tests assert `LEAK` is absent.
+   - When the keep defect wins at close, a drop count from before the throw is not reported. This is stated in the spec and in the `record` doc, and the close still fails, so it is a documented trade-off and not a defect.
+3. **IN-02 BEH-EA-354 rev 1.19 (holds).**
+   - Every statement has a test. A throw failing the next read, wait, refute and close is covered by the three `withThrowingKeep` tests, which also check the close exit. "Close reports that defect alone" and "still drained" are covered by the new `droppedCount 0` test, which asserts `notInclude(text, "dropped")`. "Next read" without `yieldNow` is covered by the read-and-refute test, which is stable over 16 runs. `nth` rejection is covered by the new `TestMailbox` test and the existing `TestEvents` test.
+   - The Revision and the Change History are both at 1.19. The events paragraph delegates `nth` to the mailbox rules ("`waitFor` and `refute` MUST follow the mailbox rules above"), so removing the sentence there loses nothing.
+4. **IN-03 walk (holds).** `lib`, `dist`, `coverage` and `node_modules` are the only skipped names. Every `.gitignore` entry for them is a bare `name/` pattern with no slash prefix, negation or glob, so "at any depth" is correct. The repo has no nested `.gitignore`. The walk test uses `mkdtemp` and removes the directory in `finally`, so it is hermetic. It covers `build/`, `x/out/` and dot-directories and files being scanned, and `lib`, `x/dist`, `node_modules` and `coverage` being skipped. The walk does not read `.gitignore` at run time; the test only asserts that the hard-coded list is a subset of it (IN-02 below).
+5. **IN-04 string and computed-key destructuring (holds).**
+   - The `str` key branch counts `{ "stream": s }` and `{ ["on"]: h }`, including nested patterns. A default value's keys stay hidden because the default skip runs after the key check, and the tests pin the count at 1 for `{ a = { 'stream': 1 }, 'subscribe': sub }`.
+   - The negative cases (`{ a: 'stream' }`, object literals) count 0.
+   - The Limits paragraph is accurate except for one clause (IN-01 below).
 
 ## Info
 
-### IN-01: Absence assertions in `collecting` have no window and rest only on the eager-drain guarantee (carried forward)
+### IN-01: Limits paragraph overstates the "handed-in bus" limit
 
-**File:** `packages/core/test/Sessions.test.ts:1084-1094, 1503-1512` (used at `:1309-1312` "a failed revoke publishes nothing")
-**Issue:** The 20x `yieldNow` settle was replaced by an immediate read. The read is sound for events published on the test's own fibers, because the drain keeps up with publish. An event published from a detached fiber during `body` would be missed, and the tests assert `deepStrictEqual(seen, [])` or exact counts, so such an event would not fail them. This is not a regression from the old 20 yields, but the guarantee is now load-bearing.
-**Fix:** For the pure absence cases (`TIR-008 failed revoke`), finish with `yield* recording.refute(() => true)` before reading, as the `Admin.test.ts` and `INV-EA-018` sites do.
+**File:** `packages/test/test/TestEvents.guard.test.ts:17-19`
+**Issue:** The paragraph says a consumer that "calls `typed.on(...)` or takes a bus it was handed" counts 0. That is true for `on` and `onBatch`, which count only in a file that names `AuthEvents`. It is false for `stream`, `subscribe`, `fromPubSub` and their bracket and destructuring forms, which count in any file; the sample `req.on('data', f); req.stream; req.subscribe;` counts 2. A consumer that takes a handed bus and calls `bus.stream` is caught. Anyone relying on the paragraph would think that bypass works.
+**Fix:** Say "`on(...)` or `onBatch(...)` on a bus it was handed (`stream` and `subscribe` count in any file)".
 
-### IN-02: Two polling loops stay hand-written beside a recording the World holds (carried forward)
+### IN-02: The walk's skip list is hand-mirrored from `.gitignore`, and only one direction is checked
 
-**File:** `features/step-definitions/VerificationSteps.ts:45-60`, `features/step-definitions/UserFieldsSteps.ts:129-134`
-**Issue:** `awaitEvent` (500 attempts x 2 ms) and `exportEvents` (fixed 25 ms sleep) keep their loops and only change `Ref.get` to `yield* probes.events`. The Worlds expose just the `events` read, not the `Recording`, so `waitFor` is unreachable there. The decision says such a loop is replaced. This is behaviour-preserving but departs from the recorded contract, and the 25 ms sleep is unnecessary given the eager drain.
-**Fix:** Expose `waitFor` on the Probes cell, or record the departure in the phase summary. For `exportEvents`, drop the sleep or use a `refute` window.
+**File:** `packages/test/test/TestEvents.guard.test.ts:243, 407`
+**Issue:** The test asserts that each name in `IGNORED_DIRECTORIES` appears in `.gitignore`. It does not catch the reverse: a new ignored build directory such as `out/` or `.turbo/` would be scanned, which brings back the "fails on one machine only" case the skip list exists to prevent. The comment's "git cannot track source there" is also not strictly true, because a force-added file under an ignored name stays tracked and would be hidden. Today `git ls-files` shows none. Nothing enforces that.
+**Fix:** Either derive the list from the bare `name/` lines of `.gitignore` at run time, or add to the test `git ls-files -- '*/lib/*' ...` with an assertion that it is empty. Otherwise soften the comment to "git ignores these".
 
-### IN-03: `record` and `waitFor` edge cases (carried forward)
+### IN-03: Traceability rows do not name the new BEH-EA-354 cases
 
-**File:** `packages/test/src/TestEvents.ts:88-92`, `packages/test/src/internal/recording.ts:58`
-**Issue:**
-- A `keep` predicate that throws kills the drain fiber (under `forkScoped`) with no signal. Later `waitFor` calls then die at the deadline with "0 recorded", which misleads about the cause.
-- `nth <= 0` indexes `[-1]` or `[nth - 1]`, so `waitFor` waits out the whole deadline instead of rejecting a bad argument.
-- The dropped-count check is bus-wide, so an unrelated stuck subscriber on the same bus fails every recording at close. This matches the contract but deserves one line in the `record` doc.
-
-**Fix:** Surface a `keep` exception via `Effect.die` inside the drain. Reject `nth < 1` with `Defects.invariantViolation`.
-
-### IN-04: The dropped-events test pins `76` and core's capacity of 1024 (carried forward)
-
-**File:** `packages/test/test/TestEvents.test.ts:196-210`
-**Issue:** The expected "dropped 76" is `1100 - 1024`, hard-coded from `AuthEvents`' `CAPACITY`. A capacity change breaks the test with a confusing number. Note that `AuthEvents.CAPACITY` is now exported (`packages/core/src/AuthEvents.ts:163`).
-**Fix:** Derive the number from `AuthEvents.CAPACITY`, or assert `/the bus dropped \d+ event\(s\) while recording/`.
-
-### IN-05: Over-long comment line and a stale `BEH-EA-359` citation (carried forward)
-
-**File:** `features/step-definitions/shared/EventCapture.types.ts:1`, `packages/test/src/TestMailbox.ts:1`
-**Issue:** The retargeted header is one comment line of about 150 characters. The `TestMailbox*` `BEH-EA-359` citation already existed at `dc9fd718` and is not caused by this phase.
-**Fix:** Wrap the header. Re-check the citation when ADR-EA-054 is revised.
-
-### IN-06: Matching `.on` on any receiver is defensible, but the exact-count EXEMPT is the wrong tool for the unrelated hits
-
-**File:** `packages/test/test/TestEvents.guard.test.ts:20, 158, 245-248`
-**Issue:** Counting `.on` on any receiver is a reasonable default: `AuthEvents.on`, `typed.on` and `typed.onBatch` are the documented subscribe paths, and the receiver cannot be known without type information. The alternative, a receiver allowlist, would miss `const t = yield* ...; t.on(...)`. The cost is real and already paid. Three Node http files needed entries (6 hits) that have nothing to do with the bus. This repo's tests already spin up http servers, so the next `server.on("listening")`, `process.on(...)` or `socket.on(...)` will fail an unrelated test.
-
-The EXEMPT entry for those files is also a poor fit. The exact count adds nothing to files that cannot touch the bus, and it forces someone to edit the guard whenever a `req.on("error")` is added or removed. The same applies to `.stream` and `.subscribe` on unrelated receivers, such as `ReactSteps`' `registry.subscribe`.
-
-This is a judgment call, not a defect. The tree is green and the failure message names the file and count.
-**Fix:** The simplest tightening is to count `on` and `onBatch` only in files whose tokens contain an `AuthEvents` or `typed` identifier or import. Otherwise keep the rule as is and add a one-line note in the header that a non-bus hit is exempted by file, so the next author knows what the message means.
-
-### IN-07: Tokenizer and rule gaps that the header's "Limits" paragraph does not list
-
-**File:** `packages/test/test/TestEvents.guard.test.ts:89, 139-142, 162-168, 172-176`
-**Issue:** I ran each of these on the extracted scanner. None is hit by the current tree.
-- **`?.[` is not a bracket access.** The header says `.`/`?.` and bracket keys are both captures, but `events?.["stream"]` and ``events?.[`subscribe`]`` count 0. `before` is the `?.` token, which is neither an identifier nor `)`/`]`. This is a missed real shape and the only one that contradicts the header.
-- **`i++ / 2` and `i-- / 2`.** The `/` follows a `+` or `-` token, so it is read as a regex start. The rest of the line is swallowed, and a capture on that line is missed.
-- **JSX closing tags.** In `.tsx` tests, `</div>` makes `/div>...` a regex that runs to the next `/` or the line end. The header mentions only quotes in JSX text. A capture later on that line would be missed, which is unlikely but possible.
-- **False positives in type or default positions.** `Parameters<typeof AuthEvents.on>` counts 1, as does a type-level `Foo["stream"]` index (when it follows `)` or `]`). A destructuring default such as `const { a = { stream: 1 } } = x` counts 1 as well.
-
-**Fix:** In the bracket test, also accept `before` being `?.`. Add the two-token cases (`++`, `--`) to the "division" side of `regexAllowed`: `last.text` of `++` or `--` should return false when the token before it is an identifier. Add one sentence for the JSX and type-position limits to the header. Pin the `?.[` case in the "captures counts each capture shape once" test.
-
-### IN-08: The directory walk skips only `node_modules` and `lib`
-
-**File:** `packages/test/test/TestEvents.guard.test.ts:185-193, 196-212`
-**Issue:** `walk` descends into every other directory under `examples/` and `features/` and reads any `.js`/`.mjs`/`.cjs` it finds. A local `coverage/`, `dist/` or bundler output directory inside an example or `features/` (all gitignored) would be scanned. A minified bundle there would be tokenized and could produce hits, so the guard goes red on a developer's machine but not in CI. No such directory exists today, and `examples/prototype-devtools` (untracked) has only an `index.html`.
-**Fix:** Skip `dist`, `coverage` and dot-directories in `walk`, or restrict the walk of `examples` and `features` to `.ts`/`.tsx`/`.mts`/`.cts`.
-
-### IN-09: The fix report's EXEMPT entry count is wrong
-
-**File:** `.planning/phases/09-event-recorder/09-REVIEW-FIX.md:51`
-**Issue:** The report says "9 entries became 17". The EXEMPT map in `TestEvents.guard.test.ts:229-260` has 15 entries. The report's own table lists 15 rows, one removed and six new. The guard itself is correct: the scan produces exactly those 15. The wrong figure appears only in the report and in the orchestrator brief derived from it.
-**Fix:** Correct the figure to 9 to 15 in `09-REVIEW-FIX.md`.
+**File:** `spec/traceability.md:285-287`
+**Issue:** The `TestMailbox.test.ts` row does not mention the `nth` rejection. The `TestEvents.test.ts` row mentions neither the throwing-`keep` cases, the `nth` rejection nor the no-drop-after-throw case. The behavior file says "the tests behind each behavior are mapped in traceability §5", so the map lags rev 1.19.
+**Fix:** Add "`nth` that is not a positive integer rejected without waiting" to the mailbox row. Add "a throwing `keep` fails the next read, wait, refute and close with a payload-free defect, and the drain keeps consuming" to the events row. Bump the traceability revision with a Change History line.
 
 ---
 
 _Reviewed: 2026-12-02_
 _Reviewer: Claude (gsd-code-reviewer)_
 _Depth: standard_
-
-Not checked: the BDD suite, the AdminWorld three-run check, Postgres, `tsc` over the changed guard file, and the necessity reference. The guard's scanner was checked with a scratch copy of its own source and about 40 hand-written cases, not with a fuzz or against a JS parser.
