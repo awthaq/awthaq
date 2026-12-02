@@ -116,7 +116,7 @@ Plans:
   3. OIDC and SAML connection records no longer store domains: `organization_oauth_connection_domain` and `saml_connection_domain` are dropped by later migrations in their own plugin ledgers, each after an idempotent re-backfill and a verification query that fails the migration rather than lose a route.
   4. Caller-visible answers are unchanged: `ConnectionDomainTaken` and `SamlDomainTaken`, refusal naming the first foreign domain in input order, `emailDomains` read back ascending, uniform `SsoNotFound`, `preferred` winning; the v1.0 opposite-order and update-vs-remove Postgres race tests pass unedited.
   5. Tenancy declarations, `schema.sqlite.json` snapshots and composition tests reflect the dropped tables, BEH-EA-317/318 and ADR-EA-023/040 are revised, and the phase is confirmed on the Debian `postgres:16` CI image.
-**Plans:** 7/8 plans executed
+**Plans:** 8/8 plans executed
 
 Plans:
 **Wave 1**
@@ -139,7 +139,7 @@ Plans:
 - [x] 10-07-PLAN.md — Saml ledger drops `saml_connection_domain` the same way; DomainClaims header states the one index (wave 6)
 
 **Wave 7** *(blocked on Wave 6 completion)*
-- [ ] 10-08-PLAN.md — BEH-EA-317/318, ADR-EA-023/040, models and traceability revised; phase-close gates and full local Postgres run (wave 7)
+- [x] 10-08-PLAN.md — BEH-EA-317/318, ADR-EA-023/040, models and traceability revised; phase-close gates and full local Postgres run (wave 7)
 **Research**: needed. Parity-assertion migrations on both dialects, whether expand/contract is warranted (default: one release, pre-1.0 and unpublished), view composition for `emailDomains`, the `Sso` protocol vocabulary (`"oauth"` in claims vs `"oidc"` in `SsoProtocol`); discovery of suspended organizations stays unchanged and DOM-04 pins today's answer.
 
 ### Phase 11: Live-organization write gate
@@ -201,7 +201,7 @@ Phases execute in numeric order: 8 → 9 → 10 → 11 → 12 → 13 → 14
 |-------|-----------|----------------|--------|-----------|
 | 8. Baseline and go/no-go measurements | v1.1 | 7/7 | Complete    | 2026-12-01 |
 | 9. Event recorder | v1.1 | 6/6 | Complete    | 2026-12-02 |
-| 10. DomainClaims as the only email-domain index | v1.1 | 7/8 | In Progress | - |
+| 10. DomainClaims as the only email-domain index | v1.1 | 8/8 | In Progress | - |
 | 11. Live-organization write gate | v1.1 | 0/0 | Not started | - |
 | 12. Tenancy catalogue | v1.1 | 0/0 | Not started | - |
 | 13. One declared order per Records listing | v1.1 | 0/0 | Not started | - |
