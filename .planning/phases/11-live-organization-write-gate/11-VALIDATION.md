@@ -60,6 +60,34 @@ Filled by the planner per task; requirement-level map from 11-RESEARCH.md:
 
 *Status: ⬜ pending · ✅ green · ❌ red · ⚠️ flaky*
 
+### Per-task map (planner)
+
+| Task | Wave | Requirement | What it proves | Automated command (see the plan for the full chain) |
+|------|------|-------------|----------------|------------------------------------------------------|
+| 11-01-T1 | 1 | LIVE-03 | advisory helpers, ShareLock vs ExclusiveLock; two race files moved, assertions unchanged | `pnpm test:pg packages/test/test/Rendezvous.test.ts` + the two race files |
+| 11-01-T2 | 1 | LIVE-03, LIVE-04 | held hook-gap twins (6 kinds), SCIM provisioning, roster timing | vitest + `pnpm test:pg` on `OrganizationLiveGate.sql.test.ts`, `ScimLiveGate.sql.test.ts` |
+| 11-01-T3 | 1 | LIVE-03 | held Postgres interleavings (9) | `pnpm test:pg packages/organization/test/OrganizationLiveGate.sql.test.ts` |
+| 11-02-T1 | 2 | LIVE-01 | gate on memory, SQLite, Postgres; records pair contract | vitest + `pnpm test:pg` on `OrganizationLiveGate.test.ts`, `Contract.test.ts` |
+| 11-02-T2 | 2 | LIVE-01 | shared twin lock properties | `pnpm test:pg packages/sql/test/SqlStore.test.ts` |
+| 11-02-T3 | 2 | LIVE-01 | exposure (pin change), deletion through `deletion` | quick run + `pnpm test:pg` on the race files and `AuthComposition.test.ts` |
+| 11-03-T1 | 3 | LIVE-01, LIVE-03 | member add gated; member and SCIM provisioning cases flipped | vitest + `pnpm test:pg` on `OrganizationLiveGate.sql.test.ts`, `ScimLiveGate.sql.test.ts` |
+| 11-03-T2 | 3 | LIVE-01, LIVE-03 | invitation create/accept gated; accept interleavings | vitest + `pnpm test:pg` on the race file, `OrganizationInvitations.test.ts` |
+| 11-03-T3 | 3 | LIVE-01, LIVE-04 | role create gated; pins unedited | quick run + `pnpm test:pg` |
+| 11-04-T1 | 3 | LIVE-01, LIVE-03 | lifecycle create/update gated; update held cases flipped; pin re-pointed | vitest + `pnpm test:bdd` + `pnpm test:pg` on the lifecycle files |
+| 11-04-T2 | 3 | LIVE-02 | SCIM connection on the gate; static absence check | quick run + `pnpm test:pg` on the SCIM gate files |
+| 11-05-T1 | 4 | LIVE-01, LIVE-03, LIVE-04 | roster veto moved; team create gated; timing cases flipped | vitest + `pnpm test:pg` on `OrganizationTeams.test.ts`, the race file, `Contract.test.ts` |
+| 11-05-T2 | 4 | LIVE-01, LIVE-03 | team-member add and roster apply gated; all held cases green | quick run + `pnpm test:pg` |
+| 11-05-T3 | 4 | LIVE-04 | no organization veto hook holds the gate | `pnpm test:pg packages/organization/test/OrganizationLiveGate.sql.test.ts` |
+| 11-06-T1 | 5 | LIVE-04 | SCIM no-veto-under-gate test held red | `pnpm test:pg packages/scim/test/ScimLiveGate.sql.test.ts` |
+| 11-06-T2 | 5 | LIVE-04 | human decision (checkpoint) | n/a |
+| 11-06-T3 | 5 | LIVE-01, LIVE-04 | SCIM order changed; SCIM test flipped; pins unedited | quick run + `pnpm test:pg` on SCIM and team files |
+| 11-07-T1 | 6 | LIVE-04, LIVE-05 | census complete, script read-only and repeatable | `bash .planning/phases/11-live-organization-write-gate/11-census-check.sh` (twice) |
+| 11-07-T2 | 6 | LIVE-04 | ADR-EA-041 1.8, ADR-EA-040 1.5, traceability | `pnpm spec:verify:strict` |
+| 11-07-T3 | 6 | LIVE-04 | behaviors, docs, README | `pnpm spec:verify:strict` + census check |
+| 11-08-T1 | 7 | LIVE-03 | every close gate once | `pnpm test && pnpm test:bdd && ...` (plan 11-08) |
+| 11-08-T2 | 7 | LIVE-03 | three full-parallel Postgres runs | `env -u AWTHAQ_POSTGRES_URL AWTHAQ_TEST_PG_PORT=55435 pnpm test:pg` ×3 |
+| 11-08-T3 | 7 | LIVE-05 | LIVE-05 recorded, statuses set | grep of the SUMMARY and this file |
+
 ---
 
 ## Wave 0 Requirements

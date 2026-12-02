@@ -152,7 +152,31 @@ Plans:
   3. The Phase 8 race tests pass on Postgres for every gated child kind with exact outcome counts and zero `StoreUnavailable` across three consecutive full-parallel Postgres runs.
   4. A census records every operation as gated or exempt (cascade deletes, erasure, connection remove, reads); refusal answers per surface and the early check before veto hooks (BEH-EA-287) are unchanged; ADR-EA-041 is revised with the lock order and a per-backend guarantee table (memory stays sequential only).
   5. If the Phase 8 race did not go red, the phase shrinks to the SCIM tidy-up (LIVE-02) and the finding is recorded (LIVE-05); LIVE-01 and LIVE-03 then close as "not needed" with the measurement as evidence.
-**Plans**: TBD
+**Plans**: 8 plans
+
+Plans:
+**Wave 1**
+- [ ] 11-01-PLAN.md — LIVE-03/LIVE-04 advisory-lock helpers in `@awthaq/test` `Rendezvous` (proven on Postgres, both race files moved), held hook-gap, interleaving, SCIM provisioning and roster-timing cases before any `src` change
+
+**Wave 2** *(blocked on Wave 1 completion)*
+- [ ] 11-02-PLAN.md — LIVE-01 `SqlStore.atomicallyShared`, the `OrganizationRecords` lock pair, `OrganizationLiveGate` (`child`, `deletion`), exposed as the tenth system module, deletion through `deletion`
+
+**Wave 3** *(blocked on Wave 2 completion; run sequentially in one checkout)*
+- [ ] 11-03-PLAN.md — LIVE-01/LIVE-03 member add, invitation create and accept, role create through the gate; their held cases flipped
+- [ ] 11-04-PLAN.md — LIVE-01/LIVE-02 connection lifecycle create and domain-claiming update through the gate; SCIM connection create on the gate directly; pins re-pointed
+
+**Wave 4** *(blocked on 11-03)*
+- [ ] 11-05-PLAN.md — LIVE-01/LIVE-03/LIVE-04 roster veto before team create's unit, team create, team-member add and roster apply through the gate; structural no-veto-under-gate test
+
+**Wave 5** *(blocked on 11-05; has a human decision checkpoint)*
+- [ ] 11-06-PLAN.md — LIVE-04 SCIM group PATCH/PUT order so no veto hook runs under the gate, option chosen at a decision checkpoint
+
+**Wave 6**
+- [ ] 11-07-PLAN.md — LIVE-04/LIVE-05 census with cross-check script, ADR-EA-041 Revision 1.8, behavior, traceability and docs revisions
+
+**Wave 7**
+- [ ] 11-08-PLAN.md — LIVE-03/LIVE-05 close gates, three full-parallel Postgres runs, LIVE-05 recorded (shrink not taken), CI confirmation open
+
 **Research**: needed. Lock hierarchy proof (shared vs exclusive, order against the claim lock and per-store locks), the deterministic race harness (`Rendezvous`, `waitForAdvisoryWaiter`), whether SCIM `scim_resource` rows are children needing the gate, lock acquisition for invitations (inviter-scoped) and roles. Suspension takes no gate lock (orphan fix only): the in-lock re-check refuses a suspended organization and a write already past it may complete, documented.
 
 ### Phase 12: Tenancy catalogue
