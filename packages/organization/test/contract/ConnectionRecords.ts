@@ -1,7 +1,8 @@
 // Plan 25 ticket 14 (ADR-EA-041 decision 9): `ConnectionRecords`' contract, run on memory and SQL (Postgres under
-// `pnpm test:pg`; libSQL too, as an extra adapter in `Contract.test.ts`). An email domain routes to one connection
-// (the unique index decides a race); an update never brings a removed connection back (plan 24 C6); `emailDomains`
-// is answered sorted (plan 24 R4, Q2).
+// `pnpm test:pg`; libSQL too, as an extra adapter in `Contract.test.ts`). The records hold a connection's rows only;
+// an update never brings a removed connection back (plan 24 C6). A connection's email domains are claims, proven
+// by the DomainClaims contract (one owner per domain, one connection per protocol, routes, `domainsOf` order) and
+// the lifecycle's `domain races`, not here.
 import { SealedColumn } from "@awthaq/sql";
 import { RecordsContract, type TestAuth } from "@awthaq/test";
 import { assert } from "@effect/vitest";
@@ -12,7 +13,7 @@ import * as Exit from "effect/Exit";
 import * as Option from "effect/Option";
 import * as Redacted from "effect/Redacted";
 import * as ConnectionRecords from "../../src/ConnectionRecords.ts";
-import { ambientOrganization, grant } from "../support.ts";
+import { ambientOrganization } from "../support.ts";
 
 // The records layers need `Encryption` (the sealed `clientSecret` column); the sealed suite below
 
@@ -34,7 +35,6 @@ const input = (
   clientId: "client-1",
   clientSecret: Redacted.make("provider-secret"),
   scopes: ["openid", "email"],
-  emailDomains: ["acme.example"],
   ...overrides,
 });
 
@@ -42,7 +42,6 @@ let isolationCounter = 0;
 interface Row {
   readonly id: string;
   readonly organizationId: string;
-  readonly domain: string;
 }
 const orgOf = (row: Row, as: "owner" | "other") =>
   as === "owner" ? row.organizationId : "another-organization";
@@ -68,17 +67,6 @@ const isolationMethods: {
         using((records) => Effect.map(records.findById(orgOf(row, as), row.id), Option.isSome)),
     },
   },
-  findByEmailDomain: {
-    crossTenant: {
-      run: (row) =>
-        using((records) =>
-          Effect.map(
-            records.findByEmailDomain(grant, row.domain),
-            (found) => Option.isSome(found) && found.value.id === row.id,
-          ),
-        ),
-    },
-  },
   listByOrganization: {
     keyed: {
       run: (row, as) =>
@@ -93,12 +81,10 @@ const isolationMethods: {
     keyed: {
       run: (row, as) =>
         using((records) =>
-          records
-            .update(orgOf(row, as), row.id, { name: "Renamed", emailDomains: [row.domain] })
-            .pipe(
-              Effect.as(true),
-              Effect.catchTag("ConnectionRecordNotFound", () => Effect.succeed(false)),
-            ),
+          records.update(orgOf(row, as), row.id, { name: "Renamed" }).pipe(
+            Effect.as(true),
+            Effect.catchTag("ConnectionRecordNotFound", () => Effect.succeed(false)),
+          ),
         ),
     },
   },
@@ -131,17 +117,14 @@ const insertRow = Effect.gen(function* () {
   const records = yield* ConnectionRecords.ConnectionRecords;
   isolationCounter += 1;
   const organizationId = yield* ambientOrganization;
-  const domain = `isolation-${isolationCounter}.example`;
-  const created = yield* records.create(
-    input(`isolation-${isolationCounter}`, organizationId, { emailDomains: [domain] }),
-  );
-  return { id: created.id, organizationId, domain };
+  const created = yield* records.create(input(`isolation-${isolationCounter}`, organizationId));
+  return { id: created.id, organizationId };
 });
 
 export const connectionRecords = RecordsContract.suite(ConnectionRecords.ConnectionRecords, {
   operations: {
     create: {
-      atomic: [
+      write: [
         {
           name: "create then findById round-trips every field, scoped to its organization",
           run: Effect.gen(function* () {
@@ -161,7 +144,6 @@ export const connectionRecords = RecordsContract.suite(ConnectionRecords.Connect
                 );
               }
               assert.deepStrictEqual(found.value.scopes, ["openid", "email"]);
-              assert.deepStrictEqual(found.value.emailDomains, ["acme.example"]);
               assert.isTrue(Option.isNone(found.value.userinfoEndpoint));
               assert.strictEqual(
                 DateTime.toEpochMillis(found.value.createdAt),
@@ -170,41 +152,6 @@ export const connectionRecords = RecordsContract.suite(ConnectionRecords.Connect
             }
             // Another organization cannot read it by id.
             assert.isTrue(Option.isNone(yield* records.findById("org-2", "c1")));
-          }),
-        },
-      ],
-      race: [
-        {
-          name: "8 connections racing for one domain: exactly one holds it",
-          run: Effect.gen(function* () {
-            const records = yield* ConnectionRecords.ConnectionRecords;
-            const outcomes = yield* Effect.all(
-              Array.from({ length: RecordsContract.CONCURRENCY }, (_, n) =>
-                Effect.exit(
-                  records.create(
-                    input(`race-${n}`, `org-${n}`, { emailDomains: ["contested.example"] }),
-                  ),
-                ),
-              ),
-              { concurrency: "unbounded" },
-            );
-            assert.strictEqual(outcomes.filter((exit) => exit._tag === "Success").length, 1);
-          }),
-        },
-        {
-          name: "emailDomains is answered sorted on create and every read (plan 24 R4)",
-          run: Effect.gen(function* () {
-            const records = yield* ConnectionRecords.ConnectionRecords;
-            const created = yield* records.create(
-              input("c-sorted", "org-1", { emailDomains: ["b.example", "a.example"] }),
-            );
-            assert.deepStrictEqual(created.emailDomains, ["a.example", "b.example"]);
-            const found = Option.getOrThrow(yield* records.findById("org-1", "c-sorted"));
-            assert.deepStrictEqual(found.emailDomains, ["a.example", "b.example"]);
-            const updated = yield* records.update("org-1", "c-sorted", {
-              emailDomains: ["z.example", "c.example"],
-            });
-            assert.deepStrictEqual(updated.emailDomains, ["c.example", "z.example"]);
           }),
         },
       ],
@@ -222,47 +169,20 @@ export const connectionRecords = RecordsContract.suite(ConnectionRecords.Connect
         },
       ],
     },
-    findByEmailDomain: {
-      read: [
-        {
-          name: "an email domain routes to exactly one connection across organizations",
-          run: Effect.gen(function* () {
-            const records = yield* ConnectionRecords.ConnectionRecords;
-            yield* records.create(input("c1", "org-1"));
-            const clash = yield* records
-              .create(
-                input("c2", "org-2", {
-                  emailDomains: ["ACME.example".toLowerCase(), "other.example"],
-                }),
-              )
-              .pipe(Effect.flip);
-            assert.strictEqual(clash._tag, "ConnectionDomainTaken");
-            // The failed create left nothing behind — not the row, not the second domain.
-            assert.isTrue(Option.isNone(yield* records.findById("org-2", "c2")));
-            assert.isTrue(Option.isNone(yield* records.findByEmailDomain(grant, "other.example")));
-            const routed = yield* records.findByEmailDomain(grant, "acme.example");
-            assert.isTrue(Option.isSome(routed) && routed.value.id === "c1");
-          }),
-        },
-      ],
-    },
     listByOrganization: {
       read: [
         {
-          name: "list is per organization and remove releases the connection's domains",
+          name: "list is per organization and a missing connection is ConnectionRecordNotFound",
           run: Effect.gen(function* () {
             const records = yield* ConnectionRecords.ConnectionRecords;
             yield* records.create(input("c1", "org-1"));
-            yield* records.create(input("c2", "org-1", { emailDomains: [] }));
-            yield* records.create(input("c3", "org-2", { emailDomains: ["other.example"] }));
+            yield* records.create(input("c2", "org-1"));
+            yield* records.create(input("c3", "org-2"));
             assert.sameMembers(
               (yield* records.listByOrganization("org-1")).map((row) => row.id),
               ["c1", "c2"],
             );
             yield* records.remove("org-1", "c1");
-            assert.isTrue(Option.isNone(yield* records.findByEmailDomain(grant, "acme.example")));
-            // The freed domain can be claimed by someone else.
-            yield* records.create(input("c4", "org-2"));
             const missing = yield* records.remove("org-2", "c1").pipe(Effect.flip);
             assert.strictEqual(missing._tag, "ConnectionRecordNotFound");
           }),
@@ -272,16 +192,14 @@ export const connectionRecords = RecordsContract.suite(ConnectionRecords.Connect
     update: {
       atomic: [
         {
-          name: "update patches fields, null clears, and domains are replaced atomically",
+          name: "update patches fields, null clears one, and a missing connection is ConnectionRecordNotFound",
           run: Effect.gen(function* () {
             const records = yield* ConnectionRecords.ConnectionRecords;
             yield* records.create(input("c1", "org-1"));
-            yield* records.create(input("c2", "org-1", { emailDomains: ["second.example"] }));
             const patched = yield* records.update("org-1", "c1", {
               name: "Renamed",
               clientSecret: null,
               userinfoEndpoint: "https://idp.acme.example/userinfo",
-              emailDomains: ["acme.example", "acme.test"],
             });
             assert.strictEqual(patched.name, "Renamed");
             assert.isTrue(Option.isNone(patched.clientSecret));
@@ -289,21 +207,10 @@ export const connectionRecords = RecordsContract.suite(ConnectionRecords.Connect
               patched.userinfoEndpoint,
               Option.some("https://idp.acme.example/userinfo"),
             );
-            assert.sameMembers([...patched.emailDomains], ["acme.example", "acme.test"]);
             assert.isTrue(
               DateTime.toEpochMillis(patched.updatedAt) >=
                 DateTime.toEpochMillis(patched.createdAt),
             );
-            // A domain another connection holds is refused, and the connection keeps its old set.
-            const clash = yield* records
-              .update("org-1", "c1", { emailDomains: ["second.example"] })
-              .pipe(Effect.flip);
-            assert.strictEqual(clash._tag, "ConnectionDomainTaken");
-            const after = yield* records.findById("org-1", "c1");
-            assert.isTrue(Option.isSome(after));
-            if (Option.isSome(after)) {
-              assert.sameMembers([...after.value.emailDomains], ["acme.example", "acme.test"]);
-            }
             const missing = yield* records.update("org-2", "c1", { name: "x" }).pipe(Effect.flip);
             assert.strictEqual(missing._tag, "ConnectionRecordNotFound");
           }),
@@ -316,7 +223,7 @@ export const connectionRecords = RecordsContract.suite(ConnectionRecords.Connect
             const records = yield* ConnectionRecords.ConnectionRecords;
             for (let round = 0; round < RecordsContract.CONCURRENCY; round++) {
               const id = `c6-${round}`;
-              yield* records.create(input(id, "org-1", { emailDomains: [`r${round}.example`] }));
+              yield* records.create(input(id, "org-1"));
               const [removed] = yield* Effect.all(
                 [
                   Effect.exit(records.remove("org-1", id)),
@@ -337,15 +244,14 @@ export const connectionRecords = RecordsContract.suite(ConnectionRecords.Connect
     remove: {
       write: [
         {
-          name: "removes the connection and releases its domains; a second remove is ConnectionRecordNotFound",
+          name: "removes the connection; a second remove is ConnectionRecordNotFound",
           run: Effect.gen(function* () {
             const records = yield* ConnectionRecords.ConnectionRecords;
             yield* records.create(input("c-rm", "org-1"));
             yield* records.remove("org-1", "c-rm");
-            assert.isTrue(Option.isNone(yield* records.findByEmailDomain(grant, "acme.example")));
+            assert.isTrue(Option.isNone(yield* records.findById("org-1", "c-rm")));
             const again = yield* Effect.flip(records.remove("org-1", "c-rm"));
             assert.strictEqual(again._tag, "ConnectionRecordNotFound");
-            yield* records.create(input("c-next", "org-2"));
           }),
         },
       ],
@@ -371,12 +277,7 @@ export const connectionRecords = RecordsContract.suite(ConnectionRecords.Connect
             );
             // The envelope is bound to its connection: another id cannot take it (a defect, no row written).
             const stolen = yield* Effect.exit(
-              records.create(
-                input("c-other", "org-1", {
-                  clientSecret: sealed,
-                  emailDomains: ["other.example"],
-                }),
-              ),
+              records.create(input("c-other", "org-1", { clientSecret: sealed })),
             );
             assert.isTrue(Exit.isFailure(stolen) && Cause.hasDies(stolen.cause));
             assert.isTrue(Option.isNone(yield* records.findById("org-1", "c-other")));
@@ -387,30 +288,23 @@ export const connectionRecords = RecordsContract.suite(ConnectionRecords.Connect
     removeAllForOrganization: {
       write: [
         {
-          name: "removeAllForOrganization sweeps only that organization's connections and domains",
+          name: "removeAllForOrganization sweeps only that organization's connections",
           run: Effect.gen(function* () {
             const records = yield* ConnectionRecords.ConnectionRecords;
             yield* records.create(input("c1", "org-1"));
-            yield* records.create(input("c2", "org-2", { emailDomains: ["other.example"] }));
+            yield* records.create(input("c2", "org-2"));
             yield* records.removeAllForOrganization("org-1");
             assert.strictEqual((yield* records.listByOrganization("org-1")).length, 0);
-            assert.isTrue(Option.isNone(yield* records.findByEmailDomain(grant, "acme.example")));
             assert.strictEqual((yield* records.listByOrganization("org-2")).length, 1);
-            assert.isTrue(Option.isSome(yield* records.findByEmailDomain(grant, "other.example")));
           }),
         },
       ],
     },
   },
   tenancy: {
-    covers: ["organization_oauth_connection", "organization_oauth_connection_domain"],
+    covers: ["organization_oauth_connection"],
     cases: [
       { table: "organization_oauth_connection", insert: insertRow, methods: isolationMethods },
-      {
-        table: "organization_oauth_connection_domain",
-        insert: insertRow,
-        methods: isolationMethods,
-      },
     ],
   },
 });

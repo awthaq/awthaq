@@ -474,7 +474,6 @@ export const layerStore = Layer.effect(
                   clientId: input.clientId,
                   clientSecret,
                   scopes,
-                  emailDomains,
                 })
                 .pipe(Effect.map((created) => ({ record: created, emailDomains }))),
             };
@@ -547,7 +546,6 @@ export const layerStore = Layer.effect(
                   clientId: patch.clientId,
                   clientSecret,
                   scopes: patch.scopes,
-                  emailDomains,
                 })
                 .pipe(Effect.map((updated) => ({ record: updated, emailDomains }))),
             };

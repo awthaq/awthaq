@@ -26,7 +26,6 @@ import * as OrganizationDirectory from "../src/OrganizationDirectory.ts";
 import * as OrganizationRecords from "../src/OrganizationRecords.ts";
 import * as Organization from "../src/Organization.ts";
 import { TestAuth } from "@awthaq/test";
-import { grant } from "./support.ts";
 
 const EncryptionLive = Encryption.layer.pipe(
   Layer.provide(
@@ -442,6 +441,7 @@ describe("connections belong to an active organization, and go with it (BEH-EA-2
       const store = yield* OrganizationConnections.OrganizationConnectionStore;
       const directory = yield* OrganizationDirectory.OrganizationDirectory;
       const records = yield* ConnectionRecords.ConnectionRecords;
+      const lifecycle = yield* OrganizationConnectionLifecycle.OrganizationConnectionLifecycle;
       const first = yield* directory.create(actor, {
         owner: Users.UserId("o1"),
         name: "A",
@@ -456,7 +456,7 @@ describe("connections belong to an active organization, and go with it (BEH-EA-2
       yield* store.create(actor, oidcInput(second.id, { emailDomains: ["other.example"] }));
       yield* directory.delete(actor, { organizationId: first.id });
       assert.strictEqual((yield* records.listByOrganization(first.id)).length, 0);
-      assert.isTrue(Option.isNone(yield* records.findByEmailDomain(grant, "acme.example")));
+      assert.deepStrictEqual(yield* lifecycle.routes("acme.example"), []);
       assert.strictEqual((yield* records.listByOrganization(second.id)).length, 1);
     }).pipe(TestAuth.withoutRequest, Effect.provide(RealLive)),
   );

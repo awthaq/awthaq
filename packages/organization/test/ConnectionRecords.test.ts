@@ -41,7 +41,6 @@ const input = (
   clientId: "client-1",
   clientSecret: Redacted.make("provider-secret"),
   scopes: ["openid", "email"],
-  emailDomains: ["acme.example"],
   ...overrides,
 });
 
@@ -49,11 +48,7 @@ const input = (
 
 const writeSecret = (id: string, value: string) =>
   Effect.flatMap(ConnectionRecords.ConnectionRecords, (records) =>
-    Effect.asVoid(
-      records.create(
-        input(id, "org-sealed", { emailDomains: [], clientSecret: Redacted.make(value) }),
-      ),
-    ),
+    Effect.asVoid(records.create(input(id, "org-sealed", { clientSecret: Redacted.make(value) }))),
   );
 const readSecret = (id: string) =>
   Effect.flatMap(ConnectionRecords.ConnectionRecords, (records) =>
