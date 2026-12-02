@@ -70,12 +70,12 @@ const summary = (routes: ReadonlyArray<Sso.SsoRoute>) =>
   routes.map((route) => [route.protocol, route.connectionId, route.organizationId]);
 
 describe("email discovery answers", () => {
-  it.effect("the SAML store reads the domain after the first @", () =>
+  it.effect("the SAML store reads the domain after the last @", () =>
     Effect.gen(function* () {
       const { samlId } = yield* seeded;
       const store = yield* SamlConnections.SamlConnectionStore;
-      assert.deepStrictEqual(yield* store.discover({ email: E1 }), Option.some(samlId));
-      assert.deepStrictEqual(yield* store.discover({ email: E2 }), Option.none());
+      assert.deepStrictEqual(yield* store.discover({ email: E1 }), Option.none());
+      assert.deepStrictEqual(yield* store.discover({ email: E2 }), Option.some(samlId));
     }).pipe(TestAuth.withoutRequest, Effect.provide(SsoLive())),
   );
 
