@@ -82,9 +82,12 @@ export const atomically =
  * same time; an exclusive holder (`atomically` on that key) waits for every shared holder and they
  * wait for it. It is the gate for a scope where many writers coexist and one excluder (an
  * organization's deletion) must wait for them all. Same lanes as `atomically`: a savepoint inside a
- * caller's transaction, the lock held until the outermost transaction ends, and a shared request
- * nested in a unit that already holds the key (shared or exclusive) is granted at once. SQLite and
- * memory take no lock, exactly as in `atomically`.
+ * caller's transaction, the lock held until the outermost transaction ends when the unit succeeds, and a
+ * shared request nested in a unit that already holds the key (shared or exclusive) is granted at once.
+ * Postgres releases a lock taken after a savepoint when that savepoint is rolled back, so a nested unit
+ * that fails (and whose failure the caller catches) no longer holds the key: a caller must take the gate
+ * again, in a unit of its own, for every write that follows. SQLite and memory take no lock, exactly as
+ * in `atomically`.
  */
 export const atomicallyShared =
   (sql: SqlClient.SqlClient, key: string) =>

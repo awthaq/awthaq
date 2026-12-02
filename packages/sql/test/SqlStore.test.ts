@@ -10,6 +10,7 @@ import * as Effect from "effect/Effect";
 import * as Ref from "effect/Ref";
 import * as SqlClient from "effect/sql/SqlClient";
 import { ConnectionError, SqlError } from "effect/sql/SqlError";
+import * as Rendezvous from "../../test/src/Rendezvous.ts";
 import * as TestSql from "../../test/src/TestSql.ts";
 import * as SqlStore from "../src/SqlStore.ts";
 
@@ -310,6 +311,35 @@ describe("SqlStore.atomicallyShared", () => {
       const log = yield* Ref.get(t.log);
       assert.deepStrictEqual(log, ["outer:end", "excluder:in"]);
     }).pipe(Effect.provide(Live)),
+  );
+
+  // Postgres releases a lock taken after a savepoint when that savepoint is rolled back, so a nested unit that
+  // fails and is caught leaves the outer transaction without the lock; one that succeeds keeps it. This is why
+  // every gated write runs through its own `child(...)`: a write under a rolled-back savepoint goes with it.
+  it.live(
+    "a nested shared unit that fails releases the lock with its savepoint; one that succeeds keeps it",
+    () =>
+      Effect.gen(function* () {
+        const t = yield* setup;
+        const held = Rendezvous.holdsAdvisoryLock("probe:a", { mode: "shared" });
+        const seen = yield* SqlTransaction.transactional(t.sql)(
+          Effect.gen(function* () {
+            const failed = yield* SqlStore.atomicallyShared(
+              t.sql,
+              "probe:a",
+            )(Effect.flatMap(held, Effect.fail)).pipe(Effect.flip); // fails with whether it held the lock
+            const afterFailed = yield* held;
+            yield* SqlStore.atomicallyShared(t.sql, "probe:a")(Effect.void);
+            const afterSucceeded = yield* held;
+            return { failed, afterFailed, afterSucceeded };
+          }),
+        );
+        assert.deepStrictEqual(seen, {
+          failed: t.onPg,
+          afterFailed: false,
+          afterSucceeded: t.onPg,
+        });
+      }).pipe(Effect.provide(Live)),
   );
 
   it.live("a failing shared unit releases the lock and the next exclusive holder runs", () =>

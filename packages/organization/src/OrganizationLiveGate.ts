@@ -14,7 +14,11 @@
 //
 // Callers put `child` at the outermost point of a unit, in the place of the unit's own transaction (the unit
 // IS the gate's transaction), and run no veto hook and no IO inside it: a shared holder that waits on anything
-// delays the deletion that waits on it. The lock is held until the outermost transaction ends.
+// delays the deletion that waits on it. When `child` runs in a caller's transaction, its lock is held until
+// the outermost transaction ends, unless `child` itself fails: Postgres releases a lock taken after a savepoint
+// when the savepoint rolls back, so a caller that catches a failed `child` and goes on has no lock for the writes
+// after it. Every gated write therefore calls `child` itself, and a write that ran inside the rolled-back
+// savepoint is rolled back with it.
 //
 // Outage contract: a lock or transaction `SqlError` leaves `child` and `deletion` unchanged in the error
 // channel (the caller keeps the mapping it already had for its unit). The liveness read's own outage is the
