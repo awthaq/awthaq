@@ -2,20 +2,20 @@
 gsd_state_version: "1.0"
 milestone: v1.1
 milestone_name: Architecture Deepening, batch 4
-current_phase: 12
-current_phase_name: Tenancy catalogue
-status: verifying
-stopped_at: Completed 12-04-PLAN.md
-last_updated: "2026-12-02T22:44:02.329Z"
+current_phase: 13
+current_phase_name: One declared order per Records listing
+status: planning
+stopped_at: Phase 12 complete, ready to plan Phase 13
+last_updated: "2026-12-02T22:56:00.699Z"
 last_activity: 2026-12-02
-last_activity_desc: Phase 12 execution started
-state_head: 45b0ed3c2762dafb944004cbd241f404829852e7
+last_activity_desc: Phase 12 complete, transitioned to Phase 13
+state_head: d0efac1f35d1f5881c591a28b405dfe6dd14ff35
 progress:
   total_phases: 7
-  completed_phases: 4
+  completed_phases: 5
   total_plans: 33
   completed_plans: 33
-  percent: 57
+  percent: 71
 ---
 
 # Project State
@@ -29,17 +29,17 @@ See: .planning/PROJECT.md (updated 2026-12-02)
 
 ## Current Position
 
-Phase: 12 (Tenancy catalogue) — EXECUTING
-Plan: 4 of 4
-Status: Phase complete — ready for verification
-Last activity: 2026-12-02 — Phase 12 execution started
+Phase: 13 — One declared order per Records listing
+Plan: Not started
+Status: Ready to plan
+Last activity: 2026-12-02 — Phase 12 complete, transitioned to Phase 13
 
-Progress: [██████░░░░] 57%
+Progress: [███████░░░] 71%
 
 ## Performance Metrics
 
 **Velocity:**
-- Total plans completed: 29 (v1.1); v1.0 closed at 52 plans over 7 phases
+- Total plans completed: 33 (v1.1); v1.0 closed at 52 plans over 7 phases
 - Average duration: -
 - Total execution time: 0.0 hours
 
@@ -51,6 +51,7 @@ Progress: [██████░░░░] 57%
 | 9 | 6 | - | - |
 | 10 | 8 | - | - |
 | 11 | 8 | - | - |
+| 12 | 4 | - | - |
 
 **Recent Trend:**
 - Last 5 plans: -
@@ -180,7 +181,7 @@ Items acknowledged and deferred at milestone close, most recent first:
 ## Session Continuity
 
 Last session: 2026-12-02T22:44:02.202Z
-Stopped at: Completed 12-04-PLAN.md
+Stopped at: Phase 12 complete, ready to plan Phase 13
 Resume file: None
 
 ## Operator Next Steps

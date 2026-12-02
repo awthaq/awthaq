@@ -46,7 +46,7 @@ Full phase detail: `.planning/milestones/v1.0-ROADMAP.md`. Requirements: `.plann
 - [x] **Phase 9: Event recorder** - One `AuthEvents` recorder in `@awthaq/test` beside `TestMailbox`, adopted by every site the census marks "adopt", with a guard against new hand-written captures (completed 2026-12-02)
 - [x] **Phase 10: DomainClaims as the only email-domain index** - `UNIQUE(domain, protocol)` first, then `Sso` routes through a lifecycle read side and the OIDC and SAML domain tables are dropped (completed 2026-12-02)
 - [x] **Phase 11: Live-organization write gate** - Organization child writes and SCIM run under one shared advisory gate that deletion takes exclusively (shrinks to the SCIM tidy-up if the Phase 8 race stays green) (completed 2026-12-02)
-- [ ] **Phase 12: Tenancy catalogue** - One catalogue in `@awthaq/sql` validates declarations and derives coverage; `Auth.make` only maps its violations
+- [x] **Phase 12: Tenancy catalogue** - One catalogue in `@awthaq/sql` validates declarations and derives coverage; `Auth.make` only maps its violations (completed 2026-12-02)
 - [ ] **Phase 13: One declared order per Records listing** - Each listing declares its order once and both the memory sort and the SQL `ORDER BY` derive from it, with the contract refusing an undeclared order
 - [ ] **Phase 14: Credentials one-call resolution (droppable)** - `getSession` stops hiding a `Users` outage (RES-01, always lands), then one rotation rule and one call that resolves a whole request (RES-02..04, droppable)
 
@@ -188,7 +188,7 @@ Plans:
   2. A single catalogue validates declarations (Derived parents, Global parents, cycles, stamped core tables) and derives coverage; `Auth.make` only maps its violations to `TenancyDeclarationInvalid`, which stays in core with the same tag, four causes and messages.
   3. One `IDENTIFIER` rule replaces the three copies, and the `TenantScope` pass-through exports are dropped with a changeset carrying a `Migration:` line.
   4. The rationale of ADR-EA-018 decision 10 and BEH-EA-328 for core's separate tenancy vocabulary is checked and either kept with a note or revised.
-**Plans**: 4/4 plans executed
+**Plans**: 4/4 plans complete
 
 Plans:
 **Wave 1**
@@ -241,6 +241,6 @@ Phases execute in numeric order: 8 → 9 → 10 → 11 → 12 → 13 → 14
 | 9. Event recorder | v1.1 | 6/6 | Complete    | 2026-12-02 |
 | 10. DomainClaims as the only email-domain index | v1.1 | 8/8 | Complete    | 2026-12-02 |
 | 11. Live-organization write gate | v1.1 | 8/8 | Complete    | 2026-12-02 |
-| 12. Tenancy catalogue | v1.1 | 4/4 | In Progress | - |
+| 12. Tenancy catalogue | v1.1 | 4/4 | Complete    | 2026-12-02 |
 | 13. One declared order per Records listing | v1.1 | 0/0 | Not started | - |
 | 14. Credentials one-call resolution (droppable) | v1.1 | 0/0 | Not started | - |
