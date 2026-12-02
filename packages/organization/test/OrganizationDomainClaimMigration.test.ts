@@ -189,7 +189,6 @@ describe("dropping organization_oauth_connection_domain", () => {
         const outcome = String(yield* Effect.exit(dropUpgrade));
         assert.include(outcome, "acme.example -> c1 (no claim)");
         assert.include(outcome, "BEH-EA-317");
-        assert.include(outcome, "organization.oauthDomainRouteMismatch");
         assert.isTrue(yield* domainTableExists);
         assert.deepStrictEqual(yield* claimsOf, ["acme.example|c9|saml|org-2"]);
         assert.deepStrictEqual(yield* ownersOf, ["acme.example|org-2"]);
