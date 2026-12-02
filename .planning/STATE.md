@@ -5,16 +5,16 @@ milestone_name: Architecture Deepening, batch 4
 current_phase: 11
 current_phase_name: Live-organization write gate
 status: executing
-stopped_at: Completed 11-05-PLAN.md
-last_updated: "2026-12-02T19:17:57.586Z"
+stopped_at: Completed 11-06-PLAN.md
+last_updated: "2026-12-02T19:37:31.931Z"
 last_activity: 2026-12-02
 last_activity_desc: Phase 11 execution started
-state_head: d21410085d9eb3558f197452803dbc7507af1222
+state_head: 57f215845492ba897e1f4e844b4671f9b1c2c0c3
 progress:
   total_phases: 7
   completed_phases: 3
   total_plans: 29
-  completed_plans: 26
+  completed_plans: 27
   percent: 43
 ---
 
@@ -30,7 +30,7 @@ See: .planning/PROJECT.md (updated 2026-12-02)
 ## Current Position
 
 Phase: 11 (Live-organization write gate) — EXECUTING
-Plan: 6 of 8
+Plan: 7 of 8
 Status: Ready to execute
 Last activity: 2026-12-02 — Phase 11 execution started
 
@@ -86,6 +86,7 @@ Progress: [████░░░░░░] 43%
 | Phase 11 P03 | 8 min | 3 tasks | 5 files |
 | Phase 11 P04 | 10 min | 2 tasks | 9 files |
 | Phase 11 P05 | 15 min | 3 tasks | 7 files |
+| Phase 11 P06 | 25 min | 3 tasks | 5 files |
 
 ## Accumulated Context
 
@@ -135,6 +136,7 @@ Recent decisions affecting current work:
 - [Phase 11]: 11-04: SCIM connection create takes the gate directly (early findActive refusal, token and hash outside the lock, only the insert under the gate); update racing a deletion now answers the protocol refusal instead of the write's not-found
 - [Phase 11]: 11-05: team create's roster BeforeAddTeamMember vetoes run before the gated unit with the final team id (createTeam takes an optional id); payload unchanged — No veto hook may run under the live gate (LIVE-04); structural Postgres test proves it, mutation-checked
 - [Phase 11]: 11-05: roster apply always runs under liveGate.child, an empty roster included; team-member add answers a lock SqlError with a labelled StoreUnavailable, team create and roster apply keep their SqlError defect — Orchestrator resolution 3; matches how each site already answered a records outage
+- [Phase 11]: 11-06: option-a chosen at the checkpoint: the SCIM group rename rides in OrganizationTeams.applyRoster (optional name), so BeforeUpdateTeam runs before the gate; memory rename veto now leaves nothing written; answers differ only when a write-time roster refusal and a rename veto both refuse (the rename veto answers)
 
 ### Pending Todos
 
@@ -160,8 +162,8 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-12-02T19:17:57.459Z
-Stopped at: Completed 11-05-PLAN.md
+Last session: 2026-12-02T19:37:31.798Z
+Stopped at: Completed 11-06-PLAN.md
 Resume file: None
 
 ## Operator Next Steps
