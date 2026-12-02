@@ -190,14 +190,6 @@ export class Sso extends AuthPlugin.Service<Sso, SsoShape>()("sso", {
         tune: Effect.succeed({ start: settings.rateLimits.sso }),
       });
 
-      // Claim rows store each protocol's own name; Sso speaks `oidc` (CONTEXT). Any other stored protocol routes nowhere here.
-      const ssoProtocolOf = (stored: string): Option.Option<SsoProtocol> =>
-        stored === "saml"
-          ? Option.some("saml")
-          : stored === "oauth"
-            ? Option.some("oidc")
-            : Option.none();
-
       const samlById = (connectionId: string, callbackURL: string | undefined) =>
         saml.get(connectionId).pipe(
           Effect.map((connection) =>
@@ -233,20 +225,12 @@ export class Sso extends AuthPlugin.Service<Sso, SsoShape>()("sso", {
 
       const discoverAll: SsoShape["discoverAll"] = Effect.fnUntraced(function* (hint) {
         const domain = OrganizationConnectionLifecycle.emailDomainOf(hint.email);
-        // The SAML leg's claim read: made at most once per call, and only when its organization leg found nothing.
-        const emailRoutes = yield* Effect.cached(
-          Option.isNone(domain)
-            ? Effect.succeed<ReadonlyArray<OrganizationConnectionLifecycle.DomainRoute>>([])
-            : lifecycle.routes(domain.value),
-        );
-        const emailRoute = (protocol: SsoProtocol) =>
-          Effect.map(emailRoutes, (routes) =>
-            Option.fromNullishOr(
-              routes.find(
-                (route) => Option.getOrUndefined(ssoProtocolOf(route.protocol)) === protocol,
-              ),
-            ),
-          );
+        // The SAML leg's claim read, run only when its organization leg found nothing; claims store SAML's own name, `saml`.
+        const samlViaEmail = Option.isNone(domain)
+          ? Effect.succeedNone
+          : Effect.map(lifecycle.routes(domain.value), (routes) =>
+              Option.fromNullishOr(routes.find((route) => route.protocol === "saml")),
+            );
 
         const samlFound = yield* Effect.gen(function* () {
           const byOrganization =
@@ -255,7 +239,7 @@ export class Sso extends AuthPlugin.Service<Sso, SsoShape>()("sso", {
               : yield* saml.discover({ organizationId: hint.organizationId });
           if (Option.isSome(byOrganization))
             return yield* samlById(byOrganization.value, hint.callbackURL);
-          const viaEmail = yield* emailRoute("saml");
+          const viaEmail = yield* samlViaEmail;
           return Option.isNone(viaEmail)
             ? Option.none<SsoRoute>()
             : yield* samlById(viaEmail.value.connectionId, hint.callbackURL);
