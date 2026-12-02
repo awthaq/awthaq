@@ -47,6 +47,19 @@ describe("TestMailbox (BEH-EA-354)", () => {
     }).pipe(Effect.provide(TestMailbox.layer)),
   );
 
+  it.effect("waitFor rejects an nth that is not a positive integer without waiting", () =>
+    Effect.gen(function* () {
+      const box = yield* TestMailbox.Mailbox;
+      for (const nth of [0, -1, 1.5, Number.NaN]) {
+        const exit = yield* Effect.exit(box.mail.waitFor({}, { nth, timeout: "5 seconds" }));
+        assert.isTrue(Exit.isFailure(exit));
+        const text = Exit.isFailure(exit) ? Cause.pretty(exit.cause) : "";
+        assert.include(text, `waitFor needs nth to be a positive integer, got ${nth}`);
+        assert.notInclude(text, "arrived in time");
+      }
+    }).pipe(Effect.provide(TestMailbox.layer)),
+  );
+
   it.effect(
     "waitFor dies at a real deadline naming the template and count, never the recipient",
     () =>

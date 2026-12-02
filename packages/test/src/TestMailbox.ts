@@ -23,7 +23,7 @@ export interface Outbox<M extends { readonly to: string; readonly template: stri
   /** Every message recorded so far, in send order. */
   readonly messages: Effect.Effect<ReadonlyArray<M>>;
   /**
-   * The nth (1-based, default 1) message matching `match`, as soon as it is recorded. Dies at a real-clock deadline
+   * The nth (1-based positive integer, default 1; anything else is a defect) message matching `match`, as soon as it is recorded. Dies at a real-clock deadline
    * (default 5 s) naming the match and the count, never a recipient or data.
    */
   readonly waitFor: (
