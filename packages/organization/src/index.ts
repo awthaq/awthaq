@@ -18,6 +18,7 @@ export * as OrganizationDirectory from "./OrganizationDirectory.ts";
 export * as OrganizationEvents from "./OrganizationEvents.ts";
 export * as OrganizationHooks from "./OrganizationHooks.ts";
 export * as OrganizationInvitations from "./OrganizationInvitations.ts";
+export * as OrganizationLiveGate from "./OrganizationLiveGate.ts";
 export * as OrganizationMembers from "./OrganizationMembers.ts";
 export * as OrganizationApi from "./OrganizationApi.ts";
 export * as OrganizationQadi from "./OrganizationQadi.ts";

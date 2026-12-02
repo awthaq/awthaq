@@ -14,6 +14,7 @@ import * as OrganizationConnectionLifecycle from "./OrganizationConnectionLifecy
 import * as OrganizationDeletion from "./OrganizationDeletion.ts";
 import * as OrganizationDirectory from "./OrganizationDirectory.ts";
 import * as OrganizationInvitations from "./OrganizationInvitations.ts";
+import * as OrganizationLiveGate from "./OrganizationLiveGate.ts";
 import * as OrganizationMembers from "./OrganizationMembers.ts";
 import * as OrganizationRoles from "./OrganizationRoles.ts";
 import * as OrganizationTeams from "./OrganizationTeams.ts";
@@ -30,6 +31,7 @@ export const services = [
   OrganizationAuthority.OrganizationAuthority,
   OrganizationDeletion.OrganizationDeletion,
   OrganizationConnectionLifecycle.OrganizationConnectionLifecycle,
+  OrganizationLiveGate.OrganizationLiveGate,
 ] as const;
 
 /** Built once, beneath the plugin's own `make`. */
@@ -45,6 +47,7 @@ export const layer = Layer.mergeAll(
   Layer.provideMerge(OrganizationAuthority.OrganizationAuthority.layer),
   Layer.provideMerge(OrganizationDirectory.OrganizationDirectory.layer),
   Layer.provideMerge(OrganizationDeletion.OrganizationDeletion.layer),
+  Layer.provideMerge(OrganizationLiveGate.OrganizationLiveGate.layer),
 );
 
 /**

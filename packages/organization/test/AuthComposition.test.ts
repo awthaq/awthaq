@@ -45,7 +45,7 @@ describe("Auth.make([Organization])", () => {
     ]);
   });
 
-  it("exposes its nine system modules, in the manifest and without building a layer (ADR-EA-040)", () => {
+  it("exposes its ten system modules, in the manifest and without building a layer (ADR-EA-040)", () => {
     const auth = Auth.make([Organization.Organization]);
     assert.deepStrictEqual(
       auth.manifest.exposes.map((exposed) => [exposed.plugin, exposed.key]),
@@ -59,6 +59,7 @@ describe("Auth.make([Organization])", () => {
         "Authority",
         "Deletion",
         "ConnectionLifecycle",
+        "LiveGate",
       ].map((name) => ["organization", `awthaq/plugin/organization/${name}`]),
     );
   });

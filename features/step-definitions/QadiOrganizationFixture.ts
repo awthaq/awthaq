@@ -13,6 +13,7 @@ import {
   OrganizationDirectory,
   OrganizationHooks,
   OrganizationInvitations,
+  OrganizationLiveGate,
   OrganizationMembers,
   OrganizationQadi,
   OrganizationRoles,
@@ -91,6 +92,7 @@ export type OrganizationServiceNames =
   | OrganizationDeletion.OrganizationDeletion
   | OrganizationDirectory.OrganizationDirectory
   | OrganizationInvitations.OrganizationInvitations
+  | OrganizationLiveGate.OrganizationLiveGate
   | OrganizationMembers.OrganizationMembers
   | OrganizationRoles.OrganizationRoles
   | OrganizationTeams.OrganizationTeams

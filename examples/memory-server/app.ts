@@ -14,6 +14,7 @@ import {
   type OrganizationDeletion,
   type OrganizationDirectory,
   type OrganizationInvitations,
+  type OrganizationLiveGate,
   type OrganizationMembers,
   type OrganizationRoles,
   type OrganizationTeams,
@@ -185,6 +186,7 @@ export type OrganizationServices =
   | OrganizationDeletion.OrganizationDeletion
   | OrganizationDirectory.OrganizationDirectory
   | OrganizationInvitations.OrganizationInvitations
+  | OrganizationLiveGate.OrganizationLiveGate
   | OrganizationMembers.OrganizationMembers
   | OrganizationRoles.OrganizationRoles
   | OrganizationTeams.OrganizationTeams;
