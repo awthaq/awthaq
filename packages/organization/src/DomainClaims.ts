@@ -1,10 +1,12 @@
 // @awthaq/organization — DomainClaims
 //
 // Plan 10 item 7 (BEH-EA-317): one email domain belongs to one organization, whatever protocol routes it.
-// `organization_oauth_connection_domain` (OIDC/OAuth2) and `saml_connection_domain` (SAML) are each unique
-// only within themselves, so organization B could claim `acme.com` over SAML while the real Acme routes it
-// over OIDC, and `Sso.discover` (default `preferred: "saml"`) would send every `@acme.com` sign-in to B's IdP.
-// This store is the one place a connection's domains are claimed. The rule:
+// Before phase 10 each protocol's own domain table was unique only within itself, so organization B could claim
+// `acme.com` over SAML while the real Acme routes it over OIDC, and `Sso.discover` (default `preferred: "saml"`)
+// would send every `@acme.com` sign-in to B's IdP. Since then `organization_domain_claim`, keyed (domain, protocol),
+// is the one index of email routes: one owner organization per domain, one connection per protocol, read through
+// `OrganizationConnectionLifecycle` (`routes`, `domainsOf`). This store is the one place a connection's domains are
+// claimed. The rule:
 //
 //   - a domain has at most one *owner organization*; another organization claiming it is `DomainClaimTaken`;
 //   - the owner may route it over both protocols, and over several connections (`Sso.preferred` picks), but one
@@ -16,7 +18,7 @@
 // Two tables: `organization_domain_claim` (one row per connection and domain, so a release knows what is
 // left) and `organization_domain_owner` (one row per domain). The owner table's primary key is what makes a
 // first claim atomic on every database: two organizations racing for the same unclaimed domain cannot both
-// insert its owner row. The per-protocol tables keep their own uniqueness as defence in depth.
+// insert its owner row.
 //
 // Every statement reads across organizations by nature (that is the rule), so the module presents one
 // `CrossTenant` witness for the claim read; the writes are keyed by the claiming organization.
