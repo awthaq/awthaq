@@ -3,7 +3,7 @@
 // AWTHAQ_POSTGRES_URL the file is skipped, so `pnpm test` is unaffected. Each case parks a create in its veto hook
 // (after `requireActive`, before the insert) with two `Rendezvous.make(2)` meetings while `OrganizationDirectory.delete`
 // commits, then asserts one composite object of outcome classes and row counts, never which fiber finished first.
-// Held with `it.effect.fails` until LIVE-03; the rule and the recorded outcome are in
+// Held with `it.effect.fails` until LIVE-03 (flipped across plans 11-02..11-05); the rule and the recorded outcome are in
 // `.planning/phases/08-baseline-and-go-no-go-measurements/08-GO-NO-GO.md`.
 import { randomInt } from "node:crypto";
 import { Auth, Users } from "@awthaq/core";
@@ -791,6 +791,131 @@ describe.skipIf(process.env["AWTHAQ_POSTGRES_URL"] === undefined)(
     it.live(
       "role create while the create holds the gate: the deletion waits, and the cascade removes the row",
       createHoldsGate(role, "role"),
+      { timeout: 30_000 },
+    );
+  },
+);
+
+// ---- LIVE-04: no veto hook runs while a gated unit holds the gate (11-05) ------------------------------------------
+// A slow or hostile veto under the gate would stall the deleter and every other writer of the organization. Each tap
+// records whether the session running it holds the organization's gate key (`Rendezvous.holdsAdvisoryLock` reads the
+// unit's own connection), so a hook running inside a gated unit records `true`.
+// GUARD MUTATION: moving team create's roster veto back inside the gated unit turns this red.
+describe.skipIf(process.env["AWTHAQ_POSTGRES_URL"] === undefined)(
+  "organization veto hooks never run under the gate (real Postgres, LIVE-04)",
+  () => {
+    it.live(
+      "no veto hook runs while its unit holds the gate",
+      () => {
+        const recorded: Array<{ readonly hook: string; readonly held: boolean }> = [];
+        // Armed once the organization exists, so the arrangement's own writes are not recorded.
+        let armedKey: string | undefined;
+        const probe =
+          (hook: string) =>
+          <A>(input: A): Effect.Effect<A> =>
+            Effect.gen(function* () {
+              if (armedKey !== undefined) {
+                recorded.push({ hook, held: yield* Rendezvous.holdsAdvisoryLock(armedKey) });
+              }
+              return input;
+            });
+        const taps = Layer.mergeAll(
+          OrganizationHooks.BeforeAddMember.tap(probe("BeforeAddMember")),
+          OrganizationHooks.BeforeCreateInvitation.tap(probe("BeforeCreateInvitation")),
+          OrganizationHooks.BeforeAcceptInvitation.tap(probe("BeforeAcceptInvitation")),
+          OrganizationHooks.BeforeCreateRole.tap(probe("BeforeCreateRole")),
+          OrganizationHooks.BeforeCreateTeam.tap(probe("BeforeCreateTeam")),
+          OrganizationHooks.BeforeUpdateTeam.tap(probe("BeforeUpdateTeam")),
+          OrganizationHooks.BeforeAddTeamMember.tap(probe("BeforeAddTeamMember")),
+          OrganizationHooks.BeforeRemoveTeamMember.tap(probe("BeforeRemoveTeamMember")),
+        );
+        // Teams and dynamic access control both on; the kind's create and tap are unused here.
+        const { layer, arrange } = world(
+          { ...team, config: { ...team.config, ...role.config } },
+          "organization_LiveGate_no_veto_under_gate",
+          taps,
+        );
+        return Effect.gen(function* () {
+          const { services, org } = yield* arrange;
+          armedKey = gateKey(org.id);
+          const users = yield* Users.Users;
+          const invitee = yield* users.create({
+            identity: { _tag: "Email", email: "invitee@example.com" },
+            name: "invitee",
+          });
+          yield* users.verifyEmail(invitee.id);
+          for (const name of ["u1", "u2", "u3", "u4"]) {
+            yield* services.members.add(actor, {
+              organizationId: org.id,
+              userId: Users.UserId(name),
+              role: ["member"],
+              bound: unbounded,
+            });
+          }
+          const invited = yield* services.invitations.create(actor, {
+            organizationId: org.id,
+            inviterId: OWNER,
+            email: "invitee@example.com",
+            role: ["member"],
+            bound: unbounded,
+          });
+          const box = yield* TestMailbox.Mailbox;
+          const mail = (yield* box.mail.messages).find(
+            (message) => message.data?.["invitationId"] === invited.id,
+          );
+          yield* services.invitations.accept({
+            invitationId: invited.id,
+            token: TestMailbox.secret(mail ?? (yield* Effect.die(new Error("no invitation mail")))),
+            userId: invitee.id,
+          });
+          yield* services.roles.create(actor, {
+            organizationId: org.id,
+            role: "billing",
+            permission: {},
+            bound: unbounded,
+          });
+          const { team: created } = yield* services.teams.create(actor, {
+            organizationId: org.id,
+            name: "eng",
+            initialMembers: [Users.UserId("u1"), Users.UserId("u2")],
+          });
+          yield* services.teams.addMember(actor, {
+            organizationId: org.id,
+            teamId: created.id,
+            userId: Users.UserId("u3"),
+            bound: unbounded,
+          });
+          yield* services.teams.applyRoster(actor, {
+            organizationId: org.id,
+            teamId: created.id,
+            add: [Users.UserId("u4")],
+            remove: [Users.UserId("u1")],
+            bound: unbounded,
+          });
+          yield* services.teams.rename(actor, {
+            organizationId: org.id,
+            teamId: created.id,
+            name: "engineering",
+          });
+          const hooks = new Set(recorded.map((entry) => entry.hook));
+          assert.deepStrictEqual(
+            {
+              held: recorded.filter((entry) => entry.held).map((entry) => entry.hook),
+              missing: [
+                "BeforeAddMember",
+                "BeforeCreateInvitation",
+                "BeforeAcceptInvitation",
+                "BeforeCreateRole",
+                "BeforeCreateTeam",
+                "BeforeUpdateTeam",
+                "BeforeAddTeamMember",
+                "BeforeRemoveTeamMember",
+              ].filter((hook) => !hooks.has(hook)),
+            },
+            { held: [], missing: [] },
+          );
+        }).pipe(Effect.provide(layer));
+      },
       { timeout: 30_000 },
     );
   },
