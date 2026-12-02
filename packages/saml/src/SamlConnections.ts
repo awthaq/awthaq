@@ -441,7 +441,7 @@ export const layerStore = Layer.effect(
                 Effect.fail(new SamlConnectionNotFound({ id })),
               ),
             );
-          return { connectionId: id, domains: emailDomains, previous: current.emailDomains, write };
+          return { connectionId: id, domains: emailDomains, write };
         }),
       );
       yield* ensureSigningKey(updated);
@@ -508,7 +508,6 @@ export const layerStore = Layer.effect(
               samlProtocol,
               current.organizationId,
               id,
-              current.emailDomains,
               // Mapped inside the unit, where the lifecycle needs to see the connection is gone.
               records
                 .remove(current.organizationId, id)

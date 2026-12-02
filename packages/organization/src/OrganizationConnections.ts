@@ -534,7 +534,6 @@ export const layerStore = Layer.effect(
             return {
               connectionId,
               domains: emailDomains,
-              previous: current.emailDomains,
               write: records.update(organizationId, connectionId, {
                 ...(patch.name === undefined ? {} : { name: patch.name.trim() }),
                 issuer: patch.issuer,
@@ -574,7 +573,6 @@ export const layerStore = Layer.effect(
           oauthProtocol,
           organizationId,
           connectionId,
-          existing.value.emailDomains,
           records.remove(organizationId, connectionId),
         );
         yield* map.invalidate(organizationId);

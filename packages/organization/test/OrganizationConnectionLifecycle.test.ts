@@ -259,7 +259,6 @@ const suite = <E>(leg: string, Live: Layer.Layer<Needs, E>) => {
                   return {
                     connectionId: "c1",
                     domains: undefined,
-                    previous: [],
                     write: Effect.void,
                   };
                 }),
@@ -285,7 +284,6 @@ const suite = <E>(leg: string, Live: Layer.Layer<Needs, E>) => {
             Effect.succeed({
               connectionId: "c1",
               domains: undefined,
-              previous: ["kept.example"],
               write: Effect.succeed("renamed"),
             }),
           );
@@ -310,7 +308,6 @@ const suite = <E>(leg: string, Live: Layer.Layer<Needs, E>) => {
               Effect.succeed({
                 connectionId: "c1",
                 domains: ["new.example", "theirs.example"],
-                previous: ["old.example"],
                 write: Effect.void,
               }),
             )
@@ -336,7 +333,6 @@ const suite = <E>(leg: string, Live: Layer.Layer<Needs, E>) => {
               Effect.succeed({
                 connectionId: "c1",
                 domains: ["new.example"],
-                previous: ["old.example"],
                 write: Effect.fail(new WriteFailed({ step: "row" })),
               }),
             )
@@ -369,7 +365,6 @@ const suite = <E>(leg: string, Live: Layer.Layer<Needs, E>) => {
                 Effect.succeed({
                   connectionId: "c1",
                   domains: ["new.example"],
-                  previous: ["old.example"],
                   // The concurrent removal: it releases every claim of the connection and deletes its row.
                   write: Effect.andThen(
                     Effect.flatMap(DomainClaims.DomainClaims, (claims) =>
@@ -403,7 +398,6 @@ const suite = <E>(leg: string, Live: Layer.Layer<Needs, E>) => {
                 Effect.succeed({
                   connectionId: "c1",
                   domains: ["new.example"],
-                  previous: ["old.example"],
                   write: Effect.fail(new NotFound({ id: "c1" })),
                 }),
               )
@@ -423,7 +417,7 @@ const suite = <E>(leg: string, Live: Layer.Layer<Needs, E>) => {
           const b = yield* makeOrganization("b");
           // The first removal has released the claims and deleted the row; this one finds neither.
           const failure = yield* lifecycle
-            .remove(protocol, a.id, "c1", ["held.example"], Effect.fail(new NotFound({ id: "c1" })))
+            .remove(protocol, a.id, "c1", Effect.fail(new NotFound({ id: "c1" })))
             .pipe(Effect.flip);
           assert.deepStrictEqual(failure, new NotFound({ id: "c1" }));
           assert.isTrue(yield* canClaim(b.id, "held.example"));
@@ -473,7 +467,6 @@ const suite = <E>(leg: string, Live: Layer.Layer<Needs, E>) => {
             Effect.succeed({
               connectionId: "c1",
               domains: ["new.example"],
-              previous: ["old.example"],
               write,
             }),
           )
@@ -594,7 +587,6 @@ const suite = <E>(leg: string, Live: Layer.Layer<Needs, E>) => {
               protocol,
               a.id,
               "c1",
-              ["gone.example"],
               Effect.suspend(() => canClaim(b.id, "gone.example")),
             );
             assert.isTrue(freeInsideWrite);
@@ -610,13 +602,7 @@ const suite = <E>(leg: string, Live: Layer.Layer<Needs, E>) => {
           const b = yield* makeOrganization("b");
           yield* claimFor(a.id, "c1", ["held.example"]);
           const failure = yield* lifecycle
-            .remove(
-              protocol,
-              a.id,
-              "c1",
-              ["held.example"],
-              Effect.fail(new WriteFailed({ step: "row" })),
-            )
+            .remove(protocol, a.id, "c1", Effect.fail(new WriteFailed({ step: "row" })))
             .pipe(Effect.flip);
           assert.deepStrictEqual(failure, new WriteFailed({ step: "row" }));
           assert.isFalse(yield* canClaim(b.id, "held.example"));
@@ -648,7 +634,7 @@ const suite = <E>(leg: string, Live: Layer.Layer<Needs, E>) => {
               { connectionId: "c1", organizationId: a.id, protocol: "test" },
             ]);
             assert.deepStrictEqual(yield* lifecycle.routes("none.example"), []);
-            yield* lifecycle.remove(protocol, a.id, "c1", ["a.example", "b.example"], Effect.void);
+            yield* lifecycle.remove(protocol, a.id, "c1", Effect.void);
             assert.deepStrictEqual(yield* lifecycle.domainsOf("c1"), []);
             assert.deepStrictEqual(yield* lifecycle.routes("a.example"), []);
           }),
@@ -747,11 +733,10 @@ const suite = <E>(leg: string, Live: Layer.Layer<Needs, E>) => {
             Effect.succeed({
               connectionId: "c1",
               domains: ["quieter.example"],
-              previous: ["quiet.example"],
               write: Effect.void,
             }),
           );
-          yield* lifecycle.remove(protocol, a.id, "c1", ["quieter.example"], Effect.void);
+          yield* lifecycle.remove(protocol, a.id, "c1", Effect.void);
           for (const eventTag of [
             "auth.organization.connectionCreated",
             "auth.organization.connectionUpdated",
