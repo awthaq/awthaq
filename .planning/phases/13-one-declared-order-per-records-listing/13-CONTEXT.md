@@ -22,13 +22,19 @@ Every Records listing declares its order once, and both the memory comparator an
 ### Orders callers see
 - The nine unordered listings (Invitation `listByOrganization`/`listByEmail`/`listByInviter`, OrgRole `listByOrganization`, Membership `listByUser`, Team `listTeamMembers`/`listTeamsByUser`, SAML `findSessions`, Organization `listByIds`) return `(createdAt, id)` ascending, as the BASE-04 census proposed — **Reversibility:** costly — callers and wire responses may come to rely on the order
 - `OrganizationRecords.listByIds` is chronological like the others, not the order of the `ids` argument (one rule; SQL `IN` keeps no argument order) — **Reversibility:** costly — same reason
+- The Team depth-ordered reads (`getAncestors`, `getDescendants`, `getSubtree`) are supported, not exempt: they declare an `Order` over `{ team, depth }` rows with qualified, unquoted columns (`c.depth`, `t.createdAt`, `t.id`); the generated case replaces the two Team pins (decided after research, OQ-1) — **Reversibility:** costly — the declared order and its generated case replace the pins they prove
+- `PasskeyCredentials.listByUser` adopts `(createdAt, id)` ascending with its id key `text: "collation"` (authenticator credential ids are not canonical); `DomainClaims.routes`/`domainsOf` (in-code sort, Phase 10), `RoleAssignments` (three set reads) and `TwoFactorRecoveryCodes.listUnused` (order unobservable) are exempt with recorded reasons (decided after research, OQ-2) — **Reversibility:** costly — a user-visible passkey list order change
+
+### Public names (decided after research)
+- `Keyset.Order`, `Keyset.OrderKey`, `Keyset.Text`, `Keyset.sorted(order, rows)`, `Keyset.reverse(order)`, `KeysetSql.orderBy(order)`, and a `RecordsContract` `list` verdict whose `arrange` returns groups of ids in declared order — **Reversibility:** costly — public exports of `@awthaq/ports`, `@awthaq/sql` and `@awthaq/test`
 
 ### Decided autonomously
 - [Pins] Q: "In what order do pins, generated cases and src changes land?" → Selected: "Today's orders pinned and the generated contract cases added before any src move; the RecordOrderPins files are deleted only in the commit that proves the generated cases assert the same orders" — test and process only
 - [Census] Q: "Which census is authoritative?" → Selected: "The BASE-04 census refreshed at the Phase 13 base (Phase 10 removed the two domain listings, 28 listings remain), cross-checked by an adapted copy of the Phase 8 script" — planning artifact
 - [Webhooks] Q: "How is localeCompare removed?" → Selected: "Memory compares ids by code unit like every other adapter; claimDue stays exempt (queue) but drops localeCompare; listDeliveries adopts a declaration on id desc and its before filter agrees with its sort" — internal comparator
 - [Collation] Q: "How are kid and clientId keys treated?" → Selected: "Collation-defined (self-consistency asserted); COLLATE 'C' stays unused; the v1.0 kid follow-up is closed as accepted" — fixed by the roadmap
-- [Team CTE] Q: "Are the depth-ordered Team reads supported or exempt?" → Selected: "Research decides: supported if sql(column) escapes qualified columns such as c.depth and t.'createdAt' and mixed direction is not needed, otherwise exempt with a recorded reason" — internal SQL
+- [Order] Q: "Does SigningKeyRecords.findCurrent derive from the listing's order?" → Selected: "Yes, from the listVerifiable order (one order per listing); WebhookRecords.claimDue stays exempt as a queue claim" — internal call site
+- [Index] Q: "Do the new ORDER BYs get indexes?" → Selected: "No index, no migration in this phase" — nothing is added, so nothing to undo
 
 ### Claude's Discretion
 - Plan split and wave order (pins and the generated contract harness first; per-plugin adoption waves; spec, docs and the changeset last).

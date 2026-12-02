@@ -40,3 +40,16 @@
 [auto] [Webhooks] — Q: "How is localeCompare removed?" → Selected: "Code-unit id compare; claimDue stays exempt; listDeliveries declares id desc" (reversible technical — decided autonomously: internal comparator)
 [auto] [Collation] — Q: "How are kid and clientId keys treated?" → Selected: "Collation-defined, COLLATE 'C' unused, kid follow-up closed as accepted" (reversible technical — decided autonomously: fixed by the roadmap)
 [auto] [Team CTE] — Q: "Are the depth-ordered Team reads supported or exempt?" → Selected: "Research decides; exempt with a reason if qualified columns or mixed direction are unsupported" (reversible technical — decided autonomously: internal SQL)
+
+---
+
+## After research (open questions)
+
+| # | Question | Recommended | Alternative | Selected |
+|---|----------|-------------|-------------|----------|
+| OQ-1 | Team depth-ordered reads | Supported (`{ team, depth }` rows, qualified columns) | Exempt with reason | Recommended |
+| OQ-2 | `PasskeyCredentials.listByUser` | Adopt `(createdAt, id)`, id `text: "collation"` | Exempt, unordered | Recommended |
+| Names | Public API names | `Keyset.Order`, `OrderKey`, `Text`, `sorted`, `reverse`, `KeysetSql.orderBy`, `list` verdict with `arrange` | Planner picks | Recommended |
+
+[auto] [Order] — Q: "Does findCurrent derive from the listing's order?" → Selected: "Yes; claimDue stays exempt" (reversible technical — decided autonomously: internal call site)
+[auto] [Index] — Q: "Do the new ORDER BYs get indexes?" → Selected: "No index, no migration" (reversible technical — decided autonomously: nothing added)
