@@ -100,6 +100,14 @@ const isolationCase: TestAuth.TableCase<
           ),
       },
     },
+    withGateShared: {
+      derived:
+        "a lock named by an organization id the caller already resolved; reads and writes no row",
+    },
+    withGateExclusive: {
+      derived:
+        "a lock named by an organization id the caller already resolved; reads and writes no row",
+    },
     listByIds: {
       crossTenant: {
         run: (id) =>
@@ -393,6 +401,70 @@ export const organizationRecords = RecordsContract.suite(OrganizationRecords.Org
             assert.isTrue(Option.isNone(found));
             const failure = yield* records.delete(created.id).pipe(Effect.flip);
             assert.strictEqual(failure._tag, "OrganizationRecordNotFound");
+          }),
+        },
+      ],
+    },
+    withGateShared: {
+      read: [
+        {
+          name: "withGateShared runs the wrapped effect once, returns its value and leaves the row alone",
+          run: Effect.gen(function* () {
+            const records = yield* OrganizationRecords.OrganizationRecords;
+            const created = yield* records.create({ name: "Acme", slug: "acme" });
+            let runs = 0;
+            const value = yield* records.withGateShared(created.id)(
+              Effect.sync(() => {
+                runs += 1;
+                return "ran";
+              }),
+            );
+            assert.strictEqual(value, "ran");
+            assert.strictEqual(runs, 1);
+            assert.deepStrictEqual(yield* records.findById(created.id), Option.some(created));
+          }),
+        },
+        {
+          name: "withGateShared passes the wrapped effect's failure through unchanged",
+          run: Effect.gen(function* () {
+            const records = yield* OrganizationRecords.OrganizationRecords;
+            const created = yield* records.create({ name: "Acme", slug: "acme" });
+            const failure = yield* records
+              .withGateShared(created.id)(Effect.fail("refused"))
+              .pipe(Effect.flip);
+            assert.strictEqual(failure, "refused");
+          }),
+        },
+      ],
+    },
+    withGateExclusive: {
+      read: [
+        {
+          name: "withGateExclusive runs the wrapped effect once, returns its value and leaves the row alone",
+          run: Effect.gen(function* () {
+            const records = yield* OrganizationRecords.OrganizationRecords;
+            const created = yield* records.create({ name: "Acme", slug: "acme" });
+            let runs = 0;
+            const value = yield* records.withGateExclusive(created.id)(
+              Effect.sync(() => {
+                runs += 1;
+                return "ran";
+              }),
+            );
+            assert.strictEqual(value, "ran");
+            assert.strictEqual(runs, 1);
+            assert.deepStrictEqual(yield* records.findById(created.id), Option.some(created));
+          }),
+        },
+        {
+          name: "withGateExclusive passes the wrapped effect's failure through unchanged",
+          run: Effect.gen(function* () {
+            const records = yield* OrganizationRecords.OrganizationRecords;
+            const created = yield* records.create({ name: "Acme", slug: "acme" });
+            const failure = yield* records
+              .withGateExclusive(created.id)(Effect.fail("refused"))
+              .pipe(Effect.flip);
+            assert.strictEqual(failure, "refused");
           }),
         },
       ],
