@@ -233,7 +233,7 @@ export class Sso extends AuthPlugin.Service<Sso, SsoShape>()("sso", {
 
       const discoverAll: SsoShape["discoverAll"] = Effect.fnUntraced(function* (hint) {
         const domain = OrganizationConnectionLifecycle.emailDomainOf(hint.email);
-        // Read at most once per call, and only when a protocol's organization leg found nothing.
+        // The SAML leg's claim read: made at most once per call, and only when its organization leg found nothing.
         const emailRoutes = yield* Effect.cached(
           Option.isNone(domain)
             ? Effect.succeed<ReadonlyArray<OrganizationConnectionLifecycle.DomainRoute>>([])
@@ -266,14 +266,13 @@ export class Sso extends AuthPlugin.Service<Sso, SsoShape>()("sso", {
             hint.organizationId === undefined
               ? Option.none<string>()
               : yield* oidc.discover({ organizationId: hint.organizationId });
-          if (Option.isSome(byOrganization)) {
-            return Option.map(
-              OrganizationConnections.parseProviderId(byOrganization.value),
-              (parsed) => oidcByIds(parsed.organizationId, parsed.connectionId, hint.callbackURL),
-            );
-          }
-          return Option.map(yield* emailRoute("oidc"), (route) =>
-            oidcByIds(route.organizationId, route.connectionId, hint.callbackURL),
+          // The store's email branch confirms the connection still exists, so a dangling claim routes nowhere (as SAML's does).
+          const providerId = Option.isSome(byOrganization)
+            ? byOrganization
+            : yield* oidc.discover({ email: hint.email });
+          return Option.map(
+            Option.flatMap(providerId, OrganizationConnections.parseProviderId),
+            (parsed) => oidcByIds(parsed.organizationId, parsed.connectionId, hint.callbackURL),
           );
         });
 
