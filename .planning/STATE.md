@@ -4,17 +4,17 @@ milestone: v1.1
 milestone_name: Architecture Deepening, batch 4
 current_phase: 09
 current_phase_name: Event recorder
-status: executing
-stopped_at: Completed 09-05-PLAN.md
-last_updated: "2026-12-01T23:55:44.080Z"
+status: verifying
+stopped_at: Completed 09-06-PLAN.md
+last_updated: "2026-12-02T00:16:05.117Z"
 last_activity: 2026-12-02
 last_activity_desc: Phase 09 execution started
-state_head: 5ed0ad23a590957288b896ac2c0296cae768e9f6
+state_head: dc4ebfdd0032ca8a2c0e8b960c7dbbcf1a6c5491
 progress:
   total_phases: 7
   completed_phases: 1
   total_plans: 13
-  completed_plans: 12
+  completed_plans: 13
   percent: 14
 ---
 
@@ -31,7 +31,7 @@ See: .planning/PROJECT.md (updated 2026-12-01)
 
 Phase: 09 (Event recorder) — EXECUTING
 Plan: 6 of 6
-Status: Ready to execute
+Status: Phase complete — ready for verification
 Last activity: 2026-12-02 — Phase 09 execution started
 
 Progress: [█░░░░░░░░░] 14%
@@ -70,6 +70,7 @@ Progress: [█░░░░░░░░░] 14%
 | Phase 09 P03 | 15min | 3 tasks | 6 files |
 | Phase 09 P04 | 12 min | 2 tasks | 4 files |
 | Phase 09 P05 | 3 min | 3 tasks | 7 files |
+| Phase 09 P06 | 25 min | 3 tasks | 5 files |
 
 ## Accumulated Context
 
@@ -97,6 +98,7 @@ Recent decisions affecting current work:
 - [Phase 09]: 09-03: Sessions collecting helpers delete the yield loop (recorder drain records as published), no contingency caller needed
 - [Phase 09]: 09-04: keep TestClock.adjust(10 ms) before both admin refutes (deviation from RESEARCH) so a test-clock-scheduled publish lands inside the absence check
 - [Phase 09]: 09-05: typed-recording cases read fields off the narrowed waitFor event; the old _tag if-guards are dropped so a wrong tag fails rather than skips its field checks
+- [Phase 09]: 09-06: the capture guard keeps the nine BASE-05 exempt files at exact counts (equality, stale entries are offenders); the spec states the recorder under BEH-EA-354 and ADR-EA-054 only, no BEH-EA-359
 
 ### Pending Todos
 
@@ -123,8 +125,8 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-12-01T23:55:44.049Z
-Stopped at: Completed 09-05-PLAN.md
+Last session: 2026-12-02T00:16:04.974Z
+Stopped at: Completed 09-06-PLAN.md
 Resume file: None
 
 ## Operator Next Steps
