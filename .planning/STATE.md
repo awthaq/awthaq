@@ -25,7 +25,7 @@ progress:
 See: .planning/PROJECT.md (updated 2026-12-02)
 
 **Core value:** Composition is checked by the compiler: a missing plugin, port or duplicate slot is a compile error, not a runtime surprise.
-**Current focus:** Phase 12 — Tenancy catalogue
+**Current focus:** Phase 13 — One declared order per Records listing
 
 ## Current Position
 
@@ -135,7 +135,7 @@ Recent decisions affecting current work:
 - [Phase 10]: 10-08: spec Effective Date moves with Revision and Change History; BEH-EA-318 race list reads update, refresh, remove, saveSession
 - [Phase 10]: correction to the 10-06 note: the shipped `create_organization_domain_claim` backfill has no JOIN, so a real upgrade gives an orphan OIDC domain row a claim and the OIDC drop refuses it (`claim whose connection is gone`, operator remedy in the message and changeset); SAML orphan rows never get a claim and are discarded with the table. Nothing is deleted automatically
 - [Phase 10]: code review: Sso's OIDC email leg goes through `oidc.discover` (a dangling claim routes nowhere, as SAML), updates read `domainsOf` before the write; deferred `SamlRecords.refresh` removal (public API) and a batched `domainsOf` for `list`
-- [Phase 10]: work is on branch `gsd/phase-10` (user's choice 2026-12-02: phase branches, the user merges to `main`); Phase 11 stacks on it as `gsd/phase-11` until `gsd/phase-10` is merged; Phase 12 stacks on `gsd/phase-11` (merge order 10, 11, 12)
+- [Phase 10]: work is on branch `gsd/phase-10` (user's choice 2026-12-02: phase branches, the user merges to `main`); Phase 11 stacks on it as `gsd/phase-11` until `gsd/phase-10` is merged; Phase 12 stacks on `gsd/phase-11`; Phase 13 stacks on `gsd/phase-12` (merge order 10, 11, 12, 13)
 - [Phase 11]: 11-01: race harness lives once in @awthaq/test Rendezvous; per-kind Kind scenarios shared by hook-gap and interleaving cases; held cases flip in the gate commits
 - [Phase 11]: 11-02: the live-gate lock key organization_live:org:<id> is built only in OrganizationRecords; OrganizationLiveGate depends on OrganizationRecords only (no layer cycle with the directory)
 - [Phase 11]: 11-02: gone and suspended organizations give one OrganizationGone (tag OrganizationLiveGate/Gone); lock/transaction SqlError passes through, the liveness read's outage is the records' StoreUnavailable
@@ -154,6 +154,7 @@ Recent decisions affecting current work:
 - [Phase 12]: 12-02: TenancyCatalogue.declared/violations take a private structural Declaring type; violations returns every refusal and Auth.make throws the first (same as the old pass order)
 - [Phase 12]: 12-03: 12-pin-neutral.sh also ignores a formatter-added trailing comma before a closing bracket, so an oxfmt call wrap in a pin file is not reported as a content change
 - [Phase 12]: TEN-04: core's CoreTables.Tenancy (partitioned, directory, none) stays separate from the four plugin kinds; rationale written in ADR-EA-018 decision 10 and BEH-EA-328, unification of the two Derived-parent rules deferred
+- [Phase 12]: code review 0 critical / 0 warning / 4 info: IN-01 (local `declared` shadow) and IN-02 (core could reuse `TenancyCatalogue.Violation["cause"]`) deferred; IN-03/IN-04 skipped with reasons in 12-REVIEW-DISPOSITION.md; verification 4/4
 
 ### Pending Todos
 
@@ -165,6 +166,7 @@ None yet.
 - [Phase 8 baseline]: phase-close counts in `08-BASELINE.md` predate the two WR-01 control cases (+2 passed on Postgres, +2 skipped on SQLite, all in `OrganizationLiveGate.sql.test.ts`)
 - [Phase 11 follow-up]: F1 (`saml_sp_key`, `saml_session`, `organization_active_context` ungated), F2/F5 (deadlock candidates: `removeTeam`, erasure order vs deletion) and F3 (`moveTeam` closure race) recorded in `11-CENSUS.md`, not fixed; deferred review IN-02 (10/50 ms offsets in `SqlStore.test.ts` overlap cases)
 - [Phase 11]: `11-census-check.sh` matches lock sites by line number: an edit above a lock site needs the census cites re-pointed (happened once after the review fixes)
+- [Phase 12 follow-up]: `enableRls` is not atomic on a bad plugin identifier; a plugin table named like a core table replaces core's policy (matrix case 39); unifying the two Derived-parent rules is a coverage-changing decision for a later phase
 - [Phase 13]: ORD-02 covers 9 unordered listings (not 4); `WebhookRecords.ts` `localeCompare` (:560, :800) and the `kid` tie-break in `SigningKeyRecords.findCurrent` are flagged
 - [Phase 14]: RES-01 flips the held `it.fails` case in `packages/web/test/Session.test.ts` (BASE-03); cause is `Effect.option` at `Session.ts:110`
 - [Phase 11-13]: Hosted CI may be unavailable (no git remote); record "CI confirmation open" with the local Debian `postgres:16` run, as Phase 8 did
