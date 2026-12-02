@@ -15,8 +15,9 @@
 // Limits of a token scan, deliberately not chased with weaker rules: a name held in a variable (`events[key]`),
 // destructuring in a parameter list or an assignment expression, a capture reached through a helper whose consumer
 // never names `AuthEvents` (the helper, in any file, builds the handler API without a capture shape, as in
-// `export const typed = AuthEvents.typed(registry)`, and the consumer calls `typed.on(...)` or takes a bus it was
-// handed: that file counts 0), and a swap inside an EXEMPT file that leaves its count unchanged. An aliased import
+// `export const typed = AuthEvents.typed(registry)`, and the consumer calls `typed.on(...)`, or calls `.on`/`.onBatch`
+// on a bus it was handed: that file counts 0; `stream`, `subscribe` and `fromPubSub` count in every file), and a swap
+// inside an EXEMPT file that leaves its count unchanged. An aliased import
 // (`import { AuthEvents as AE }`) still names `AuthEvents`, so `AE.on(...)` counts. A type-level index (`Bus["stream"]`) reads like the value form and
 // counts. JSX text is lexed as code, so a quote there ends at the line end; a closing tag (`</div>`) is recognised.
 // A `/` after `)`, `]` or `}` is read as a division, so a regular expression literal that starts a statement is missed.
