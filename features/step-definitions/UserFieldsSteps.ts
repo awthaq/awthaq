@@ -126,11 +126,19 @@ const documentOf = Effect.fn("features.userFields.documentOf")(function* () {
   return yield* jsonOf(yield* responses.get("export"));
 });
 
+const dataExported = AuthEvents.is("auth.user.dataExported");
+
+/** The export events once the first has arrived: the bus subscriber runs on its own fiber, so the first is awaited. */
 const exportEvents = Effect.fn("features.userFields.exportEvents")(function* () {
   const { probes } = yield* World;
-  // The bus subscriber runs on its own fiber and the real clock: give it a beat to record.
-  yield* Effect.promise(() => new Promise<void>((resolve) => setTimeout(resolve, 25)));
-  return (yield* probes.events).filter(AuthEvents.is("auth.user.dataExported"));
+  yield* (yield* probes.recording).waitFor(dataExported);
+  return (yield* probes.events).filter(dataExported);
+});
+
+/** No export event is recorded, within the recorder's refute window. */
+const noExportEvents = Effect.fn("features.userFields.noExportEvents")(function* () {
+  const { probes } = yield* World;
+  yield* (yield* probes.recording).refute(dataExported);
 });
 
 const exportAuditRows = Effect.fn("features.userFields.exportAuditRows")(function* () {
@@ -447,7 +455,7 @@ export const userFieldsSteps = defineSteps<World>(({ Given, When, Then }) => {
   Then("no document is produced and no export is recorded", function* () {
     const { json } = yield* documentOf();
     assert.ok(!isRecord(json) || json["sections"] === undefined);
-    assert.deepEqual(yield* exportEvents(), []);
+    yield* noExportEvents();
     assert.deepEqual(yield* exportAuditRows(), []);
   });
 

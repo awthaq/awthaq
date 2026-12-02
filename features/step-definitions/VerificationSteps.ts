@@ -41,23 +41,18 @@ const sha256Hex = (value: string) => createHash("sha256").update(value).digest("
 
 const emailOf = (name: string) => `${name}@example.com`;
 
-/** The event bus copy of what happened, polled on the real clock: the subscriber fiber is not driven by `TestClock`. */
+/** The event bus copy of what happened, awaited on the real clock: the subscriber fiber is not driven by `TestClock`. */
 const awaitEvent = Effect.fn("features.verification.awaitEvent")(function* (
   tag: string,
   identifier?: string,
 ) {
   const { probes } = yield* World;
-  for (let attempt = 0; attempt < 500; attempt++) {
-    const seen = yield* probes.events;
-    const match = seen.find(
-      (event) =>
-        event._tag === tag &&
-        (identifier === undefined || ("identifier" in event && event.identifier === identifier)),
-    );
-    if (match !== undefined) return match;
-    yield* Effect.promise(() => new Promise<void>((resolve) => setTimeout(resolve, 2)));
-  }
-  return yield* Effect.die(new Error(`no "${tag}" event was published`));
+  const recording = yield* probes.recording;
+  return yield* recording.waitFor(
+    (event) =>
+      event._tag === tag &&
+      (identifier === undefined || ("identifier" in event && event.identifier === identifier)),
+  );
 });
 
 const eventsTagged = Effect.fn("features.verification.eventsTagged")(function* (tag: string) {

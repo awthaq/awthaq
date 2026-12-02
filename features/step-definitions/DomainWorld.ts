@@ -58,8 +58,11 @@ export interface Faults {
 export interface Probes {
   readonly faults: Ref.Ref<Faults>;
   readonly sightings: Ref.Ref<ReadonlyArray<TransactionSighting>>;
-  /** The recording's read cell: `[]` until the app's layer first builds, then `TestEvents.record`'s `events`. */
-  readonly recorded: Ref.Ref<Effect.Effect<ReadonlyArray<AuthEvents.PublishedAny>>>;
+  /** The recording's cell: empty until the app's layer first builds, then the app's `TestEvents.record`. */
+  readonly recorded: Ref.Ref<TestEvents.Recording | undefined>;
+  /** The recording, for `waitFor` and `refute`; a defect if the app has not been built yet. */
+  readonly recording: Effect.Effect<TestEvents.Recording>;
+  /** What the recording holds so far: `[]` until the app's layer first builds. */
   readonly events: Effect.Effect<ReadonlyArray<AuthEvents.PublishedAny>>;
 }
 
@@ -169,9 +172,7 @@ const probesLayer = (probes: Probes) => {
 };
 
 const makeProbes = () => {
-  const recorded = Ref.makeUnsafe<Effect.Effect<ReadonlyArray<AuthEvents.PublishedAny>>>(
-    Effect.succeed([]),
-  );
+  const recorded = Ref.makeUnsafe<TestEvents.Recording | undefined>(undefined);
   return {
     faults: Ref.makeUnsafe<Faults>({
       failCredentialUpdate: false,
@@ -181,7 +182,14 @@ const makeProbes = () => {
     }),
     sightings: Ref.makeUnsafe<ReadonlyArray<TransactionSighting>>([]),
     recorded,
-    events: Effect.flatten(Ref.get(recorded)),
+    recording: Effect.flatMap(Ref.get(recorded), (recording) =>
+      recording === undefined
+        ? Effect.die(new Error("the app has not been built, so no events are recorded"))
+        : Effect.succeed(recording),
+    ),
+    events: Effect.flatMap(Ref.get(recorded), (recording) =>
+      recording === undefined ? Effect.succeed([]) : recording.events,
+    ),
   };
 };
 
@@ -222,9 +230,7 @@ const buildStack = (probes: Probes) => {
       switchableLimiter(probes),
       ProfileExport,
       Layer.effectDiscard(
-        Effect.flatMap(TestEvents.record(), (recording) =>
-          Ref.set(probes.recorded, recording.events),
-        ),
+        Effect.flatMap(TestEvents.record(), (recording) => Ref.set(probes.recorded, recording)),
       ),
     ),
     decorate: Layer.mergeAll(AccountsProbe, VerificationProbe, SessionsProbe),
