@@ -97,8 +97,7 @@ describe.skipIf(process.env["AWTHAQ_POSTGRES_URL"] === undefined)(
       "BeforeRemoveTeamMember",
       "BeforeUpdateTeam",
     ];
-    // LIVE-04 (LIVE-03 harness): held until applyGroupChanges runs no veto after the gate (11-06); flip in that commit.
-    it.live.fails(
+    it.live(
       "no veto hook runs while a SCIM unit holds the organization gate",
       () => {
         const recorded: Array<{ readonly hook: string; readonly held: boolean }> = [];
