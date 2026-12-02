@@ -39,7 +39,7 @@ Every phase keeps the v1.0 discipline: pins and red tests commit before any `src
 - [x] **LIVE-01**: Organization child writes (member, team, invitation, role, SCIM connection, connection create) run under one gate: a shared advisory lock on a per-organization key plus an in-lock liveness re-check; organization deletion takes the key exclusively; SQLite keeps the re-check without the lock
 - [x] **LIVE-02**: SCIM gets the gate directly, with no fake domain-claim protocol descriptor
 - [ ] **LIVE-03**: The BASE-02 race tests pass on Postgres for every gated child kind, with exact outcome counts and zero `StoreUnavailable` across three consecutive full-parallel Postgres runs
-- [ ] **LIVE-04**: A census records each operation as gated or exempt (cascade deletes, erasure, connection remove, reads); refusal answers per surface and the early check before veto hooks (BEH-EA-287) are unchanged; ADR-EA-041 is revised with the lock order and a per-backend guarantee table
+- [x] **LIVE-04**: A census records each operation as gated or exempt (cascade deletes, erasure, connection remove, reads); refusal answers per surface and the early check before veto hooks (BEH-EA-287) are unchanged; ADR-EA-041 is revised with the lock order and a per-backend guarantee table
 - [ ] **LIVE-05**: If BASE-02 does not go red, LIVE-01/03 shrink to the SCIM tidy-up (LIVE-02) and the finding is recorded
 
 ### Tenancy catalogue (C5)
@@ -123,7 +123,7 @@ Which phases cover which requirements. Updated during roadmap creation.
 | LIVE-01 | Phase 11 | Complete |
 | LIVE-02 | Phase 11 | Complete |
 | LIVE-03 | Phase 11 | Pending |
-| LIVE-04 | Phase 11 | Pending |
+| LIVE-04 | Phase 11 | Complete |
 | LIVE-05 | Phase 11 | Pending |
 | TEN-01 | Phase 12 | Pending |
 | TEN-02 | Phase 12 | Pending |
