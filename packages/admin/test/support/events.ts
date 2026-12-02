@@ -1,5 +1,5 @@
 // What an admin test reads back off the open event stream (ADR-EA-049): core's events and the admin plugins'
-// own, narrowed by `AuthEvents.is`, so a handler still narrows on `_tag`.
+// own, passed to `AuthEvents.is` so the recorder keeps only these events.
 import { AuthEvents } from "@awthaq/core";
 import * as AdminEvents from "../../src/AdminEvents.ts";
 
@@ -9,6 +9,3 @@ export const adminTestEvents = [
   ...AdminEvents.events,
   ...AdminEvents.accountsEvents,
 ];
-
-/** A delivered core or admin event. */
-export type AdminTestEvent = AuthEvents.Handled<typeof adminTestEvents>;
