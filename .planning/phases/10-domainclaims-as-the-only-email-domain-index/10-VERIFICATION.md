@@ -1,7 +1,7 @@
 ---
 phase: 10-domainclaims-as-the-only-email-domain-index
 verified: 2026-12-02T17:45:00Z
-status: human_needed
+status: passed
 score: 5/5 must-haves verified
 covered_files:
   - ".planning/phases/10-domainclaims-as-the-only-email-domain-index/10-01-PLAN.md"
@@ -131,3 +131,7 @@ No gaps. Every must-have is implemented, wired and tested in the code. The recor
 
 _Verified: 2026-12-02_
 _Verifier: Claude (gsd-verifier)_
+
+## Human Validation
+
+2026-12-02: the user accepted the local Debian `postgres:16` run as the validation for the one human item (CI confirmation), as Phase 8 did. Full local run at `03f91c31`'s code (HEAD after the review fixes): vitest 444 files, 6858 passed, 4 expected fail, 1 skipped; BDD 40 files, 1581 passed, 44 skipped. CI confirmation remains open: the repository has no git remote.
