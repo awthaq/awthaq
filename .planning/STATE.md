@@ -5,16 +5,16 @@ milestone_name: Architecture Deepening, batch 4
 current_phase: 12
 current_phase_name: Tenancy catalogue
 status: executing
-stopped_at: Completed 12-02-PLAN.md
-last_updated: "2026-12-02T22:23:42.268Z"
+stopped_at: Completed 12-03-PLAN.md
+last_updated: "2026-12-02T22:31:28.765Z"
 last_activity: 2026-12-02
 last_activity_desc: Phase 12 execution started
-state_head: 56f8e280317c32215c33d10366e624206d05ad24
+state_head: a02eefcae00d889dc83e218ed88f4278184342cb
 progress:
   total_phases: 7
   completed_phases: 4
   total_plans: 33
-  completed_plans: 31
+  completed_plans: 32
   percent: 57
 ---
 
@@ -30,7 +30,7 @@ See: .planning/PROJECT.md (updated 2026-12-02)
 ## Current Position
 
 Phase: 12 (Tenancy catalogue) — EXECUTING
-Plan: 3 of 4
+Plan: 4 of 4
 Status: Ready to execute
 Last activity: 2026-12-02 — Phase 12 execution started
 
@@ -92,6 +92,7 @@ Progress: [██████░░░░] 57%
 | Phase 11 P08 | n/a | 3 tasks | 1 files |
 | Phase 12 P01 | 15 min | 3 tasks | 4 files |
 | Phase 12 P02 | 8 min | 3 tasks | 7 files |
+| Phase 12 P03 | 14min | 3 tasks | 13 files |
 
 ## Accumulated Context
 
@@ -149,6 +150,7 @@ Recent decisions affecting current work:
 - [Phase 12]: 12-01: leg 1 confirmed, all 17 plugins migrate on one Postgres schema; the features pin keeps its Postgres describe
 - [Phase 12]: 12-01: policy text pinned on Debian postgres:16 from the pre-move run; a different Postgres major deparsing differently is an environment change
 - [Phase 12]: 12-02: TenancyCatalogue.declared/violations take a private structural Declaring type; violations returns every refusal and Auth.make throws the first (same as the old pass order)
+- [Phase 12]: 12-03: 12-pin-neutral.sh also ignores a formatter-added trailing comma before a closing bracket, so an oxfmt call wrap in a pin file is not reported as a content change
 
 ### Pending Todos
 
@@ -175,8 +177,8 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-12-02T22:23:42.131Z
-Stopped at: Completed 12-02-PLAN.md
+Last session: 2026-12-02T22:31:28.632Z
+Stopped at: Completed 12-03-PLAN.md
 Resume file: None
 
 ## Operator Next Steps
