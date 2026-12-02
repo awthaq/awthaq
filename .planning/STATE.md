@@ -5,16 +5,16 @@ milestone_name: Architecture Deepening, batch 4
 current_phase: 11
 current_phase_name: Live-organization write gate
 status: executing
-stopped_at: Phase 10 complete, ready to plan Phase 11
-last_updated: "2026-12-02T18:05:55.618Z"
+stopped_at: Completed 11-01-PLAN.md
+last_updated: "2026-12-02T18:19:37.831Z"
 last_activity: 2026-12-02
-last_activity_desc: Phase 10 complete, transitioned to Phase 11
-state_head: e3f5148b946cc903adf5d911c7b1c9a1445c2536
+last_activity_desc: Phase 11 execution started
+state_head: 9f5af2a0a98b549c9218fa370b0b28da22dcbdac
 progress:
   total_phases: 7
   completed_phases: 3
   total_plans: 29
-  completed_plans: 21
+  completed_plans: 22
   percent: 43
 ---
 
@@ -29,10 +29,10 @@ See: .planning/PROJECT.md (updated 2026-12-02)
 
 ## Current Position
 
-Phase: 11 (Live-organization write gate) — READY TO EXECUTE
-Plan: Not started
+Phase: 11 (Live-organization write gate) — EXECUTING
+Plan: 2 of 8
 Status: Ready to execute
-Last activity: 2026-12-02 — Phase 10 complete, transitioned to Phase 11
+Last activity: 2026-12-02 — Phase 11 execution started
 
 Progress: [████░░░░░░] 43%
 
@@ -81,6 +81,7 @@ Progress: [████░░░░░░] 43%
 | Phase 10 P06 | 15 min | 2 tasks | 12 files |
 | Phase 10 P07 | 12min | 2 tasks | 6 files |
 | Phase 10 P08 | 25min | 2 tasks | 6 files |
+| Phase 11 P01 | 11 min | 3 tasks | 8 files |
 
 ## Accumulated Context
 
@@ -122,6 +123,7 @@ Recent decisions affecting current work:
 - [Phase 10]: correction to the 10-06 note: the shipped `create_organization_domain_claim` backfill has no JOIN, so a real upgrade gives an orphan OIDC domain row a claim and the OIDC drop refuses it (`claim whose connection is gone`, operator remedy in the message and changeset); SAML orphan rows never get a claim and are discarded with the table. Nothing is deleted automatically
 - [Phase 10]: code review: Sso's OIDC email leg goes through `oidc.discover` (a dangling claim routes nowhere, as SAML), updates read `domainsOf` before the write; deferred `SamlRecords.refresh` removal (public API) and a batched `domainsOf` for `list`
 - [Phase 10]: work is on branch `gsd/phase-10` (user's choice 2026-12-02: phase branches, the user merges to `main`); Phase 11 stacks on it as `gsd/phase-11` until `gsd/phase-10` is merged
+- [Phase 11]: 11-01: race harness lives once in @awthaq/test Rendezvous; per-kind Kind scenarios shared by hook-gap and interleaving cases; held cases flip in the gate commits
 
 ### Pending Todos
 
@@ -147,8 +149,8 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-12-02T18:00:00.000Z
-Stopped at: Phase 10 complete, ready to plan Phase 11
+Last session: 2026-12-02T18:19:37.640Z
+Stopped at: Completed 11-01-PLAN.md
 Resume file: None
 
 ## Operator Next Steps
