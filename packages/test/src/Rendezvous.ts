@@ -154,7 +154,8 @@ export const holdAdvisoryLatch = (key: number) =>
         }),
       ).pipe(Effect.orDie),
     );
-    yield* Deferred.await(held);
+    // A holder that fails before it holds the lock never completes `held`: surface its failure instead of waiting.
+    yield* Effect.raceFirst(Deferred.await(held), Fiber.join(holder));
     return {
       release: Deferred.succeed(released, undefined).pipe(Effect.andThen(Fiber.join(holder))),
     };

@@ -4,6 +4,7 @@
 import { SqlTransaction } from "@awthaq/ports";
 import { assert, describe, it } from "@effect/vitest";
 import * as Deferred from "effect/Deferred";
+import * as Cause from "effect/Cause";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Fiber from "effect/Fiber";
@@ -83,6 +84,20 @@ describe.skipIf(process.env["AWTHAQ_POSTGRES_URL"] === undefined)(
           yield* holder.release;
           yield* first.release;
           yield* second.release;
+        }).pipe(Effect.provide(TestSql.layer("test_Rendezvous_advisory"))),
+      { timeout: 30_000 },
+    );
+
+    it.live(
+      "holdAdvisoryLatch surfaces a holder that fails before it takes the lock instead of hanging",
+      () =>
+        Effect.gen(function* () {
+          // 1e21 does not fit the lock statement's bigint, so the holder dies before `held` completes.
+          const exit = yield* Rendezvous.holdAdvisoryLatch(1e21).pipe(
+            Effect.timeout("5 seconds"),
+            Effect.exit,
+          );
+          assert.isTrue(Exit.isFailure(exit) && Cause.hasDies(exit.cause), String(exit));
         }).pipe(Effect.provide(TestSql.layer("test_Rendezvous_advisory"))),
       { timeout: 30_000 },
     );
