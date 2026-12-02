@@ -625,6 +625,37 @@ const suite = <E>(leg: string, Live: Layer.Layer<Needs, E>) => {
     );
   });
 
+  describe(`read side (${leg})`, () => {
+    it.effect(
+      "a created connection's domains and routes read back, and nothing after its removal",
+      () =>
+        run(
+          Effect.gen(function* () {
+            const lifecycle =
+              yield* OrganizationConnectionLifecycle.OrganizationConnectionLifecycle;
+            const a = yield* makeOrganization("a");
+            yield* lifecycle.create(
+              protocol,
+              a.id,
+              Effect.succeed({
+                connectionId: "c1",
+                domains: ["b.example", "a.example"],
+                write: Effect.void,
+              }),
+            );
+            assert.deepStrictEqual(yield* lifecycle.domainsOf("c1"), ["a.example", "b.example"]);
+            assert.deepStrictEqual(yield* lifecycle.routes("a.example"), [
+              { connectionId: "c1", organizationId: a.id, protocol: "test" },
+            ]);
+            assert.deepStrictEqual(yield* lifecycle.routes("none.example"), []);
+            yield* lifecycle.remove(protocol, a.id, "c1", ["a.example", "b.example"], Effect.void);
+            assert.deepStrictEqual(yield* lifecycle.domainsOf("c1"), []);
+            assert.deepStrictEqual(yield* lifecycle.routes("a.example"), []);
+          }),
+        ),
+    );
+  });
+
   describe(`normalizeDomains and deletion (${leg})`, () => {
     it.effect(
       "trims, lower-cases, de-duplicates in first-seen order and refuses an invalid domain",

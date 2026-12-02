@@ -38,7 +38,7 @@
 // The transaction is the `SqlTransaction` port taken as a service (CONN-04); no protocol type is imported here.
 
 import { SqlTransaction } from "@awthaq/ports";
-import { StoreFailure } from "@awthaq/sql";
+import { StoreFailure, TenantScoped } from "@awthaq/sql";
 import * as Cause from "effect/Cause";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
@@ -47,6 +47,9 @@ import * as Option from "effect/Option";
 import * as DomainClaims from "./DomainClaims.ts";
 import * as OrganizationDeletion from "./OrganizationDeletion.ts";
 import * as OrganizationDirectory from "./OrganizationDirectory.ts";
+
+/** One protocol routing a domain: `protocol` is the stored value (`"oauth"`, `"saml"`, a plugin's own), mapped nowhere. */
+export type DomainRoute = DomainClaims.DomainRoute;
 
 /** What a protocol tells the lifecycle about itself. */
 export interface ConnectionProtocol<Refused, Taken> {
@@ -122,6 +125,17 @@ export const normalizeDomains = <Refused, Taken>(
 
 export interface OrganizationConnectionLifecycleShape {
   /**
+   * The routes of one already normalised domain, across organizations: at most one per protocol, stored protocol
+   * values, `protocol` ascending. Takes no lock (one read).
+   */
+  readonly routes: (
+    domain: string,
+  ) => Effect.Effect<ReadonlyArray<DomainRoute>, StoreFailure.StoreUnavailable>;
+  /** The domains a connection claims, ascending in JS code-unit order. Takes no lock (one read). */
+  readonly domainsOf: (
+    connectionId: string,
+  ) => Effect.Effect<ReadonlyArray<string>, StoreFailure.StoreUnavailable>;
+  /**
    * A connection belongs to an active organization: gate, `prepare`, then claim, re-check and write as one unit.
    * A missing and a suspended organization are refused alike (`protocol.refuse`), before `prepare` runs.
    */
@@ -165,6 +179,12 @@ export class OrganizationConnectionLifecycle extends Context.Service<
       const claims = yield* DomainClaims.DomainClaims;
       const directory = yield* OrganizationDirectory.OrganizationDirectory;
       const transaction = yield* SqlTransaction.SqlTransaction;
+      const routeGrant = TenantScoped.crossTenant(
+        "connection lifecycle: an email domain routes to its connections before anyone signs in, across organizations",
+      );
+      const domainsGrant = TenantScoped.crossTenant(
+        "connection lifecycle: a connection's domains are read by its id, unique across organizations",
+      );
 
       /** `Some` when the organization exists and is not suspended; both other cases are one refusal. */
       const requireActive = <Refused, Taken>(
@@ -318,7 +338,20 @@ export class OrganizationConnectionLifecycle extends Context.Service<
           reclaim(protocol, organizationId, connectionId, previous),
         );
 
-      return OrganizationConnectionLifecycle.of({ create, update, refresh, remove });
+      const routes: OrganizationConnectionLifecycleShape["routes"] = (domain) =>
+        claims.routes(routeGrant, domain);
+
+      const domainsOf: OrganizationConnectionLifecycleShape["domainsOf"] = (connectionId) =>
+        claims.domainsOf(domainsGrant, connectionId);
+
+      return OrganizationConnectionLifecycle.of({
+        create,
+        update,
+        refresh,
+        remove,
+        routes,
+        domainsOf,
+      });
     }),
   );
 }

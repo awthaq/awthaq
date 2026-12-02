@@ -1,6 +1,7 @@
 // Plan 25 ticket 14 (ADR-EA-041 decision 9): `DomainClaims`' contract, run on memory and SQL (Postgres under
 // `pnpm test:pg`) from `Contract.test.ts`. A domain belongs to one organization (BEH-EA-317): of organizations
 // racing to claim it, exactly one wins.
+import { TenantScoped } from "@awthaq/sql";
 import { assert } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import * as DomainClaims from "../../src/DomainClaims.ts";
@@ -20,6 +21,10 @@ const claim = (
 /** `"ok"` for a success, else the failing `_tag` (`StoreUnavailable` is how a deadlock victim surfaces). */
 const tagOf = <A, E extends { readonly _tag: string }, R>(effect: Effect.Effect<A, E, R>) =>
   Effect.match(effect, { onSuccess: () => "ok", onFailure: (error) => error._tag });
+
+const grant = TenantScoped.crossTenant(
+  "contract: domain routes and a connection's domains are read across organizations",
+);
 
 let isolationCounter = 0;
 
@@ -81,6 +86,24 @@ const isolationMethods: {
             ]).pipe(Effect.exit);
             return outcome._tag === "Success";
           }),
+        ),
+    },
+  },
+  routes: {
+    crossTenant: {
+      run: (row) =>
+        using((claims) =>
+          Effect.map(claims.routes(grant, row.domain), (routes) =>
+            routes.some((route) => route.connectionId === row.id),
+          ),
+        ),
+    },
+  },
+  domainsOf: {
+    crossTenant: {
+      run: (row) =>
+        using((claims) =>
+          Effect.map(claims.domainsOf(grant, row.id), (domains) => domains.includes(row.domain)),
         ),
     },
   },
@@ -366,6 +389,69 @@ export const domainClaims = RecordsContract.suite(DomainClaims.DomainClaims, {
             yield* claim("org-2", "x", ["acme.example"]);
             // Releasing what is not claimed is a no-op.
             yield* claims.release("org-1", "never-existed");
+          }),
+        },
+      ],
+    },
+    routes: {
+      read: [
+        {
+          name: "an unclaimed domain routes nowhere",
+          run: Effect.gen(function* () {
+            const claims = yield* DomainClaims.DomainClaims;
+            yield* claim("org-1", "c1", ["acme.example"]);
+            assert.deepStrictEqual(yield* claims.routes(grant, "none.example"), []);
+          }),
+        },
+        {
+          name: "a domain routed over both protocols answers one route per protocol, oauth before saml, whatever the ambient tenant",
+          run: Effect.gen(function* () {
+            const claims = yield* DomainClaims.DomainClaims;
+            yield* claim("org-1", "c2", ["acme.example"], "saml");
+            yield* claim("org-1", "c1", ["acme.example"], "oauth");
+            assert.deepStrictEqual(yield* claims.routes(grant, "acme.example"), [
+              { connectionId: "c1", organizationId: "org-1", protocol: "oauth" },
+              { connectionId: "c2", organizationId: "org-1", protocol: "saml" },
+            ]);
+          }),
+        },
+        {
+          name: "releasing one protocol's connection leaves the other's route",
+          run: Effect.gen(function* () {
+            const claims = yield* DomainClaims.DomainClaims;
+            yield* claim("org-1", "c1", ["acme.example"], "oauth");
+            yield* claim("org-1", "c2", ["acme.example"], "saml");
+            yield* claims.release("org-1", "c2");
+            assert.deepStrictEqual(yield* claims.routes(grant, "acme.example"), [
+              { connectionId: "c1", organizationId: "org-1", protocol: "oauth" },
+            ]);
+          }),
+        },
+      ],
+    },
+    domainsOf: {
+      read: [
+        {
+          name: "a connection's domains, ascending in code-unit order on every adapter",
+          run: Effect.gen(function* () {
+            const claims = yield* DomainClaims.DomainClaims;
+            yield* claim("org-1", "c1", ["acme2.example", "acme-corp.example", "b.example"]);
+            // Postgres `en_US.utf8` collation would put `acme2` before `acme-corp` (BASE-06): the answer is sorted in JS.
+            assert.deepStrictEqual(yield* claims.domainsOf(grant, "c1"), [
+              "acme-corp.example",
+              "acme2.example",
+              "b.example",
+            ]);
+          }),
+        },
+        {
+          name: "an unknown connection and a released one have none",
+          run: Effect.gen(function* () {
+            const claims = yield* DomainClaims.DomainClaims;
+            yield* claim("org-1", "c1", ["a.example"]);
+            assert.deepStrictEqual(yield* claims.domainsOf(grant, "unknown"), []);
+            yield* claims.release("org-1", "c1");
+            assert.deepStrictEqual(yield* claims.domainsOf(grant, "c1"), []);
           }),
         },
       ],
