@@ -182,6 +182,8 @@ export const domainClaims = RecordsContract.suite(DomainClaims.DomainClaims, {
         // The two "opposite order" cases below can only fail on Postgres, where two sessions really interleave:
         // the memory twin and SQLite have one writer, so they pass on any implementation there. The Postgres
         // legs (and `OrganizationConnectionLifecycle.sql.test.ts`) are what give them force.
+        // Under DOM-01 one protocol routes a domain to one connection of an organization, so the two connections use
+        // two protocols; the property (opposite-order claims in one organization never deadlock) does not depend on it.
         {
           name: "one organization's connections claiming the same domains in opposite order all succeed",
           run: Effect.gen(function* () {
@@ -192,6 +194,7 @@ export const domainClaims = RecordsContract.suite(DomainClaims.DomainClaims, {
                     "org-1",
                     `c-${n % 2}`,
                     n % 2 === 0 ? ["p.example", "q.example"] : ["q.example", "p.example"],
+                    n % 2 === 0 ? "oauth" : "saml",
                   ),
                 ),
               ),
@@ -237,14 +240,15 @@ export const domainClaims = RecordsContract.suite(DomainClaims.DomainClaims, {
             assert.strictEqual(winners.size, 1);
             const [winner] = [...winners];
             const loser = winner === 0 ? 1 : 0;
-            // Both domains have the winner as their one owner: the loser is refused each, the winner may re-claim both.
+            // Both domains have the winner as their one owner: the loser is refused each, the winner may claim both again
+            // over the other protocol (over `oauth` a further connection is a duplicate).
             for (const domain of ["x.example", "y.example"]) {
               assert.strictEqual(
                 (yield* claim(`org-${loser}`, "probe", [domain]).pipe(Effect.flip))._tag,
                 "DomainClaimTaken",
               );
             }
-            yield* claim(`org-${winner}`, "probe", ["x.example", "y.example"]);
+            yield* claim(`org-${winner}`, "probe", ["x.example", "y.example"], "saml");
           }),
         },
 
