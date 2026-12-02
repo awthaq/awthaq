@@ -3,8 +3,8 @@ phase: "12"
 slug: "tenancy-catalogue"
 # status lifecycle: draft (seeded by plan-phase) → validated (set by validate-phase §6)
 # audit-milestone §5.5 distinguishes NOT-VALIDATED (draft) from PARTIAL (validated + nyquist_compliant: false) (#2117)
-status: draft
-nyquist_compliant: false
+status: validated
+nyquist_compliant: true
 wave_0_complete: true
 created: "2026-12-02"
 ---
@@ -95,3 +95,11 @@ Requirement-level map from 12-RESEARCH.md:
 |----------|-------------|------------|-------------------|
 | CI confirmation on the Debian `postgres:16` image | TEN-01/03 | No git remote; hosted CI unavailable | Record "CI confirmation open" with the local full `pnpm test:pg` summary, as Phases 8-11 did |
 | The TEN-04 note states the existing rationale | TEN-04 | Judgement over spec text | Read the ADR-EA-018 decision 10 and BEH-EA-328 notes against `CoreTables.ts`'s header and the v1.0 Phase 5 decision before the spec commit |
+
+## Validation Audit 2026-12-02
+
+| Metric | Count |
+|---|---|
+| Gaps found | 0 |
+| Resolved | 0 |
+| Escalated | 0 |
