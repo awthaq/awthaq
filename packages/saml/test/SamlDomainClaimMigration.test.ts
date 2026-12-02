@@ -236,7 +236,7 @@ describe("dropping saml_connection_domain", () => {
       yield* Migrations.run(beforeOf(dropSamlDomains));
       yield* insertClaim("ghost.example", "s-ghost", "saml");
       const outcome = String(yield* Effect.exit(dropUpgrade));
-      assert.include(outcome, "ghost.example -> s-ghost (claim without a stored domain)");
+      assert.include(outcome, "ghost.example -> s-ghost (claim whose connection is gone)");
       assert.isTrue(yield* domainTableExists);
     }).pipe(Effect.provide(TestSql.layer("saml_DropSamlDomainsExtraClaim"))),
   );

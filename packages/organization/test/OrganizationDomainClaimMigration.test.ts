@@ -206,9 +206,26 @@ describe("dropping organization_oauth_connection_domain", () => {
       yield* Migrations.run(beforeOf(dropOauthDomains));
       yield* insertClaim("ghost.example", "c-ghost", "oauth");
       const outcome = String(yield* Effect.exit(dropUpgrade));
-      assert.include(outcome, "ghost.example -> c-ghost (claim without a stored domain)");
+      assert.include(outcome, "ghost.example -> c-ghost (claim whose connection is gone)");
       assert.isTrue(yield* domainTableExists);
     }).pipe(Effect.provide(TestSql.layer("organization_DropOauthDomainsExtraClaim"))),
+  );
+
+  it.effect(
+    "names the remedy for an orphan claim and the claim of a live connection without a stored domain",
+    () =>
+      Effect.gen(function* () {
+        yield* Migrations.run(beforeOf(dropOauthDomains));
+        yield* insertConnection("c1", "org-1");
+        yield* insertClaim("live.example", "c1", "oauth");
+        yield* insertClaim("ghost.example", "c-ghost", "oauth");
+        const outcome = String(yield* Effect.exit(dropUpgrade));
+        assert.include(outcome, "live.example -> c1 (claim without a stored domain)");
+        assert.include(outcome, "ghost.example -> c-ghost (claim whose connection is gone)");
+        assert.include(outcome, "delete a claim whose connection is gone");
+        assert.include(outcome, "Run this migration before the new code serves writes");
+        assert.isTrue(yield* domainTableExists);
+      }).pipe(Effect.provide(TestSql.layer("organization_DropOauthDomainsExtraLive"))),
   );
 
   // The shipped `create_organization_domain_claim` backfill copies every domain row with no JOIN to the connection, so
@@ -224,7 +241,7 @@ describe("dropping organization_oauth_connection_domain", () => {
         yield* Migrations.run(beforeOf(dropOauthDomains));
         assert.deepStrictEqual(yield* claimsOf, ["orphan.example|c-gone|oauth|org-1"]);
         const outcome = String(yield* Effect.exit(dropUpgrade));
-        assert.include(outcome, "orphan.example -> c-gone (claim without a stored domain)");
+        assert.include(outcome, "orphan.example -> c-gone (claim whose connection is gone)");
         assert.isTrue(yield* domainTableExists);
       }).pipe(Effect.provide(TestSql.layer("organization_DropOauthDomainsOrphanUpgrade"))),
   );

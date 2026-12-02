@@ -378,12 +378,21 @@ const samlMigrations: Migrations.Migrations = [
       const extra = yield* sql<{
         readonly domain: string;
         readonly connectionId: string;
-      }>`SELECT x.domain AS domain, x."connectionId" AS "connectionId" FROM organization_domain_claim x WHERE x.protocol = 'saml' AND NOT EXISTS (SELECT 1 FROM saml_connection_domain d JOIN saml_connection c ON c.id = d."connectionId" WHERE d.domain = x.domain AND d."connectionId" = x."connectionId" AND c."organizationId" = x."organizationId")`;
+        readonly live: string | null;
+      }>`SELECT x.domain AS domain, x."connectionId" AS "connectionId", k.id AS live FROM organization_domain_claim x LEFT JOIN saml_connection k ON k.id = x."connectionId" WHERE x.protocol = 'saml' AND NOT EXISTS (SELECT 1 FROM saml_connection_domain d JOIN saml_connection c ON c.id = d."connectionId" WHERE d.domain = x.domain AND d."connectionId" = x."connectionId" AND c."organizationId" = x."organizationId")`;
       if (missing.length > 0 || extra.length > 0) {
         // Sorted here by code unit, never by SQL `ORDER BY` (BASE-06: collation differs per database).
         const offenders = [
           ...missing.map((row) => ({ ...row, what: "no claim" })),
-          ...extra.map((row) => ({ ...row, what: "claim without a stored domain" })),
+          ...extra.map((row) => ({
+            domain: row.domain,
+            connectionId: row.connectionId,
+            // An orphan claim (its connection row is gone) routes nowhere, so dropping the table changes no route for it.
+            what:
+              row.live === null
+                ? "claim whose connection is gone"
+                : "claim without a stored domain",
+          })),
         ]
           .toSorted((a, b) => {
             const left = [a.domain, a.connectionId, a.what];
@@ -397,7 +406,7 @@ const samlMigrations: Migrations.Migrations = [
           .map((row) => `${row.domain} -> ${row.connectionId} (${row.what})`);
         return yield* Defects.invariantViolation(
           "saml.domainRouteMismatch",
-          `awthaq/saml: dropping saml_connection_domain would change these SAML email routes (BEH-EA-317): ${offenders.join("; ")}. Fix the claims or the connection's domains so both agree, then migrate again`,
+          `awthaq/saml: saml_connection_domain and the claims disagree (BEH-EA-317): ${offenders.join("; ")}. "no claim" and "claim without a stored domain" would change a SAML email route if the table were dropped; "claim whose connection is gone" routes nowhere. Nothing was changed. Fix the claims or the connection's domains so both agree, then migrate again (delete a claim whose connection is gone, and its organization_domain_owner row once no claim is left for the domain). Run this migration before the new code serves writes`,
         );
       }
       yield* sql`DROP TABLE saml_connection_domain`;
