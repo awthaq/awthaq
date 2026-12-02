@@ -11,6 +11,7 @@ import { assert, describe, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Fiber from "effect/Fiber";
+import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as Scim from "../src/Scim.ts";
@@ -77,6 +78,84 @@ describe.skipIf(process.env["AWTHAQ_POSTGRES_URL"] === undefined)(
       },
       // A provisioning that fails before the hook would wait on `first` forever, and `it.effect` runs under TestClock,
       // so `Effect.timeout` never fires: the Vitest timeout interrupts it instead.
+      { timeout: 30_000 },
+    );
+  },
+);
+
+// LIVE-04 (phase 11): no veto hook runs while a SCIM unit holds the organization's gate. Each tap records whether the
+// session running it holds the gate key. User provisioning runs `BeforeAddMember` before the gate and only deferred
+// observe hooks after it; `SignUp.createWith` runs `BeforeSignUp` outside its transaction (no organization id in
+// reach), so no other veto runs inside that unit. Group create runs its roster vetoes before the gate (11-05).
+describe.skipIf(process.env["AWTHAQ_POSTGRES_URL"] === undefined)(
+  "SCIM veto hooks never run under the gate (real Postgres, LIVE-04)",
+  () => {
+    const tapped = [
+      "BeforeAddMember",
+      "BeforeCreateTeam",
+      "BeforeAddTeamMember",
+      "BeforeRemoveTeamMember",
+      "BeforeUpdateTeam",
+    ];
+    // LIVE-04 (LIVE-03 harness): held until applyGroupChanges runs no veto after the gate (11-06); flip in that commit.
+    it.live.fails(
+      "no veto hook runs while a SCIM unit holds the organization gate",
+      () => {
+        const recorded: Array<{ readonly hook: string; readonly held: boolean }> = [];
+        // Armed once the connection exists, so the arrangement's own writes are not recorded.
+        let armed = false;
+        const probe =
+          (hook: string) =>
+          <A extends { readonly organizationId: string }>(input: A): Effect.Effect<A> =>
+            Effect.gen(function* () {
+              if (armed) {
+                recorded.push({
+                  hook,
+                  held: yield* Rendezvous.holdsAdvisoryLock(
+                    `organization_live:org:${input.organizationId}`,
+                  ),
+                });
+              }
+              return input;
+            });
+        const taps = Layer.mergeAll(
+          OrganizationHooks.BeforeAddMember.tap(probe("BeforeAddMember")),
+          OrganizationHooks.BeforeCreateTeam.tap(probe("BeforeCreateTeam")),
+          OrganizationHooks.BeforeAddTeamMember.tap(probe("BeforeAddTeamMember")),
+          OrganizationHooks.BeforeRemoveTeamMember.tap(probe("BeforeRemoveTeamMember")),
+          OrganizationHooks.BeforeUpdateTeam.tap(probe("BeforeUpdateTeam")),
+        );
+        return Effect.gen(function* () {
+          const scim = yield* Scim.Scim;
+          const { connection } = yield* seedConnection("live-gate-veto");
+          armed = true;
+          const ada = (yield* scim.createUser(connection, { userName: "ada@acme.example" })).id;
+          const bo = (yield* scim.createUser(connection, { userName: "bo@acme.example" })).id;
+          const group = yield* scim.createGroup(connection, {
+            displayName: "Eng",
+            members: [{ value: ada }],
+          });
+          yield* scim.patchGroup(connection, group.id, {
+            Operations: [
+              { op: "add", path: "members", value: [{ value: bo }] },
+              { op: "remove", path: `members[value eq "${ada}"]` },
+              { op: "replace", path: "displayName", value: "Platform" },
+            ],
+          });
+          yield* scim.replaceGroup(connection, group.id, {
+            displayName: "Infra",
+            members: [{ value: ada }],
+          });
+          const seen = new Set(recorded.map((entry) => entry.hook));
+          assert.deepStrictEqual(
+            {
+              held: recorded.filter((entry) => entry.held).map((entry) => entry.hook),
+              missing: tapped.filter((hook) => !seen.has(hook)),
+            },
+            { held: [], missing: [] },
+          );
+        }).pipe(Effect.provide(ScimLiveSql("scim_live_gate_veto", {}, taps)));
+      },
       { timeout: 30_000 },
     );
   },
