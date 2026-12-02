@@ -22,6 +22,7 @@ import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
+import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as ActiveContextRecords from "./ActiveContextRecords.ts";
 import * as MembershipRecords from "./MembershipRecords.ts";
 import * as OrganizationActor from "./OrganizationActor.ts";
@@ -31,6 +32,7 @@ import * as OrganizationDirectory from "./OrganizationDirectory.ts";
 import * as OrganizationErrors from "./OrganizationErrors.ts";
 import * as OrganizationEvents from "./OrganizationEvents.ts";
 import * as OrganizationHooks from "./OrganizationHooks.ts";
+import * as OrganizationLiveGate from "./OrganizationLiveGate.ts";
 import * as PermissionEngine from "./PermissionEngine.ts";
 import * as TeamRecords from "./TeamRecords.ts";
 import { requireWithin } from "./internal/bound.ts";
@@ -263,6 +265,8 @@ export class OrganizationTeams extends Context.Service<OrganizationTeams, Organi
       const activeContext = yield* ActiveContextRecords.ActiveContextRecords;
       const authority = yield* OrganizationAuthority.OrganizationAuthority;
       const sqlTransaction = yield* SqlTransaction.SqlTransaction;
+      const liveGate = yield* OrganizationLiveGate.OrganizationLiveGate;
+      const random = yield* SecureRandom.SecureRandom;
       // EP-007 (ADR-EA-018): the configuration in force is decided per operation.
       const configNow = yield* Tenant.inForce(OrganizationConfigScoped);
       const beforeCreateTeam = yield* OrganizationHooks.BeforeCreateTeam;
@@ -381,66 +385,75 @@ export class OrganizationTeams extends Context.Service<OrganizationTeams, Organi
           const vetoed = yield* HookPoint.aborted(OrganizationHooks.BeforeCreateTeam)(
             beforeCreateTeam.run({ actor, organizationId, name, parentId }),
           );
-          const { team, attached } = yield* sqlTransaction
-            .withTransaction(
-              Effect.gen(function* () {
-                const created = yield* teams
-                  .createTeam(
-                    { organizationId, name: vetoed.name, parentId: vetoed.parentId },
-                    { within: teamLimits.maximumTeams },
-                  )
-                  .pipe(
-                    Effect.catchTags({
-                      TeamRecordNotFound: () => Effect.fail(new OrganizationErrors.TeamNotFound()),
-                      "TeamRecords/LimitReached": () =>
-                        Effect.fail(new OrganizationErrors.TeamLimitReached()),
-                    }),
-                  );
-                return yield* Effect.gen(function* () {
-                  for (const userId of initial) {
-                    // A veto on a roster member aborts the whole creation: the team is not made.
-                    yield* HookPoint.aborted(OrganizationHooks.BeforeAddTeamMember)(
-                      beforeAddTeamMember.run({
-                        actor,
-                        organizationId,
-                        teamId: created.id,
-                        userId,
-                        role: DEFAULT_TEAM_ROLE,
+          // The team id exists before the unit so every roster veto runs with the id the team will get; the
+          // vetoes run before the live gate is taken (no veto hook under the gate, LIVE-04), and a veto leaves
+          // nothing written on any backend.
+          const teamId = yield* random.uuidV7();
+          for (const userId of initial) {
+            yield* HookPoint.aborted(OrganizationHooks.BeforeAddTeamMember)(
+              beforeAddTeamMember.run({
+                actor,
+                organizationId,
+                teamId,
+                userId,
+                role: DEFAULT_TEAM_ROLE,
+              }),
+            );
+          }
+          // LIVE-01: the unit runs under the organization's live gate, in the place of its own transaction.
+          const inGate = liveGate.child(organizationId);
+          const { team, attached } = yield* inGate(
+            Effect.gen(function* () {
+              const created = yield* teams
+                .createTeam(
+                  { id: teamId, organizationId, name: vetoed.name, parentId: vetoed.parentId },
+                  { within: teamLimits.maximumTeams },
+                )
+                .pipe(
+                  Effect.catchTags({
+                    TeamRecordNotFound: () => Effect.fail(new OrganizationErrors.TeamNotFound()),
+                    "TeamRecords/LimitReached": () =>
+                      Effect.fail(new OrganizationErrors.TeamLimitReached()),
+                  }),
+                );
+              return yield* Effect.gen(function* () {
+                for (const userId of initial) {
+                  yield* teams
+                    .addTeamMember(
+                      { teamId: created.id, userId, role: DEFAULT_TEAM_ROLE },
+                      { within: teamLimits.maximumMembersPerTeam },
+                    )
+                    .pipe(
+                      Effect.catchTags({
+                        TeamMembershipRecordAlreadyExists: () => vanished("a fresh team's roster"),
+                        "TeamRecords/MemberLimitReached": () =>
+                          Effect.fail(new OrganizationErrors.TeamMemberLimitReached()),
                       }),
                     );
-                    yield* teams
-                      .addTeamMember(
-                        { teamId: created.id, userId, role: DEFAULT_TEAM_ROLE },
-                        { within: teamLimits.maximumMembersPerTeam },
-                      )
-                      .pipe(
-                        Effect.catchTags({
-                          TeamMembershipRecordAlreadyExists: () =>
-                            vanished("a fresh team's roster"),
-                          "TeamRecords/MemberLimitReached": () =>
-                            Effect.fail(new OrganizationErrors.TeamMemberLimitReached()),
-                        }),
+                }
+                const fresh =
+                  initial.length === 0
+                    ? created
+                    : Option.getOrElse(
+                        yield* teams.findTeamById(organizationId, created.id),
+                        () => created,
                       );
-                  }
-                  const fresh =
-                    initial.length === 0
-                      ? created
-                      : Option.getOrElse(
-                          yield* teams.findTeamById(organizationId, created.id),
-                          () => created,
-                        );
-                  const result =
-                    options?.attach === undefined ? undefined : yield* options.attach(fresh);
-                  return { team: fresh, attached: result };
-                }).pipe(
-                  // A backend without transactions (`SqlTransaction.layerNoop`) cannot roll back: the
-                  // team is removed again so a failed creation leaves nothing behind. Over SQL the
-                  // rollback has already done it (or is about to) and this is a harmless no-op.
-                  Effect.onError(() => Effect.ignore(teams.removeTeam(organizationId, created.id))),
-                );
-              }),
-            )
-            .pipe(Effect.catchTag("SqlError", Effect.die));
+                const result =
+                  options?.attach === undefined ? undefined : yield* options.attach(fresh);
+                return { team: fresh, attached: result };
+              }).pipe(
+                // A backend without transactions (`SqlTransaction.layerNoop`) cannot roll back: the
+                // team is removed again so a failed creation leaves nothing behind. Over SQL the
+                // rollback has already done it (or is about to) and this is a harmless no-op.
+                Effect.onError(() => Effect.ignore(teams.removeTeam(organizationId, created.id))),
+              );
+            }),
+          ).pipe(
+            Effect.catchTag("OrganizationLiveGate/Gone", () =>
+              Effect.fail(new OrganizationErrors.OrganizationNotFound()),
+            ),
+            Effect.catchTag("SqlError", Effect.die),
+          );
           yield* events.emit(OrganizationEvents.OrganizationTeamCreatedEvent, {
             actorUserId: OrganizationActor.userIdOf(actor),
             organizationId,

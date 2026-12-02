@@ -381,22 +381,18 @@ describe("OrganizationTeams: hooks", () => {
     );
   });
 
-  // Held until the roster veto moves before team create's transaction (11-CONTEXT [Team-create roster veto]); flip in that commit.
-  it.effect.fails(
-    "a roster veto during create sees the team's id and finds no team under it",
-    () => {
-      const { seen, tap } = rosterVetoSees();
-      return Effect.gen(function* () {
-        const { org, teams } = yield* arrange(["u1"]);
-        const { team } = yield* teams.create(application, {
-          organizationId: org.id,
-          name: "Eng",
-          initialMembers: [userId("u1")],
-        });
-        assert.deepStrictEqual(seen, [{ teamId: team.id, found: false }]);
-      }).pipe(Effect.provide(buildLayer({ teams: teamsOn() }, tap)));
-    },
-  );
+  it.effect("a roster veto during create sees the team's id and finds no team under it", () => {
+    const { seen, tap } = rosterVetoSees();
+    return Effect.gen(function* () {
+      const { org, teams } = yield* arrange(["u1"]);
+      const { team } = yield* teams.create(application, {
+        organizationId: org.id,
+        name: "Eng",
+        initialMembers: [userId("u1")],
+      });
+      assert.deepStrictEqual(seen, [{ teamId: team.id, found: false }]);
+    }).pipe(Effect.provide(buildLayer({ teams: teamsOn() }, tap)));
+  });
 });
 
 describe("OrganizationTeams: the hierarchy", () => {
@@ -928,31 +924,27 @@ describe("OrganizationTeams over SQL", () => {
     }).pipe(Effect.provide(SqlSystemLive)),
   );
 
-  // Held until the roster veto moves before team create's transaction (11-CONTEXT [Team-create roster veto]); flip in that commit.
-  it.effect.fails(
-    "a roster veto during create sees the team's id and finds no team under it",
-    () => {
-      const { seen, tap } = rosterVetoSees();
-      return Effect.gen(function* () {
-        const { org, teams } = yield* arrange(["u1"]);
-        const { team } = yield* teams.create(application, {
-          organizationId: org.id,
-          name: "Eng",
-          initialMembers: [userId("u1")],
-        });
-        assert.deepStrictEqual(seen, [{ teamId: team.id, found: false }]);
-      }).pipe(
-        Effect.provide(
-          TestAuth.layer(built, {
-            records: "sql",
-            suite: "organization_OrganizationTeams_rosterVeto",
-            services: Organization.config({ teams: teamsOn() }),
-            taps: tap,
-          }),
-        ),
-      );
-    },
-  );
+  it.effect("a roster veto during create sees the team's id and finds no team under it", () => {
+    const { seen, tap } = rosterVetoSees();
+    return Effect.gen(function* () {
+      const { org, teams } = yield* arrange(["u1"]);
+      const { team } = yield* teams.create(application, {
+        organizationId: org.id,
+        name: "Eng",
+        initialMembers: [userId("u1")],
+      });
+      assert.deepStrictEqual(seen, [{ teamId: team.id, found: false }]);
+    }).pipe(
+      Effect.provide(
+        TestAuth.layer(built, {
+          records: "sql",
+          suite: "organization_OrganizationTeams_rosterVeto",
+          services: Organization.config({ teams: teamsOn() }),
+          taps: tap,
+        }),
+      ),
+    );
+  });
 });
 
 // Plan 25 ticket 11 (ADR-EA-041 decision 9): the team invariants are decided by the store primitive that writes.

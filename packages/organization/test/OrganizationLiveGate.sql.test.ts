@@ -105,8 +105,7 @@ describe.skipIf(process.env["AWTHAQ_POSTGRES_URL"] === undefined)(
       { timeout: 30_000 },
     );
 
-    // LIVE-03 turns this green: flip it.effect.fails to it.effect in the same commit as the gate.
-    it.effect.fails(
+    it.effect(
       "team-create parked past its liveness check while the organization is deleted leaves no team row and is refused",
       () => {
         const first = Effect.runSync(Rendezvous.make(2));
@@ -462,8 +461,7 @@ describe("organization child writes racing organization deletion: the hook gap p
     { timeout: 30_000 },
   );
 
-  // LIVE-03 turns this green: flip it.effect.fails to it.effect in the same commit as the gate for this kind.
-  it.effect.fails(
+  it.effect(
     "team create parked in BeforeCreateTeam while the organization is deleted leaves no team row and is refused",
     hookGap(team, "organization_LiveGate_twin_team"),
     { timeout: 30_000 },
@@ -731,8 +729,7 @@ describe.skipIf(process.env["AWTHAQ_POSTGRES_URL"] === undefined)(
       { timeout: 30_000 },
     );
 
-    // LIVE-03 turns this green: flip it.live.fails to it.live in the same commit as the gate for this kind.
-    it.live.fails(
+    it.live(
       "team create while the deletion holds the gate: the create waits, then is refused, and no row is left",
       deletionHoldsGate(team, "team"),
       { timeout: 30_000 },
@@ -756,8 +753,7 @@ describe.skipIf(process.env["AWTHAQ_POSTGRES_URL"] === undefined)(
       { timeout: 30_000 },
     );
 
-    // LIVE-03 turns this green: flip it.live.fails to it.live in the same commit as the gate for this kind.
-    it.live.fails(
+    it.live(
       "team create while the create holds the gate: the deletion waits, and the cascade removes the row",
       createHoldsGate(team, "team"),
       { timeout: 30_000 },
