@@ -5,6 +5,7 @@
 // commits, then asserts one composite object of outcome classes and row counts, never which fiber finished first.
 // Held with `it.effect.fails` until LIVE-03; the rule and the recorded outcome are in
 // `.planning/phases/08-baseline-and-go-no-go-measurements/08-GO-NO-GO.md`.
+import { randomInt } from "node:crypto";
 import { Auth, Users } from "@awthaq/core";
 import { Rendezvous, TestAuth } from "@awthaq/test";
 import { assert, describe, it } from "@effect/vitest";
@@ -254,11 +255,10 @@ describe.skipIf(process.env["AWTHAQ_POSTGRES_URL"] === undefined)(
   },
 );
 
-// ---- the hook gap for every gated kind that has a veto hook between its early check and its write (11-01) --------
-// The same interleaving as the pair above, one case per kind, with NO `skipIf`: it runs on SQLite under `pnpm test`
-// and on Postgres under `pnpm test:pg` (the parked create sits in its veto hook outside any transaction, so the
-// deletion commits meanwhile on either backend). Invitation accept, connection create and SCIM connection create have
-// no such gap (their veto runs before the early check, or they run none), so they have no case here.
+// ---- LIVE-03 (11-01): one scenario per gated kind, run three ways ---------------------------------------------------
+// The hook gap (below, no `skipIf`: SQLite under `pnpm test`, Postgres under `pnpm test:pg`) and the two Postgres
+// interleavings (further below) share the same per-kind create. Invitation accept, connection create and SCIM
+// connection create have no veto hook between their early check and their write, so they have no hook-gap case here.
 
 type Hold = <A>(input: A) => Effect.Effect<A>;
 type Taps = Layer.Layer<
@@ -274,6 +274,8 @@ const teamsOn = {
   allowRemovingAllTeams: false,
 };
 
+const OWNER = Users.UserId("owner-live-gate");
+
 interface Services {
   readonly members: OrganizationMembers.OrganizationMembersShape;
   readonly teams: OrganizationTeams.OrganizationTeamsShape;
@@ -281,13 +283,11 @@ interface Services {
   readonly roles: OrganizationRoles.OrganizationRolesShape;
 }
 
-interface Scenario<Prep> {
-  /** The Postgres schema name; one per case. */
-  readonly suite: string;
+interface Kind<Prep> {
   readonly config?: Partial<Organization.OrganizationConfigShape>;
   /** The veto tap that parks the create after its early check. */
   readonly tap: (hold: Hold) => Taps;
-  /** What the create needs besides the organization; runs before the tap can fire. */
+  /** What the create needs besides the organization; runs before any tap or trigger is installed. */
   readonly prepare?: (services: Services, organizationId: string) => Effect.Effect<Prep>;
   readonly create: (
     services: Services,
@@ -301,57 +301,7 @@ interface Scenario<Prep> {
   ) => { readonly table: string; readonly where: string };
 }
 
-/** A test body: the create parked in its veto hook while the organization is deleted, then one composite assertion. */
-const hookGap =
-  <Prep>(scenario: Scenario<Prep>) =>
-  () => {
-    const first = Effect.runSync(Rendezvous.make(2));
-    const second = Effect.runSync(Rendezvous.make(2));
-    const hold: Hold = (input) =>
-      first.arrive.pipe(Effect.andThen(second.arrive), Effect.as(input));
-    return Effect.gen(function* () {
-      const directory = yield* OrganizationDirectory.OrganizationDirectory;
-      const services: Services = {
-        members: yield* OrganizationMembers.OrganizationMembers,
-        teams: yield* OrganizationTeams.OrganizationTeams,
-        invitations: yield* OrganizationInvitations.OrganizationInvitations,
-        roles: yield* OrganizationRoles.OrganizationRoles,
-      };
-      const org = yield* directory.create(actor, {
-        owner: Users.UserId(`owner-${scenario.suite}`),
-        name: scenario.suite,
-        slug: scenario.suite.replaceAll("_", "-"),
-      });
-      const prep = (yield* scenario.prepare?.(services, org.id) ?? Effect.void) as Prep;
-      const creating = yield* Effect.forkChild(
-        Effect.exit(scenario.create(services, org.id, prep)),
-      );
-      yield* first.arrive;
-      const deleted = outcome(
-        yield* Effect.exit(directory.delete(actor, { organizationId: org.id })),
-      );
-      yield* second.arrive;
-      const create = outcome(yield* Fiber.join(creating));
-      const { table, where } = scenario.child(org.id, prep);
-      const childRows = yield* countRows(table, where);
-      const orgRows = yield* countRows("organization_org", `id = '${org.id}'`);
-      assert.deepStrictEqual(
-        { create, deleted, childRows, orgRows },
-        { create: "OrganizationNotFound", deleted: "ok", childRows: 0, orgRows: 0 },
-      );
-    }).pipe(
-      Effect.provide(
-        TestAuth.layer(built, {
-          records: "sql",
-          suite: scenario.suite,
-          services: Organization.config(scenario.config ?? {}),
-          taps: scenario.tap(hold),
-        }),
-      ),
-    );
-  };
-
-/** A second organization member and a team to add them to, arranged before the tap can fire. */
+/** A second organization member and a team to add them to, arranged before any tap or trigger is installed. */
 const teamAndMember = (services: Services, organizationId: string) =>
   Effect.gen(function* () {
     yield* services.members.add(actor, {
@@ -364,139 +314,327 @@ const teamAndMember = (services: Services, organizationId: string) =>
     return { teamId: team.id };
   }).pipe(Effect.orDie);
 
+const member: Kind<void> = {
+  tap: (hold) => OrganizationHooks.BeforeAddMember.tap(hold),
+  create: (s, organizationId) =>
+    s.members.add(actor, {
+      organizationId,
+      userId: Users.UserId("u1"),
+      role: ["member"],
+      bound: unbounded,
+    }),
+  child: (organizationId) => ({
+    table: "organization_membership",
+    where: `"organizationId" = '${organizationId}' AND "userId" = 'u1'`,
+  }),
+};
+
+const team: Kind<void> = {
+  // The default config has teams off, and `TeamsDisabled` before the hook would hang the test on `first`.
+  config: { teams: teamsOn },
+  tap: (hold) => OrganizationHooks.BeforeCreateTeam.tap(hold),
+  create: (s, organizationId) => s.teams.create(actor, { organizationId, name: "gate-team" }),
+  child: (organizationId) => ({
+    table: "organization_team",
+    where: `"organizationId" = '${organizationId}'`,
+  }),
+};
+
+const teamMember: Kind<{ readonly teamId: string }> = {
+  config: { teams: teamsOn },
+  tap: (hold) => OrganizationHooks.BeforeAddTeamMember.tap(hold),
+  prepare: teamAndMember,
+  create: (s, organizationId, prep) =>
+    s.teams.addMember(actor, {
+      organizationId,
+      teamId: prep.teamId,
+      userId: Users.UserId("u2"),
+      bound: unbounded,
+    }),
+  child: (_organizationId, prep) => ({
+    table: "organization_team_membership",
+    where: `"teamId" = '${prep.teamId}'`,
+  }),
+};
+
+const roster: Kind<{ readonly teamId: string }> = {
+  ...teamMember,
+  create: (s, organizationId, prep) =>
+    s.teams.applyRoster(actor, {
+      organizationId,
+      teamId: prep.teamId,
+      add: [Users.UserId("u2")],
+      remove: [],
+      bound: unbounded,
+    }),
+};
+
+const invitation: Kind<void> = {
+  tap: (hold) => OrganizationHooks.BeforeCreateInvitation.tap(hold),
+  create: (s, organizationId) =>
+    s.invitations.create(actor, {
+      organizationId,
+      inviterId: OWNER,
+      email: "invitee@example.com",
+      role: ["member"],
+      bound: unbounded,
+    }),
+  child: (organizationId) => ({
+    table: "organization_invitation",
+    where: `"organizationId" = '${organizationId}'`,
+  }),
+};
+
+const role: Kind<void> = {
+  // Dynamic access control is off by default, and `DynamicAccessControlDisabled` before the hook would hang the test on `first`.
+  config: {
+    dynamicAccessControl: { enabled: true, maximumRolesPerOrganization: Number.POSITIVE_INFINITY },
+  },
+  tap: (hold) => OrganizationHooks.BeforeCreateRole.tap(hold),
+  create: (s, organizationId) =>
+    s.roles.create(actor, { organizationId, role: "billing", permission: {}, bound: unbounded }),
+  child: (organizationId) => ({
+    table: "organization_role",
+    where: `"organizationId" = '${organizationId}'`,
+  }),
+};
+
+/** The organization, its services and what the kind arranges, with `taps` installed. */
+const world = <Prep>(kind: Kind<Prep>, suite: string, taps: Taps = Layer.empty) => {
+  const layer = TestAuth.layer(built, {
+    records: "sql",
+    suite,
+    services: Organization.config(kind.config ?? {}),
+    taps,
+  });
+  const arrange = Effect.gen(function* () {
+    const directory = yield* OrganizationDirectory.OrganizationDirectory;
+    const services: Services = {
+      members: yield* OrganizationMembers.OrganizationMembers,
+      teams: yield* OrganizationTeams.OrganizationTeams,
+      invitations: yield* OrganizationInvitations.OrganizationInvitations,
+      roles: yield* OrganizationRoles.OrganizationRoles,
+    };
+    const org = yield* directory.create(actor, {
+      owner: OWNER,
+      name: suite,
+      slug: suite.replaceAll("_", "-"),
+    });
+    // `Prep` is `void` exactly when the kind has no `prepare`.
+    const prep = (yield* kind.prepare?.(services, org.id) ?? Effect.void) as Prep;
+    return { directory, services, org, prep };
+  });
+  return { layer, arrange };
+};
+
+/** The hook gap: the create parked in its veto hook while the organization is deleted, then one composite assertion. */
+const hookGap =
+  <Prep>(kind: Kind<Prep>, suite: string) =>
+  () => {
+    // `first` = the create is past its check, `second` = the delete has committed.
+    const first = Effect.runSync(Rendezvous.make(2));
+    const second = Effect.runSync(Rendezvous.make(2));
+    const hold: Hold = (input) =>
+      first.arrive.pipe(Effect.andThen(second.arrive), Effect.as(input));
+    const { layer, arrange } = world(kind, suite, kind.tap(hold));
+    return Effect.gen(function* () {
+      const { directory, services, org, prep } = yield* arrange;
+      const creating = yield* Effect.forkChild(Effect.exit(kind.create(services, org.id, prep)));
+      yield* first.arrive;
+      const deleted = outcome(
+        yield* Effect.exit(directory.delete(actor, { organizationId: org.id })),
+      );
+      yield* second.arrive;
+      const create = outcome(yield* Fiber.join(creating));
+      const { table, where } = kind.child(org.id, prep);
+      const childRows = yield* countRows(table, where);
+      const orgRows = yield* countRows("organization_org", `id = '${org.id}'`);
+      assert.deepStrictEqual(
+        { create, deleted, childRows, orgRows },
+        { create: "OrganizationNotFound", deleted: "ok", childRows: 0, orgRows: 0 },
+      );
+    }).pipe(Effect.provide(layer));
+  };
+
 describe("organization child writes racing organization deletion: the hook gap per kind (SQLite under pnpm test, Postgres under pnpm test:pg, LIVE-03)", () => {
   // LIVE-03 turns this green: flip it.effect.fails to it.effect in the same commit as the gate for this kind.
   it.effect.fails(
     "member add parked in BeforeAddMember while the organization is deleted leaves no member row and is refused",
-    hookGap({
-      suite: "organization_LiveGate_twin_member",
-      tap: (hold) => OrganizationHooks.BeforeAddMember.tap(hold),
-      create: (s, organizationId) =>
-        s.members.add(actor, {
-          organizationId,
-          userId: Users.UserId("u1"),
-          role: ["member"],
-          bound: unbounded,
-        }),
-      child: (organizationId) => ({
-        table: "organization_membership",
-        where: `"organizationId" = '${organizationId}' AND "userId" = 'u1'`,
-      }),
-    }),
+    hookGap(member, "organization_LiveGate_twin_member"),
     { timeout: 30_000 },
   );
 
   // LIVE-03 turns this green: flip it.effect.fails to it.effect in the same commit as the gate for this kind.
   it.effect.fails(
     "team create parked in BeforeCreateTeam while the organization is deleted leaves no team row and is refused",
-    hookGap({
-      suite: "organization_LiveGate_twin_team",
-      // The default config has teams off, and `TeamsDisabled` before the hook would hang the test on `first`.
-      config: { teams: teamsOn },
-      tap: (hold) => OrganizationHooks.BeforeCreateTeam.tap(hold),
-      create: (s, organizationId) => s.teams.create(actor, { organizationId, name: "gate-team" }),
-      child: (organizationId) => ({
-        table: "organization_team",
-        where: `"organizationId" = '${organizationId}'`,
-      }),
-    }),
+    hookGap(team, "organization_LiveGate_twin_team"),
     { timeout: 30_000 },
   );
 
   // LIVE-03 turns this green: flip it.effect.fails to it.effect in the same commit as the gate for this kind.
   it.effect.fails(
     "team-member add parked in BeforeAddTeamMember while the organization is deleted leaves no team-member row and is refused",
-    hookGap({
-      suite: "organization_LiveGate_twin_team_member",
-      config: { teams: teamsOn },
-      tap: (hold) => OrganizationHooks.BeforeAddTeamMember.tap(hold),
-      prepare: teamAndMember,
-      create: (s, organizationId, prep) =>
-        s.teams.addMember(actor, {
-          organizationId,
-          teamId: prep.teamId,
-          userId: Users.UserId("u2"),
-          bound: unbounded,
-        }),
-      child: (_organizationId, prep) => ({
-        table: "organization_team_membership",
-        where: `"teamId" = '${prep.teamId}'`,
-      }),
-    }),
+    hookGap(teamMember, "organization_LiveGate_twin_team_member"),
     { timeout: 30_000 },
   );
 
   // LIVE-03 turns this green: flip it.effect.fails to it.effect in the same commit as the gate for this kind.
   it.effect.fails(
     "roster apply parked in BeforeAddTeamMember while the organization is deleted leaves no team-member row and is refused",
-    hookGap({
-      suite: "organization_LiveGate_twin_roster",
-      config: { teams: teamsOn },
-      tap: (hold) => OrganizationHooks.BeforeAddTeamMember.tap(hold),
-      prepare: teamAndMember,
-      create: (s, organizationId, prep) =>
-        s.teams.applyRoster(actor, {
-          organizationId,
-          teamId: prep.teamId,
-          add: [Users.UserId("u2")],
-          remove: [],
-          bound: unbounded,
-        }),
-      child: (_organizationId, prep) => ({
-        table: "organization_team_membership",
-        where: `"teamId" = '${prep.teamId}'`,
-      }),
-    }),
+    hookGap(roster, "organization_LiveGate_twin_roster"),
     { timeout: 30_000 },
   );
 
   // LIVE-03 turns this green: flip it.effect.fails to it.effect in the same commit as the gate for this kind.
   it.effect.fails(
     "invitation create parked in BeforeCreateInvitation while the organization is deleted leaves no invitation row and is refused",
-    hookGap({
-      suite: "organization_LiveGate_twin_invitation",
-      tap: (hold) => OrganizationHooks.BeforeCreateInvitation.tap(hold),
-      create: (s, organizationId) =>
-        s.invitations.create(actor, {
-          organizationId,
-          inviterId: Users.UserId("owner-organization_LiveGate_twin_invitation"),
-          email: "invitee@example.com",
-          role: ["member"],
-          bound: unbounded,
-        }),
-      child: (organizationId) => ({
-        table: "organization_invitation",
-        where: `"organizationId" = '${organizationId}'`,
-      }),
-    }),
+    hookGap(invitation, "organization_LiveGate_twin_invitation"),
     { timeout: 30_000 },
   );
 
   // LIVE-03 turns this green: flip it.effect.fails to it.effect in the same commit as the gate for this kind.
   it.effect.fails(
     "role create parked in BeforeCreateRole while the organization is deleted leaves no role row and is refused",
-    hookGap({
-      suite: "organization_LiveGate_twin_role",
-      // Dynamic access control is off by default, and `DynamicAccessControlDisabled` before the hook would hang the test on `first`.
-      config: {
-        dynamicAccessControl: {
-          enabled: true,
-          maximumRolesPerOrganization: Number.POSITIVE_INFINITY,
-        },
-      },
-      tap: (hold) => OrganizationHooks.BeforeCreateRole.tap(hold),
-      create: (s, organizationId) =>
-        s.roles.create(actor, {
-          organizationId,
-          role: "billing",
-          permission: {},
-          bound: unbounded,
-        }),
-      child: (organizationId) => ({
-        table: "organization_role",
-        where: `"organizationId" = '${organizationId}'`,
-      }),
-    }),
+    hookGap(role, "organization_LiveGate_twin_role"),
     { timeout: 30_000 },
   );
 });
+
+// ---- the two interleavings, Postgres only (11-01) ------------------------------------------------------------------
+// Each is forced by what each session waits on (an advisory-lock waiter), never by elapsed time, and settles without a
+// timeout both before the gate and after it: a `raceFirst` between "the gate waiter exists" (the gate is taken in
+// the mode the other fiber needs) and "the other fiber finished" (it never waited at a gate). Before the gate the
+// second branch wins and the orphan is written; after it the first wins and the second fiber waits at the gate.
+
+/** The gate's key: `organization_live:org:<id>` (ADR-EA-041 decision 10), hashed as `SqlStore.atomically` does. */
+const gateKey = (organizationId: string) => `organization_live:org:${organizationId}`;
+
+/** A plain number drawn per run, so two runs against one database never share it (and never a hashed text key). */
+const LATCH_KEY = randomInt(1, 2 ** 31);
+
+/** The deletion holds the gate: parked at its organization-row delete on the latch, the create must wait at the gate. */
+const deletionHoldsGate =
+  <Prep>(kind: Kind<Prep>, name: string) =>
+  () => {
+    const { layer, arrange } = world(kind, `organization_LiveGate_dh_${name}`);
+    return Effect.gen(function* () {
+      const { directory, services, org, prep } = yield* arrange;
+      const latch = yield* Rendezvous.holdAdvisoryLatch(LATCH_KEY);
+      const [deleted, created] = yield* Rendezvous.withLatchTrigger({
+        name: `live_gate_dh_${name}`,
+        table: "organization_org",
+        event: "DELETE",
+        key: LATCH_KEY,
+      })(
+        Effect.gen(function* () {
+          const deleting = yield* Effect.forkChild(
+            Effect.exit(directory.delete(actor, { organizationId: org.id })),
+          );
+          yield* Rendezvous.waitForAdvisoryWaiter(LATCH_KEY);
+          const creating = yield* Effect.forkChild(
+            Effect.exit(kind.create(services, org.id, prep)),
+          );
+          yield* Effect.raceFirst(
+            Rendezvous.waitForAdvisoryWaiter(gateKey(org.id), { mode: "shared" }),
+            Effect.asVoid(Fiber.await(creating)),
+          );
+          yield* latch.release;
+          return [yield* Fiber.join(deleting), yield* Fiber.join(creating)] as const;
+        }).pipe(Effect.ensuring(latch.release)),
+      );
+      const { table, where } = kind.child(org.id, prep);
+      assert.deepStrictEqual(
+        {
+          delete: outcome(deleted),
+          create: outcome(created),
+          childRows: yield* countRows(table, where),
+          orgRows: yield* countRows("organization_org", `id = '${org.id}'`),
+        },
+        { delete: "ok", create: "OrganizationNotFound", childRows: 0, orgRows: 0 },
+      );
+    }).pipe(Effect.provide(layer));
+  };
+
+/** The create holds the gate: parked at its insert on the latch, the deletion must wait at the gate. */
+const createHoldsGate =
+  <Prep>(kind: Kind<Prep>, name: string) =>
+  () => {
+    const { layer, arrange } = world(kind, `organization_LiveGate_ch_${name}`);
+    return Effect.gen(function* () {
+      const { directory, services, org, prep } = yield* arrange;
+      const { table, where } = kind.child(org.id, prep);
+      const latch = yield* Rendezvous.holdAdvisoryLatch(LATCH_KEY);
+      // Installed after the arrangement, so the arrangement's own inserts are not parked.
+      const [created, deleted] = yield* Rendezvous.withLatchTrigger({
+        name: `live_gate_ch_${name}`,
+        table,
+        event: "INSERT",
+        key: LATCH_KEY,
+      })(
+        Effect.gen(function* () {
+          const creating = yield* Effect.forkChild(
+            Effect.exit(kind.create(services, org.id, prep)),
+          );
+          yield* Rendezvous.waitForAdvisoryWaiter(LATCH_KEY);
+          const deleting = yield* Effect.forkChild(
+            Effect.exit(directory.delete(actor, { organizationId: org.id })),
+          );
+          yield* Effect.raceFirst(
+            Rendezvous.waitForAdvisoryWaiter(gateKey(org.id), { mode: "exclusive" }),
+            Effect.asVoid(Fiber.await(deleting)),
+          );
+          yield* latch.release;
+          return [yield* Fiber.join(creating), yield* Fiber.join(deleting)] as const;
+        }).pipe(Effect.ensuring(latch.release)),
+      );
+      assert.deepStrictEqual(
+        {
+          create: outcome(created),
+          delete: outcome(deleted),
+          childRows: yield* countRows(table, where),
+          orgRows: yield* countRows("organization_org", `id = '${org.id}'`),
+        },
+        // The create commits first and the deletion's cascade then removes its row.
+        { create: "ok", delete: "ok", childRows: 0, orgRows: 0 },
+      );
+    }).pipe(Effect.provide(layer));
+  };
+
+describe.skipIf(process.env["AWTHAQ_POSTGRES_URL"] === undefined)(
+  "organization child writes racing organization deletion: both interleavings (real Postgres, LIVE-03)",
+  () => {
+    // Team-member add has no deletion-holds case: it blocks on the deleted team row, not at an advisory waiter before
+    // the gate (plan 11-05 proves it green only; roster apply is covered by it).
+    const deletionHolds = [
+      ["member add", deletionHoldsGate(member, "member")],
+      ["team create", deletionHoldsGate(team, "team")],
+      ["invitation create", deletionHoldsGate(invitation, "invitation")],
+      ["role create", deletionHoldsGate(role, "role")],
+    ] as const;
+    const createHolds = [
+      ["member add", createHoldsGate(member, "member")],
+      ["team create", createHoldsGate(team, "team")],
+      ["team-member add", createHoldsGate(teamMember, "team_member")],
+      ["invitation create", createHoldsGate(invitation, "invitation")],
+      ["role create", createHoldsGate(role, "role")],
+    ] as const;
+
+    for (const [label, body] of deletionHolds) {
+      // LIVE-03 turns this green: flip it.live.fails to it.live in the same commit as the gate for this kind.
+      it.live.fails(
+        `${label} while the deletion holds the gate: the create waits, then is refused, and no row is left`,
+        body,
+        { timeout: 30_000 },
+      );
+    }
+
+    for (const [label, body] of createHolds) {
+      // LIVE-03 turns this green: flip it.live.fails to it.live in the same commit as the gate for this kind.
+      it.live.fails(
+        `${label} while the create holds the gate: the deletion waits, and the cascade removes the row`,
+        body,
+        { timeout: 30_000 },
+      );
+    }
+  },
+);
