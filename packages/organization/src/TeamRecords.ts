@@ -122,6 +122,8 @@ export interface TeamRecordsShape {
    */
   readonly createTeam: (
     input: {
+      /** The team's id when the caller generated it ahead (team create runs its roster vetoes with it); generated here otherwise. */
+      readonly id?: string | undefined;
       readonly organizationId: string;
       readonly name: string;
       readonly parentId?: string | undefined;
@@ -299,7 +301,7 @@ export const layerMemory = Layer.effect(
     const createTeam: TeamRecordsShape["createTeam"] = Effect.fnUntraced(
       function* (input, options) {
         const within = options?.within;
-        const id = yield* random.uuidV7();
+        const id = input.id ?? (yield* random.uuidV7());
         const now = yield* DateTime.now;
         const record: TeamRecord = {
           id,
@@ -1019,7 +1021,7 @@ export const layerSql = Layer.effect(
 
     const createTeam: TeamRecordsShape["createTeam"] = Effect.fnUntraced(
       function* (input, options) {
-        const id = yield* random.uuidV7();
+        const id = input.id ?? (yield* random.uuidV7());
         const now = yield* DateTime.now;
         const within = options?.within;
         return yield* forest(input.organizationId)(

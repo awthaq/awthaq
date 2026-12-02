@@ -314,6 +314,18 @@ export const teamRecords = RecordsContract.suite(TeamRecords.TeamRecords, {
           }),
         },
         {
+          name: "a team created with a given id is stored under it",
+          run: Effect.gen(function* () {
+            const records = yield* TeamRecords.TeamRecords;
+            const id = "team-with-a-given-id";
+            const created = yield* records.createTeam({ id, organizationId: orgId, name: "Given" });
+            assert.strictEqual(created.id, id);
+            const found = yield* records.findTeamById(orgId, id);
+            assert.isTrue(Option.isSome(found));
+            assert.strictEqual(Option.isSome(found) ? found.value.name : undefined, "Given");
+          }),
+        },
+        {
           name: "a parent from another organization is refused (TeamRecordNotFound)",
           run: Effect.gen(function* () {
             const records = yield* TeamRecords.TeamRecords;
