@@ -37,6 +37,7 @@ import { SqlTransaction, Tenant } from "@awthaq/ports";
 import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as CoreTables from "./CoreTables.ts";
+import { isPlain } from "./internal/Identifier.ts";
 import * as TenancyCatalogue from "./TenancyCatalogue.ts";
 import * as TenantScoped from "./TenantScoped.ts";
 
@@ -62,11 +63,9 @@ export type Coverage = TenancyCatalogue.Coverage;
 
 const UNSET = `NULLIF(current_setting('${TENANT_SETTING}', true), '') IS NULL`;
 
-const IDENTIFIER = /^[A-Za-z_][A-Za-z0-9_]*$/;
-
 /** Identifiers reach DDL text, so every one is validated here (`Auth.make` validated them already). */
 const identifier = (name: string) => {
-  if (!IDENTIFIER.test(name)) throw new Error(`awthaq: ${name} is not a plain SQL identifier`);
+  if (!isPlain(name)) throw new Error(`awthaq: ${name} is not a plain SQL identifier`);
   return `"${name}"`;
 };
 

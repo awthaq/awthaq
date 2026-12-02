@@ -12,6 +12,7 @@
 // already covers. `TenancyMatrixPins.test.ts` pins both.
 
 import * as CoreTables from "./CoreTables.ts";
+import { isPlain } from "./internal/Identifier.ts";
 import type * as TenantScoped from "./TenantScoped.ts";
 
 /** One plugin table and how it relates to the tenant: what `auth.tenancy` lists. */
@@ -40,6 +41,103 @@ export type Coverage =
       readonly via: string;
       readonly parentKey: string;
     };
+
+/** One refused declaration: which table, why (the `Auth/TenancyDeclarationInvalid` cause) and the detail text. */
+export interface Violation {
+  readonly plugin: string;
+  readonly table: string;
+  readonly cause: "Identifier" | "UnknownParent" | "GlobalParent" | "Cycle";
+  readonly detail: string;
+}
+
+type Declaring = {
+  readonly id: string;
+  readonly tenancy?: Readonly<Record<string, TenantScoped.TableDeclaration>> | undefined;
+};
+
+/** Plan 05: every plugin table's declaration, in plugin order. */
+export const declared = (plugins: ReadonlyArray<Declaring>): ReadonlyArray<DeclaredTable> =>
+  plugins.flatMap((plugin) =>
+    Object.entries(plugin.tenancy ?? {}).map(([table, declaration]) => ({
+      plugin: plugin.id,
+      table,
+      tenancy: declaration.tenancy,
+    })),
+  );
+
+const identifiersOf = (entry: DeclaredTable): ReadonlyArray<string> => {
+  const tenancy = entry.tenancy;
+  switch (tenancy._tag) {
+    case "Partitioned":
+    case "Keyed":
+      return [entry.table, tenancy.column];
+    case "Derived":
+      return [entry.table, tenancy.parent, tenancy.via, tenancy.parentKey];
+    case "Global":
+      // Never reaches DDL (RLS skips Global tables), so a plugin id with a dot is not refused.
+      return [];
+  }
+};
+
+/**
+ * BEH-EA-328: every refusal of a malformed declaration set, in the order `Auth.make` throws the
+ * first: identifiers over every entry, then Derived parents, then Derived cycles. A Derived parent
+ * is looked up in the declaring plugin and its direct `dependsOn`, then among the tenant-stamped
+ * core tables; a cycle walk looks the next table up by name across every plugin.
+ */
+export const violations = (
+  plugins: ReadonlyArray<
+    Declaring & { readonly dependsOn: ReadonlyArray<{ readonly id: string }> }
+  >,
+): ReadonlyArray<Violation> => {
+  const entries = declared(plugins);
+  const found: Array<Violation> = [];
+  const refuse = (entry: DeclaredTable, cause: Violation["cause"], detail: string) => {
+    found.push({ plugin: entry.plugin, table: entry.table, cause, detail });
+  };
+  for (const entry of entries) {
+    const bad = identifiersOf(entry).find((name) => !isPlain(name));
+    if (bad !== undefined) refuse(entry, "Identifier", `"${bad}" is not a plain SQL identifier`);
+  }
+  for (const entry of entries) {
+    const tenancy = entry.tenancy;
+    if (tenancy._tag !== "Derived") continue;
+    const plugin = plugins.find((candidate) => candidate.id === entry.plugin);
+    const visible = new Set<string>([
+      entry.plugin,
+      ...(plugin?.dependsOn ?? []).map((dep) => dep.id),
+    ]);
+    const parent = entries.find(
+      (candidate) => candidate.table === tenancy.parent && visible.has(candidate.plugin),
+    );
+    if (parent === undefined) {
+      if (CoreTables.isStamped(tenancy.parent)) continue;
+      refuse(
+        entry,
+        "UnknownParent",
+        `its parent "${tenancy.parent}" is not a table of this plugin, of a plugin in its dependsOn, or a tenant-stamped core table`,
+      );
+    } else if (parent.tenancy._tag === "Global") {
+      refuse(entry, "GlobalParent", `its parent "${tenancy.parent}" is declared Global`);
+    }
+  }
+  for (const entry of entries) {
+    const seen = new Set<string>([entry.table]);
+    let current = entry.tenancy;
+    while (current._tag === "Derived") {
+      const parentName = current.parent;
+      if (seen.has(parentName)) {
+        refuse(entry, "Cycle", `its Derived chain loops back through "${parentName}"`);
+        break;
+      }
+      seen.add(parentName);
+      const next = entries.find((candidate) => candidate.table === parentName);
+      if (next === undefined) break;
+      current = next.tenancy;
+    }
+  }
+  return found;
+};
 
 /**
  * Pure: the tables `enableRls(options)` covers, in the order it covers them, and the declared

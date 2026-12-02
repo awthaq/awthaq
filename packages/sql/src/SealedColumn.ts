@@ -34,8 +34,7 @@ import * as Option from "effect/Option";
 import * as Redacted from "effect/Redacted";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
-
-const IDENTIFIER = /^[A-Za-z_][A-Za-z0-9_]*$/;
+import { isPlain } from "./internal/Identifier.ts";
 
 /** A column declaration with a name that is not a plain SQL identifier. Thrown at definition time. */
 export class InvalidDeclaration extends Data.TaggedError("SealedColumn/InvalidDeclaration")<{
@@ -62,7 +61,7 @@ interface ColumnOptions {
 
 const validated = (options: ColumnOptions) => {
   for (const field of ["table", "column", "key"] as const) {
-    if (!IDENTIFIER.test(options[field])) {
+    if (!isPlain(options[field])) {
       throw new InvalidDeclaration({
         field,
         message: `awthaq: a sealed column's ${field} must be a plain SQL identifier`,

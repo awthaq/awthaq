@@ -198,7 +198,7 @@ describe("TenancyCatalogue.coverage", () => {
         "verification_tokens",
         "verification_reservations",
         "auth_audit_log",
-      ].map((table) => ({ table, kind: "column", column: "tenantId" })),
+      ].map((table) => ({ table, kind: "column" as const, column: "tenantId" })),
       skipped: [],
     });
   });
