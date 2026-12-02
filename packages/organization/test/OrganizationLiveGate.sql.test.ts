@@ -7,7 +7,7 @@
 // `.planning/phases/08-baseline-and-go-no-go-measurements/08-GO-NO-GO.md`.
 import { randomInt } from "node:crypto";
 import { Auth, Users } from "@awthaq/core";
-import { Rendezvous, TestAuth } from "@awthaq/test";
+import { Rendezvous, TestAuth, TestMailbox } from "@awthaq/test";
 import { assert, describe, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
@@ -483,8 +483,7 @@ describe("organization child writes racing organization deletion: the hook gap p
     { timeout: 30_000 },
   );
 
-  // LIVE-03 turns this green: flip it.effect.fails to it.effect in the same commit as the gate for this kind.
-  it.effect.fails(
+  it.effect(
     "invitation create parked in BeforeCreateInvitation while the organization is deleted leaves no invitation row and is refused",
     hookGap(invitation, "organization_LiveGate_twin_invitation"),
     { timeout: 30_000 },
@@ -598,6 +597,130 @@ const createHoldsGate =
     }).pipe(Effect.provide(layer));
   };
 
+/**
+ * Invitation accept has no veto hook between its early check and its write, so it has no hook-gap case; its two
+ * interleavings arrange a pending invitation and a verified invitee, then race the accept against the deletion.
+ */
+const acceptWorld = (name: string) => {
+  const { layer, arrange } = world(invitation, `organization_LiveGate_accept_${name}`);
+  const arrangeAccept = Effect.gen(function* () {
+    const { directory, services, org } = yield* arrange;
+    const users = yield* Users.Users;
+    const invitee = yield* users.create({
+      identity: { _tag: "Email", email: "invitee@example.com" },
+      name: "invitee",
+    });
+    yield* users.verifyEmail(invitee.id);
+    const created = yield* services.invitations
+      .create(actor, {
+        organizationId: org.id,
+        inviterId: OWNER,
+        email: "invitee@example.com",
+        role: ["member"],
+        bound: unbounded,
+      })
+      .pipe(Effect.orDie);
+    const box = yield* TestMailbox.Mailbox;
+    const mail = (yield* box.mail.messages).find(
+      (message) => message.data?.["invitationId"] === created.id,
+    );
+    const token = TestMailbox.secret(mail ?? (yield* Effect.die(new Error("no invitation mail"))));
+    const accept = services.invitations.accept({
+      invitationId: created.id,
+      token,
+      userId: invitee.id,
+    });
+    return {
+      directory,
+      org,
+      accept,
+      inviteeRows: `"organizationId" = '${org.id}' AND "userId" = '${invitee.id}'`,
+    };
+  });
+  return { layer, arrangeAccept };
+};
+
+/** The deletion holds the gate: the accept waits at it (shared), then answers what an invitation of a gone organization answers. */
+const acceptWhileDeletionHolds = () => {
+  const { layer, arrangeAccept } = acceptWorld("dh");
+  return Effect.gen(function* () {
+    const { directory, org, accept, inviteeRows } = yield* arrangeAccept;
+    const latch = yield* Rendezvous.holdAdvisoryLatch(LATCH_KEY);
+    const [deleted, accepted] = yield* Rendezvous.withLatchTrigger({
+      name: "live_gate_accept_dh",
+      table: "organization_org",
+      event: "DELETE",
+      key: LATCH_KEY,
+    })(
+      Effect.gen(function* () {
+        const deleting = yield* Effect.forkChild(
+          Effect.exit(directory.delete(actor, { organizationId: org.id })),
+        );
+        yield* Rendezvous.waitForAdvisoryWaiter(LATCH_KEY);
+        const accepting = yield* Effect.forkChild(Effect.exit(accept));
+        yield* Effect.raceFirst(
+          Rendezvous.waitForAdvisoryWaiter(gateKey(org.id), { mode: "shared" }),
+          Effect.asVoid(Fiber.await(accepting)),
+        );
+        yield* latch.release;
+        return [yield* Fiber.join(deleting), yield* Fiber.join(accepting)] as const;
+      }).pipe(Effect.ensuring(latch.release)),
+    );
+    assert.deepStrictEqual(
+      {
+        delete: outcome(deleted),
+        accept: outcome(accepted),
+        membershipRows: yield* countRows("organization_membership", inviteeRows),
+        orgRows: yield* countRows("organization_org", `id = '${org.id}'`),
+      },
+      { delete: "ok", accept: "InvitationNotFound", membershipRows: 0, orgRows: 0 },
+    );
+  }).pipe(Effect.provide(layer));
+};
+
+/** The accept holds the gate: parked at its membership insert, the deletion waits (exclusive), and its cascade then removes everything. */
+const acceptWhileAcceptHolds = () => {
+  const { layer, arrangeAccept } = acceptWorld("ah");
+  return Effect.gen(function* () {
+    const { directory, org, accept, inviteeRows } = yield* arrangeAccept;
+    const latch = yield* Rendezvous.holdAdvisoryLatch(LATCH_KEY);
+    // Installed after the arrangement, so the owner's own membership insert is not parked.
+    const [accepted, deleted] = yield* Rendezvous.withLatchTrigger({
+      name: "live_gate_accept_ah",
+      table: "organization_membership",
+      event: "INSERT",
+      key: LATCH_KEY,
+    })(
+      Effect.gen(function* () {
+        const accepting = yield* Effect.forkChild(Effect.exit(accept));
+        yield* Rendezvous.waitForAdvisoryWaiter(LATCH_KEY);
+        const deleting = yield* Effect.forkChild(
+          Effect.exit(directory.delete(actor, { organizationId: org.id })),
+        );
+        yield* Effect.raceFirst(
+          Rendezvous.waitForAdvisoryWaiter(gateKey(org.id), { mode: "exclusive" }),
+          Effect.asVoid(Fiber.await(deleting)),
+        );
+        yield* latch.release;
+        return [yield* Fiber.join(accepting), yield* Fiber.join(deleting)] as const;
+      }).pipe(Effect.ensuring(latch.release)),
+    );
+    assert.deepStrictEqual(
+      {
+        accept: outcome(accepted),
+        delete: outcome(deleted),
+        membershipRows: yield* countRows("organization_membership", inviteeRows),
+        invitationRows: yield* countRows(
+          "organization_invitation",
+          `"organizationId" = '${org.id}'`,
+        ),
+        orgRows: yield* countRows("organization_org", `id = '${org.id}'`),
+      },
+      { accept: "ok", delete: "ok", membershipRows: 0, invitationRows: 0, orgRows: 0 },
+    );
+  }).pipe(Effect.provide(layer));
+};
+
 describe.skipIf(process.env["AWTHAQ_POSTGRES_URL"] === undefined)(
   "organization child writes racing organization deletion: both interleavings (real Postgres, LIVE-03)",
   () => {
@@ -616,8 +739,7 @@ describe.skipIf(process.env["AWTHAQ_POSTGRES_URL"] === undefined)(
       { timeout: 30_000 },
     );
 
-    // LIVE-03 turns this green: flip it.live.fails to it.live in the same commit as the gate for this kind.
-    it.live.fails(
+    it.live(
       "invitation create while the deletion holds the gate: the create waits, then is refused, and no row is left",
       deletionHoldsGate(invitation, "invitation"),
       { timeout: 30_000 },
@@ -650,10 +772,23 @@ describe.skipIf(process.env["AWTHAQ_POSTGRES_URL"] === undefined)(
       { timeout: 30_000 },
     );
 
-    // LIVE-03 turns this green: flip it.live.fails to it.live in the same commit as the gate for this kind.
-    it.live.fails(
+    it.live(
       "invitation create while the create holds the gate: the deletion waits, and the cascade removes the row",
       createHoldsGate(invitation, "invitation"),
+      { timeout: 30_000 },
+    );
+
+    // Green-only: before the gate an accept blocks on the deleter's row lock and no gate waiter appears, so a red-first run cannot settle (11-01 objective table).
+    it.live(
+      "invitation accept while the deletion holds the gate: the accept waits, then answers InvitationNotFound, and no row is left",
+      acceptWhileDeletionHolds,
+      { timeout: 30_000 },
+    );
+
+    // Green-only: before the gate an accept blocks on the deleter's row lock and no gate waiter appears, so a red-first run cannot settle (11-01 objective table).
+    it.live(
+      "invitation accept while the accept holds the gate: the deletion waits, and the cascade removes the membership and the invitation",
+      acceptWhileAcceptHolds,
       { timeout: 30_000 },
     );
 
