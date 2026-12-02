@@ -88,15 +88,16 @@ describe("email discovery answers", () => {
     }).pipe(TestAuth.withoutRequest, Effect.provide(SsoLive())),
   );
 
-  it.effect("Sso answers each protocol's own reading", () =>
+  it.effect("Sso reads the domain after the last @", () =>
     Effect.gen(function* () {
       const { samlId, a, b, oidc } = yield* seeded;
       const dispatcher = yield* Sso.Sso;
       assert.deepStrictEqual(summary(yield* dispatcher.discoverAll({ email: E1 })), [
-        ["saml", samlId, a],
         ["oidc", oidc.id, b],
       ]);
-      assert.deepStrictEqual(yield* dispatcher.discoverAll({ email: E2 }), []);
+      assert.deepStrictEqual(summary(yield* dispatcher.discoverAll({ email: E2 })), [
+        ["saml", samlId, a],
+      ]);
     }).pipe(TestAuth.withoutRequest, Effect.provide(SsoLive())),
   );
 
