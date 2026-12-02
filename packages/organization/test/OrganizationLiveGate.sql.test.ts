@@ -467,15 +467,13 @@ describe("organization child writes racing organization deletion: the hook gap p
     { timeout: 30_000 },
   );
 
-  // LIVE-03 turns this green: flip it.effect.fails to it.effect in the same commit as the gate for this kind.
-  it.effect.fails(
+  it.effect(
     "team-member add parked in BeforeAddTeamMember while the organization is deleted leaves no team-member row and is refused",
     hookGap(teamMember, "organization_LiveGate_twin_team_member"),
     { timeout: 30_000 },
   );
 
-  // LIVE-03 turns this green: flip it.effect.fails to it.effect in the same commit as the gate for this kind.
-  it.effect.fails(
+  it.effect(
     "roster apply parked in BeforeAddTeamMember while the organization is deleted leaves no team-member row and is refused",
     hookGap(roster, "organization_LiveGate_twin_roster"),
     { timeout: 30_000 },
@@ -721,8 +719,6 @@ const acceptWhileAcceptHolds = () => {
 describe.skipIf(process.env["AWTHAQ_POSTGRES_URL"] === undefined)(
   "organization child writes racing organization deletion: both interleavings (real Postgres, LIVE-03)",
   () => {
-    // Team-member add has no deletion-holds case: it blocks on the deleted team row, not at an advisory waiter before
-    // the gate (plan 11-05 proves it green only; roster apply is covered by it).
     it.live(
       "member add while the deletion holds the gate: the create waits, then is refused, and no row is left",
       deletionHoldsGate(member, "member"),
@@ -732,6 +728,13 @@ describe.skipIf(process.env["AWTHAQ_POSTGRES_URL"] === undefined)(
     it.live(
       "team create while the deletion holds the gate: the create waits, then is refused, and no row is left",
       deletionHoldsGate(team, "team"),
+      { timeout: 30_000 },
+    );
+
+    // Green-only: before the gate this add blocks on the row lock of the team the deleter removed, and no gate waiter appears.
+    it.live(
+      "team-member add while the deletion holds the gate: the add waits, then is refused, and no row is left",
+      deletionHoldsGate(teamMember, "team_member"),
       { timeout: 30_000 },
     );
 
@@ -759,8 +762,7 @@ describe.skipIf(process.env["AWTHAQ_POSTGRES_URL"] === undefined)(
       { timeout: 30_000 },
     );
 
-    // LIVE-03 turns this green: flip it.live.fails to it.live in the same commit as the gate for this kind.
-    it.live.fails(
+    it.live(
       "team-member add while the create holds the gate: the deletion waits, and the cascade removes the row",
       createHoldsGate(teamMember, "team_member"),
       { timeout: 30_000 },
