@@ -5,16 +5,16 @@ milestone_name: Architecture Deepening, batch 4
 current_phase: 12
 current_phase_name: Tenancy catalogue
 status: executing
-stopped_at: Phase 11 complete, ready to plan Phase 12
-last_updated: "2026-12-02T21:54:54.911Z"
+stopped_at: Completed 12-01-PLAN.md
+last_updated: "2026-12-02T22:11:20.760Z"
 last_activity: 2026-12-02
-last_activity_desc: Phase 11 complete, transitioned to Phase 12
-state_head: 343210da5c83721f20dd94edebb1046146ff8c61
+last_activity_desc: Phase 12 execution started
+state_head: 47f0600de318a7d1f108e7ab8b0649cb416a22bb
 progress:
   total_phases: 7
   completed_phases: 4
   total_plans: 33
-  completed_plans: 29
+  completed_plans: 30
   percent: 57
 ---
 
@@ -29,10 +29,10 @@ See: .planning/PROJECT.md (updated 2026-12-02)
 
 ## Current Position
 
-Phase: 12 (Tenancy catalogue) — READY TO EXECUTE
-Plan: Not started
+Phase: 12 (Tenancy catalogue) — EXECUTING
+Plan: 2 of 4
 Status: Ready to execute
-Last activity: 2026-12-02 — Phase 11 complete, transitioned to Phase 12
+Last activity: 2026-12-02 — Phase 12 execution started
 
 Progress: [██████░░░░] 57%
 
@@ -90,6 +90,7 @@ Progress: [██████░░░░] 57%
 | Phase 11 P06 | 25 min | 3 tasks | 5 files |
 | Phase 11 P07 | 35 min | 3 tasks | 10 files |
 | Phase 11 P08 | n/a | 3 tasks | 1 files |
+| Phase 12 P01 | 15 min | 3 tasks | 4 files |
 
 ## Accumulated Context
 
@@ -144,6 +145,8 @@ Recent decisions affecting current work:
 - [Phase 11]: 11-07: findings F2, F3 and F5 (deadlock and closure-row candidates against organization deletion) stay recorded with their evidence as reasoned, not reproduced; no reorder made
 - [Phase 11]: code review (3 iterations): a nested gated unit that fails releases the shared lock with its savepoint — documented and pinned on Postgres, no caller catches and keeps writing, no lock hoist; latch helper no longer hangs; lock tests ordered by signals
 - [Phase 11]: 11-08: three consecutive full-parallel Postgres runs green (447 files, 6928 passed, 2 expected fail); TenantMiddleware ephemeral-port failure in the first attempt ruled an uncounted infrastructure flake; LIVE-05 shrink not taken; CI confirmation open (no git remote)
+- [Phase 12]: 12-01: leg 1 confirmed, all 17 plugins migrate on one Postgres schema; the features pin keeps its Postgres describe
+- [Phase 12]: 12-01: policy text pinned on Debian postgres:16 from the pre-move run; a different Postgres major deparsing differently is an environment change
 
 ### Pending Todos
 
@@ -170,8 +173,8 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-12-02T21:03:25.766Z
-Stopped at: Phase 11 complete, ready to plan Phase 12
+Last session: 2026-12-02T22:11:20.443Z
+Stopped at: Completed 12-01-PLAN.md
 Resume file: None
 
 ## Operator Next Steps

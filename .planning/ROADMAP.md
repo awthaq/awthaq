@@ -188,11 +188,11 @@ Plans:
   2. A single catalogue validates declarations (Derived parents, Global parents, cycles, stamped core tables) and derives coverage; `Auth.make` only maps its violations to `TenancyDeclarationInvalid`, which stays in core with the same tag, four causes and messages.
   3. One `IDENTIFIER` rule replaces the three copies, and the `TenantScope` pass-through exports are dropped with a changeset carrying a `Migration:` line.
   4. The rationale of ADR-EA-018 decision 10 and BEH-EA-328 for core's separate tenancy vocabulary is checked and either kept with a note or revised.
-**Plans**: 4 plans
+**Plans**: 1/4 plans executed
 
 Plans:
 **Wave 1**
-- [ ] 12-01-PLAN.md — TEN-01/TEN-03 pins before any `src` change: gate baseline, the 40-case declaration matrix with throw-order probes, the real 17-plugin composition literals (Postgres leg 1 spike), stub-table Postgres leg 2 with `enableRls`'s identifier refusal
+- [x] 12-01-PLAN.md — TEN-01/TEN-03 pins before any `src` change: gate baseline, the 40-case declaration matrix with throw-order probes, the real 17-plugin composition literals (Postgres leg 1 spike), stub-table Postgres leg 2 with `enableRls`'s identifier refusal
 
 **Wave 2** *(blocked on Wave 1 completion)*
 - [ ] 12-02-PLAN.md — TEN-02/TEN-03 `TenancyCatalogue` (`declared`, `violations`, `coverage`) and the one `isPlain` predicate; `Auth.make` only maps the first violation; pins unedited
@@ -241,6 +241,6 @@ Phases execute in numeric order: 8 → 9 → 10 → 11 → 12 → 13 → 14
 | 9. Event recorder | v1.1 | 6/6 | Complete    | 2026-12-02 |
 | 10. DomainClaims as the only email-domain index | v1.1 | 8/8 | Complete    | 2026-12-02 |
 | 11. Live-organization write gate | v1.1 | 8/8 | Complete    | 2026-12-02 |
-| 12. Tenancy catalogue | v1.1 | 0/0 | Not started | - |
+| 12. Tenancy catalogue | v1.1 | 1/4 | In Progress | - |
 | 13. One declared order per Records listing | v1.1 | 0/0 | Not started | - |
 | 14. Credentials one-call resolution (droppable) | v1.1 | 0/0 | Not started | - |
