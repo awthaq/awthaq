@@ -222,6 +222,9 @@ export interface OrganizationTeamsShape {
    * the team, or removing one who is not, is skipped, not an error (a user named in both lists is added).
    * Every veto runs before any write, `maximumMembersPerTeam` is checked against the FINAL count, the writes
    * are one transaction, and one event and one observe point follow per user actually changed.
+   * `name`, when it differs from the team's name, renames the team in the same unit: `BeforeUpdateTeam` runs
+   * after the roster vetoes and before any write (never under the gate), the name is written with the roster,
+   * and `rename`'s event and `AfterUpdateTeam` follow the roster's.
    */
   readonly applyRoster: (
     actor: OrganizationActor.Actor,
@@ -230,6 +233,7 @@ export interface OrganizationTeamsShape {
       readonly teamId: string;
       readonly add: ReadonlyArray<Users.UserId>;
       readonly remove: ReadonlyArray<Users.UserId>;
+      readonly name?: string | undefined;
       readonly role?: ReadonlyArray<string> | undefined;
       readonly bound: OrganizationActor.Bound;
     },
@@ -728,6 +732,12 @@ export class OrganizationTeams extends Context.Service<OrganizationTeams, Organi
               beforeRemoveTeamMember.run({ actor, organizationId, teamId, userId }),
             );
           }
+          const renamed =
+            input.name === undefined || input.name === team.name
+              ? undefined
+              : yield* HookPoint.aborted(OrganizationHooks.BeforeUpdateTeam)(
+                  beforeUpdateTeam.run({ actor, organizationId, teamId, name: input.name }),
+                );
           // LIVE-01: the writes run under the organization's live gate in place of their own transaction, even
           // when there is nothing to change (a roster that went away after the early check is refused).
           const inGate = liveGate.child(organizationId);
@@ -753,6 +763,11 @@ export class OrganizationTeams extends Context.Service<OrganizationTeams, Organi
                     }),
                   );
               }
+              if (renamed !== undefined) {
+                yield* teams
+                  .updateTeam(organizationId, teamId, renamed.name)
+                  .pipe(Effect.catchTag("TeamRecordNotFound", () => vanished("team")));
+              }
             }),
           ).pipe(
             Effect.catchTag("OrganizationLiveGate/Gone", () =>
@@ -777,6 +792,14 @@ export class OrganizationTeams extends Context.Service<OrganizationTeams, Organi
               userId,
             });
             yield* afterAddTeamMember.run({ actor, organizationId, teamId, userId, role });
+          }
+          if (renamed !== undefined) {
+            yield* events.emit(OrganizationEvents.OrganizationTeamUpdatedEvent, {
+              actorUserId: OrganizationActor.userIdOf(actor),
+              organizationId,
+              teamId,
+            });
+            yield* afterUpdateTeam.run({ actor, organizationId, teamId, name: renamed.name });
           }
           return { added: toAdd, removed: toRemove };
         },

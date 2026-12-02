@@ -1063,3 +1063,103 @@ for (const mode of TestAuth.recordModes) {
     );
   });
 }
+
+// Plan 11-06 (LIVE-04): `applyRoster`'s optional `name` renames in the roster's unit, so SCIM's
+// group change runs `BeforeUpdateTeam` before the gate and writes roster and name together.
+for (const mode of TestAuth.recordModes) {
+  describe(`OrganizationTeams: applyRoster with name (${mode} records)`, () => {
+    const layerWith = (
+      taps: Layer.Layer<
+        never,
+        never,
+        Layer.Success<typeof OrganizationHooks.OrganizationHooksLive>
+      > = NoTaps,
+    ) => {
+      const options = { services: Organization.config({ teams: teamsOn() }), taps };
+      return mode === "sql"
+        ? TestAuth.layer(built, { ...options, records: "sql", suite: "organization_teams_rename" })
+        : TestAuth.layer(built, options);
+    };
+
+    it.effect("writes the roster and the name together and publishes the rename once", () => {
+      const after: Array<string> = [];
+      return Effect.gen(function* () {
+        const { org, teams } = yield* arrange(["u1"]);
+        const team = (yield* teams.create(application, { organizationId: org.id, name: "Eng" }))
+          .team;
+        yield* teams.applyRoster(application, {
+          organizationId: org.id,
+          teamId: team.id,
+          add: [userId("u1")],
+          remove: [],
+          name: "Platform",
+          bound: unbounded,
+        });
+        assert.strictEqual(Option.getOrThrow(yield* teams.find(org.id, team.id)).name, "Platform");
+        assert.deepStrictEqual(
+          (yield* teams.members(org.id, team.id)).map((row) => row.userId),
+          [userId("u1")],
+        );
+        assert.deepStrictEqual(after, ["Platform"]);
+      }).pipe(
+        Effect.provide(
+          layerWith(
+            OrganizationHooks.AfterUpdateTeam.tap((input) => {
+              after.push(input.name);
+              return Effect.void;
+            }),
+          ),
+        ),
+      );
+    });
+
+    it.effect(
+      "a BeforeUpdateTeam veto leaves the roster and the name unchanged, after the roster vetoes",
+      () => {
+        const order: Array<string> = [];
+        return Effect.gen(function* () {
+          const { org, teams } = yield* arrange(["u1", "u2"]);
+          const team = (yield* teams.create(application, { organizationId: org.id, name: "Eng" }))
+            .team;
+          const base = { organizationId: org.id, teamId: team.id, bound: unbounded };
+          yield* teams.addMember(application, { ...base, userId: userId("u2") });
+          order.length = 0;
+          const refused = yield* flipTag(
+            teams.applyRoster(application, {
+              ...base,
+              add: [userId("u1")],
+              remove: [userId("u2")],
+              name: "Platform",
+            }),
+          );
+          assert.strictEqual(refused, "HookAborted");
+          assert.strictEqual(Option.getOrThrow(yield* teams.find(org.id, team.id)).name, "Eng");
+          assert.deepStrictEqual(
+            (yield* teams.members(org.id, team.id)).map((row) => row.userId),
+            [userId("u2")],
+          );
+          assert.deepStrictEqual(order, ["add", "remove", "update"]);
+        }).pipe(
+          Effect.provide(
+            layerWith(
+              Layer.mergeAll(
+                OrganizationHooks.BeforeAddTeamMember.tap((input) => {
+                  order.push("add");
+                  return Effect.succeed(input);
+                }),
+                OrganizationHooks.BeforeRemoveTeamMember.tap((input) => {
+                  order.push("remove");
+                  return Effect.succeed(input);
+                }),
+                OrganizationHooks.BeforeUpdateTeam.tap(() => {
+                  order.push("update");
+                  return Effect.fail(new HookPoint.HookAbort({ code: "KEEP" }));
+                }),
+              ),
+            ),
+          ),
+        );
+      },
+    );
+  });
+}
