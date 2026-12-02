@@ -19,9 +19,12 @@
 //     instead of restoring what it held, so no claim outlives its connection on either backend;
 //   - claims come first everywhere (remove releases its claims before the caller's row removal), so the
 //     per-organization lock in DomainClaims orders every writer and the update-versus-remove deadlock is gone;
-//   - create re-reads the organization under that lock right after the claim, so a create that passed the gate
-//     cannot commit a connection or a claim for an organization whose deletion committed meanwhile.
-// Update and remove need no re-check: their row write fails NotFound and rolls the unit back.
+//   - create and a domain-claiming update run their unit through `OrganizationLiveGate.child` (LIVE-01), taken
+//     before the claim lock: the gate re-reads the organization under its own shared lock, so a write that passed
+//     the early check cannot commit a connection or a claim for an organization whose deletion committed (or
+//     which was suspended) meanwhile. The gate's `OrganizationGone` is the protocol's own not-found refusal.
+// Remove is not gated (BEH-EA-237: a suspended organization's connection can be removed) and needs no re-check:
+// its row write fails NotFound and rolls the unit back.
 //
 // What holds where. On SQL every unit runs under the per-organization advisory lock and rolls back as a whole, so
 // concurrent writers of one organization are serialised and a failed unit leaves no claim change. The memory twin
@@ -36,7 +39,8 @@
 // A protocol's `write` runs under the per-organization lock inside that transaction, so it performs no external IO:
 // whatever needs a key service or the network (sealing a secret) is done in `prepare`, before the lock is taken.
 //
-// The transaction is the `SqlTransaction` port taken as a service (CONN-04); no protocol type is imported here.
+// The unit's transaction is the live gate's (create, update) or the `SqlTransaction` port (remove, CONN-04); no
+// protocol type is imported here.
 
 import { SqlTransaction } from "@awthaq/ports";
 import { StoreFailure, TenantScoped } from "@awthaq/sql";
@@ -48,6 +52,7 @@ import * as Option from "effect/Option";
 import * as DomainClaims from "./DomainClaims.ts";
 import * as OrganizationDeletion from "./OrganizationDeletion.ts";
 import * as OrganizationDirectory from "./OrganizationDirectory.ts";
+import * as OrganizationLiveGate from "./OrganizationLiveGate.ts";
 
 /** One protocol routing a domain: `protocol` is the stored value (`"oauth"`, `"saml"`, a plugin's own), mapped nowhere. */
 export type DomainRoute = DomainClaims.DomainRoute;
@@ -149,15 +154,19 @@ export interface OrganizationConnectionLifecycleShape {
     connectionId: string,
   ) => Effect.Effect<ReadonlyArray<string>, StoreFailure.StoreUnavailable>;
   /**
-   * A connection belongs to an active organization: gate, `prepare`, then claim, re-check and write as one unit.
-   * A missing and a suspended organization are refused alike (`protocol.refuse`), before `prepare` runs.
+   * A connection belongs to an active organization: early check, `prepare`, then claim and write as one unit
+   * under the organization's live gate. A missing and a suspended organization are refused alike
+   * (`protocol.refuse`), before `prepare` runs and again inside the gate.
    */
   readonly create: <Refused, Taken, A, E, R, EP, RP>(
     protocol: ConnectionProtocol<Refused, Taken>,
     organizationId: string,
     prepare: Effect.Effect<Prepared<A, E, R>, EP, RP>,
   ) => Effect.Effect<A, Refused | Taken | E | EP | StoreFailure.StoreUnavailable, R | RP>;
-  /** The same gate, then claim and write as one unit when the update names domains; the write alone otherwise. */
+  /**
+   * The same checks, then claim and write as one unit under the live gate when the update names domains; the
+   * write alone, ungated, otherwise.
+   */
   readonly update: <Refused, Taken, A, E, R, EP, RP>(
     protocol: ConnectionProtocol<Refused, Taken>,
     organizationId: string,
@@ -188,12 +197,14 @@ export class OrganizationConnectionLifecycle extends Context.Service<
   OrganizationConnectionLifecycle,
   OrganizationConnectionLifecycleShape
 >()("awthaq/plugin/organization/ConnectionLifecycle") {
+  /** Requires `DomainClaims`, `OrganizationDirectory`, `OrganizationLiveGate` and `SqlTransaction`. */
   static readonly layer = Layer.effect(
     OrganizationConnectionLifecycle,
     Effect.gen(function* () {
       const claims = yield* DomainClaims.DomainClaims;
       const directory = yield* OrganizationDirectory.OrganizationDirectory;
       const transaction = yield* SqlTransaction.SqlTransaction;
+      const liveGate = yield* OrganizationLiveGate.OrganizationLiveGate;
       const routeGrant = TenantScoped.crossTenant(
         "connection lifecycle: an email domain routes to its connections before anyone signs in, across organizations",
       );
@@ -251,14 +262,14 @@ export class OrganizationConnectionLifecycle extends Context.Service<
         });
 
       /**
-       * `body` in one transaction. `restore` runs inside it when `body` fails (the memory twin gives the claim
-       * back there; a real transaction rolls it back too), unless the failure says the connection is gone: then
-       * its claims are released, whatever `restore` would have put back. A `StoreUnavailable` skips the
-       * compensation: only a real backend raises it, a real transaction rolls back by itself, and after a failed
-       * statement it may be aborted, so the compensation could only fail again and log a second error. A failing
-       * compensation never replaces the original cause (`ignoreCause`).
+       * `body` with its compensation; the caller runs it in the unit's transaction. `restore` runs inside it when
+       * `body` fails (the memory twin gives the claim back there; a real transaction rolls it back too), unless
+       * the failure says the connection is gone: then its claims are released, whatever `restore` would have put
+       * back. A `StoreUnavailable` skips the compensation: only a real backend raises it, a real transaction
+       * rolls back by itself, and after a failed statement it may be aborted, so the compensation could only fail
+       * again and log a second error. A failing compensation never replaces the original cause (`ignoreCause`).
        */
-      const unit = <A, E, R>(
+      const compensated = <A, E, R>(
         label: string,
         protocol: ConnectionProtocol<unknown, unknown>,
         organizationId: string,
@@ -266,28 +277,24 @@ export class OrganizationConnectionLifecycle extends Context.Service<
         body: Effect.Effect<A, E, R>,
         restore: Effect.Effect<void, DomainClaims.DomainClaimTaken | StoreFailure.StoreUnavailable>,
       ) =>
-        transaction
-          .withTransaction(
-            body.pipe(
-              Effect.onError((cause) => {
-                const failure = Cause.findErrorOption(cause);
-                if (Option.isSome(failure)) {
-                  if (failure.value instanceof StoreFailure.StoreUnavailable) return Effect.void;
-                  if (protocol.isGone(failure.value)) {
-                    return Effect.ignoreCause(claims.release(organizationId, connectionId), {
-                      log: "Warn",
-                      message: `${label}: releasing the claims of a removed connection failed`,
-                    });
-                  }
-                }
-                return Effect.ignoreCause(restore, {
+        body.pipe(
+          Effect.onError((cause) => {
+            const failure = Cause.findErrorOption(cause);
+            if (Option.isSome(failure)) {
+              if (failure.value instanceof StoreFailure.StoreUnavailable) return Effect.void;
+              if (protocol.isGone(failure.value)) {
+                return Effect.ignoreCause(claims.release(organizationId, connectionId), {
                   log: "Warn",
-                  message: `${label}: restoring the claims failed`,
+                  message: `${label}: releasing the claims of a removed connection failed`,
                 });
-              }),
-            ),
-          )
-          .pipe(Effect.catchTag("SqlError", StoreFailure.storeUnavailable(label)));
+              }
+            }
+            return Effect.ignoreCause(restore, {
+              log: "Warn",
+              message: `${label}: restoring the claims failed`,
+            });
+          }),
+        );
 
       const create: OrganizationConnectionLifecycleShape["create"] = (
         protocol,
@@ -297,18 +304,23 @@ export class OrganizationConnectionLifecycle extends Context.Service<
         Effect.gen(function* () {
           yield* requireActive(protocol, organizationId);
           const { connectionId, domains, write } = yield* prepare;
-          return yield* unit(
-            "OrganizationConnectionLifecycle.create",
-            protocol,
-            organizationId,
-            connectionId,
-            Effect.gen(function* () {
-              yield* claim(protocol, organizationId, connectionId, domains);
-              // Under the organization lock the claim took: a deletion that committed meanwhile is seen here.
-              yield* requireActive(protocol, organizationId);
-              return yield* write;
-            }),
-            claims.release(organizationId, connectionId),
+          // LIVE-01: the gate is taken before the claim lock; a gone or suspended organization is refused in it.
+          const inGate = liveGate.child(organizationId);
+          return yield* inGate(
+            compensated(
+              "OrganizationConnectionLifecycle.create",
+              protocol,
+              organizationId,
+              connectionId,
+              Effect.andThen(claim(protocol, organizationId, connectionId, domains), write),
+              claims.release(organizationId, connectionId),
+            ),
+          ).pipe(
+            Effect.catchTag("OrganizationLiveGate/Gone", () => Effect.fail(protocol.refuse(GONE))),
+            Effect.catchTag(
+              "SqlError",
+              StoreFailure.storeUnavailable("OrganizationConnectionLifecycle.create"),
+            ),
           );
         });
 
@@ -322,13 +334,22 @@ export class OrganizationConnectionLifecycle extends Context.Service<
           const { connectionId, domains, write } = yield* prepare;
           if (domains === undefined) return yield* write;
           const before = yield* domainsOf(connectionId);
-          return yield* unit(
-            "OrganizationConnectionLifecycle.update",
-            protocol,
-            organizationId,
-            connectionId,
-            Effect.andThen(claim(protocol, organizationId, connectionId, domains), write),
-            reclaim(protocol, organizationId, connectionId, before),
+          const inGate = liveGate.child(organizationId);
+          return yield* inGate(
+            compensated(
+              "OrganizationConnectionLifecycle.update",
+              protocol,
+              organizationId,
+              connectionId,
+              Effect.andThen(claim(protocol, organizationId, connectionId, domains), write),
+              reclaim(protocol, organizationId, connectionId, before),
+            ),
+          ).pipe(
+            Effect.catchTag("OrganizationLiveGate/Gone", () => Effect.fail(protocol.refuse(GONE))),
+            Effect.catchTag(
+              "SqlError",
+              StoreFailure.storeUnavailable("OrganizationConnectionLifecycle.update"),
+            ),
           );
         });
 
@@ -351,14 +372,23 @@ export class OrganizationConnectionLifecycle extends Context.Service<
       ) =>
         Effect.gen(function* () {
           const before = yield* domainsOf(connectionId);
-          return yield* unit(
-            "OrganizationConnectionLifecycle.remove",
-            protocol,
-            organizationId,
-            connectionId,
-            Effect.andThen(claims.release(organizationId, connectionId), write),
-            reclaim(protocol, organizationId, connectionId, before),
-          );
+          return yield* transaction
+            .withTransaction(
+              compensated(
+                "OrganizationConnectionLifecycle.remove",
+                protocol,
+                organizationId,
+                connectionId,
+                Effect.andThen(claims.release(organizationId, connectionId), write),
+                reclaim(protocol, organizationId, connectionId, before),
+              ),
+            )
+            .pipe(
+              Effect.catchTag(
+                "SqlError",
+                StoreFailure.storeUnavailable("OrganizationConnectionLifecycle.remove"),
+              ),
+            );
         });
 
       return OrganizationConnectionLifecycle.of({

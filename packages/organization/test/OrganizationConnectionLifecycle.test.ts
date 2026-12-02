@@ -382,8 +382,7 @@ const suite = <E>(leg: string, Live: Layer.Layer<Needs, E>) => {
       ),
     );
 
-    // LIVE-03 turns this green: flip in the commit that gates the lifecycle.
-    it.effect.fails(
+    it.effect(
       "an organization deleted by prepare itself is refused, with no claim taken and the write not run",
       () =>
         run(
@@ -415,8 +414,7 @@ const suite = <E>(leg: string, Live: Layer.Layer<Needs, E>) => {
         ),
     );
 
-    // LIVE-03 turns this green: flip in the commit that gates the lifecycle.
-    it.effect.fails(
+    it.effect(
       "an organization suspended by prepare itself is refused, with no claim taken and the write not run",
       () =>
         run(

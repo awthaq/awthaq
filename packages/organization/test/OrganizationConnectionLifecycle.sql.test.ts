@@ -251,9 +251,9 @@ describe.skipIf(process.env["AWTHAQ_POSTGRES_URL"] === undefined)(
           const latch = yield* Rendezvous.holdAdvisoryLatch(LATCH_KEY);
 
           // The interleaving is forced by what each session waits on, not by elapsed time: the deletion takes the
-          // organization lock (its order -1 hook) and then blocks at the organization-row delete on the latch; the
-          // create passes its gate (the deletion is uncommitted) and blocks on the organization lock; only then
-          // does the latch open. The create must see the committed deletion in its in-lock re-check.
+          // organization's live gate exclusively and then blocks at the organization-row delete on the latch; the
+          // create passes its early check (the deletion is uncommitted) and waits for the gate in shared mode;
+          // only then does the latch open. The create must see the committed deletion in the gate's re-check.
           const [deleted, created] = yield* Rendezvous.withLatchTrigger({
             name: "race_latch_org_delete",
             table: "organization_org",
@@ -268,7 +268,9 @@ describe.skipIf(process.env["AWTHAQ_POSTGRES_URL"] === undefined)(
               const creating = yield* Effect.forkChild(
                 Effect.exit(create(org.id, ["acme.example"])),
               );
-              yield* Rendezvous.waitForAdvisoryWaiter(`organization_domain_claim:org:${org.id}`);
+              yield* Rendezvous.waitForAdvisoryWaiter(`organization_live:org:${org.id}`, {
+                mode: "shared",
+              });
               yield* latch.release;
               return [yield* Fiber.join(deleting), yield* Fiber.join(creating)] as const;
             }).pipe(Effect.ensuring(latch.release)),
@@ -298,6 +300,120 @@ describe.skipIf(process.env["AWTHAQ_POSTGRES_URL"] === undefined)(
               claimRows: 0,
               ownerRows: 0,
             },
+          );
+        }).pipe(TestAuth.withoutRequest, Effect.provide(Live)),
+      { timeout: 30_000 },
+    );
+
+    // Green-only: before the gate this create waits on the claim lock the deleter holds and no gate waiter appears.
+    it.live(
+      "a create holding the gate commits, then the deletion that waited at the gate removes its connection, claim and owner rows",
+      () =>
+        Effect.gen(function* () {
+          const directory = yield* OrganizationDirectory.OrganizationDirectory;
+          const org = yield* organization("a");
+          const latch = yield* Rendezvous.holdAdvisoryLatch(LATCH_KEY);
+
+          // The create takes the gate, claims, and parks at the connection insert on the latch; the deletion must
+          // wait for the gate (exclusive); only then does the latch open.
+          const [created, deleted] = yield* Rendezvous.withLatchTrigger({
+            name: "race_latch_connection_insert",
+            table: "organization_oauth_connection",
+            event: "INSERT",
+            key: LATCH_KEY,
+          })(
+            Effect.gen(function* () {
+              const creating = yield* Effect.forkChild(
+                Effect.exit(create(org.id, ["acme.example"])),
+              );
+              yield* Rendezvous.waitForAdvisoryWaiter(LATCH_KEY);
+              const deleting = yield* Effect.forkChild(
+                Effect.exit(directory.delete(actor, { organizationId: org.id })),
+              );
+              yield* Rendezvous.waitForAdvisoryWaiter(`organization_live:org:${org.id}`, {
+                mode: "exclusive",
+              });
+              yield* latch.release;
+              return [yield* Fiber.join(creating), yield* Fiber.join(deleting)] as const;
+            }).pipe(Effect.ensuring(latch.release)),
+          );
+
+          assert.deepStrictEqual(
+            {
+              create: outcome(created),
+              delete: outcome(deleted),
+              connectionRows: yield* countRows(
+                "organization_oauth_connection",
+                `"organizationId" = '${org.id}'`,
+              ),
+              claimRows: yield* countRows(
+                "organization_domain_claim",
+                `"organizationId" = '${org.id}'`,
+              ),
+              ownerRows: yield* countRows(
+                "organization_domain_owner",
+                `"organizationId" = '${org.id}'`,
+              ),
+            },
+            // The create commits first and the deletion's cascade then removes everything it wrote.
+            { create: "ok", delete: "ok", connectionRows: 0, claimRows: 0, ownerRows: 0 },
+          );
+        }).pipe(TestAuth.withoutRequest, Effect.provide(Live)),
+      { timeout: 30_000 },
+    );
+
+    // Green-only: before the gate this update waits on the claim lock the deleter holds and no gate waiter appears.
+    it.live(
+      "a domain-claiming update racing a held deletion is refused and leaves no claim or owner row",
+      () =>
+        Effect.gen(function* () {
+          const store = yield* OrganizationConnections.OrganizationConnectionStore;
+          const directory = yield* OrganizationDirectory.OrganizationDirectory;
+          const org = yield* organization("a");
+          const view = yield* create(org.id, ["one.example"]);
+          const latch = yield* Rendezvous.holdAdvisoryLatch(LATCH_KEY);
+
+          const [deleted, updated] = yield* Rendezvous.withLatchTrigger({
+            name: "race_latch_org_delete_update",
+            table: "organization_org",
+            event: "DELETE",
+            key: LATCH_KEY,
+          })(
+            Effect.gen(function* () {
+              const deleting = yield* Effect.forkChild(
+                Effect.exit(directory.delete(actor, { organizationId: org.id })),
+              );
+              yield* Rendezvous.waitForAdvisoryWaiter(LATCH_KEY);
+              const updating = yield* Effect.forkChild(
+                Effect.exit(
+                  store.update(actor, org.id, view.id, { emailDomains: ["two.example"] }),
+                ),
+              );
+              yield* Effect.raceFirst(
+                Rendezvous.waitForAdvisoryWaiter(`organization_live:org:${org.id}`, {
+                  mode: "shared",
+                }),
+                Effect.asVoid(Fiber.await(updating)),
+              );
+              yield* latch.release;
+              return [yield* Fiber.join(deleting), yield* Fiber.join(updating)] as const;
+            }).pipe(Effect.ensuring(latch.release)),
+          );
+
+          assert.deepStrictEqual(
+            {
+              delete: outcome(deleted),
+              update: outcome(updated),
+              claimRows: yield* countRows(
+                "organization_domain_claim",
+                `"organizationId" = '${org.id}'`,
+              ),
+              ownerRows: yield* countRows(
+                "organization_domain_owner",
+                `"organizationId" = '${org.id}'`,
+              ),
+            },
+            { delete: "ok", update: "InvalidConnection", claimRows: 0, ownerRows: 0 },
           );
         }).pipe(TestAuth.withoutRequest, Effect.provide(Live)),
       { timeout: 30_000 },

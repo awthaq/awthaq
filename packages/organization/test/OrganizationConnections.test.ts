@@ -24,6 +24,7 @@ import * as OrganizationConnectionLifecycle from "../src/OrganizationConnectionL
 import * as OrganizationConnections from "../src/OrganizationConnections.ts";
 import * as OrganizationActor from "../src/OrganizationActor.ts";
 import * as OrganizationDirectory from "../src/OrganizationDirectory.ts";
+import * as OrganizationLiveGate from "../src/OrganizationLiveGate.ts";
 import * as OrganizationRecords from "../src/OrganizationRecords.ts";
 import * as Organization from "../src/Organization.ts";
 import { TestAuth } from "@awthaq/test";
@@ -82,6 +83,21 @@ const StubDirectoryLive = Layer.succeed(
   }),
 );
 
+/**
+ * The stub directory holds no organization rows for the live gate to read, so the gate passes every write through.
+ * It still runs the write in `SqlTransaction.withTransaction`, the unit boundary the real gate stands in for, so
+ * the "sealed before the unit's transaction opens" pin keeps observing it.
+ */
+const PassThroughGate = Layer.effect(
+  OrganizationLiveGate.OrganizationLiveGate,
+  Effect.map(SqlTransaction.SqlTransaction, (transaction) =>
+    OrganizationLiveGate.OrganizationLiveGate.of({
+      child: () => (effect) => transaction.withTransaction(effect),
+      deletion: () => (effect) => transaction.withTransaction(effect),
+    }),
+  ),
+);
+
 /** Connection storage, sealing and the LayerMap — everything but OAuth — over the given `Encryption` and `SqlTransaction`. */
 const connectionsLive = (
   encryption: Layer.Layer<Encryption.Encryption, Config.ConfigError>,
@@ -93,6 +109,7 @@ const connectionsLive = (
     Layer.provideMerge(OrganizationConnectionLifecycle.OrganizationConnectionLifecycle.layer),
     Layer.provideMerge(ConnectionRecords.layerMemory),
     Layer.provideMerge(claims),
+    Layer.provideMerge(PassThroughGate),
     Layer.provideMerge(transaction),
     Layer.provideMerge(StubDirectoryLive),
     Layer.provideMerge(encryption),
@@ -514,7 +531,12 @@ const ConnectionsStore = Layer.mergeAll(
   Layer.provideMerge(OrganizationConnections.OrganizationConnections.layer),
   Layer.provideMerge(OrganizationConnectionLifecycle.OrganizationConnectionLifecycle.layer),
   Layer.provideMerge(
-    Layer.mergeAll(ConnectionRecords.layerMemory, DomainClaims.layerMemory, StubDirectoryLive),
+    Layer.mergeAll(
+      ConnectionRecords.layerMemory,
+      DomainClaims.layerMemory,
+      StubDirectoryLive,
+      PassThroughGate,
+    ),
   ),
 );
 
