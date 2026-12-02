@@ -605,36 +605,67 @@ describe.skipIf(process.env["AWTHAQ_POSTGRES_URL"] === undefined)(
   () => {
     // Team-member add has no deletion-holds case: it blocks on the deleted team row, not at an advisory waiter before
     // the gate (plan 11-05 proves it green only; roster apply is covered by it).
-    const deletionHolds = [
-      ["member add", deletionHoldsGate(member, "member")],
-      ["team create", deletionHoldsGate(team, "team")],
-      ["invitation create", deletionHoldsGate(invitation, "invitation")],
-      ["role create", deletionHoldsGate(role, "role")],
-    ] as const;
-    const createHolds = [
-      ["member add", createHoldsGate(member, "member")],
-      ["team create", createHoldsGate(team, "team")],
-      ["team-member add", createHoldsGate(teamMember, "team_member")],
-      ["invitation create", createHoldsGate(invitation, "invitation")],
-      ["role create", createHoldsGate(role, "role")],
-    ] as const;
+    // LIVE-03 turns this green: flip it.live.fails to it.live in the same commit as the gate for this kind.
+    it.live.fails(
+      "member add while the deletion holds the gate: the create waits, then is refused, and no row is left",
+      deletionHoldsGate(member, "member"),
+      { timeout: 30_000 },
+    );
 
-    for (const [label, body] of deletionHolds) {
-      // LIVE-03 turns this green: flip it.live.fails to it.live in the same commit as the gate for this kind.
-      it.live.fails(
-        `${label} while the deletion holds the gate: the create waits, then is refused, and no row is left`,
-        body,
-        { timeout: 30_000 },
-      );
-    }
+    // LIVE-03 turns this green: flip it.live.fails to it.live in the same commit as the gate for this kind.
+    it.live.fails(
+      "team create while the deletion holds the gate: the create waits, then is refused, and no row is left",
+      deletionHoldsGate(team, "team"),
+      { timeout: 30_000 },
+    );
 
-    for (const [label, body] of createHolds) {
-      // LIVE-03 turns this green: flip it.live.fails to it.live in the same commit as the gate for this kind.
-      it.live.fails(
-        `${label} while the create holds the gate: the deletion waits, and the cascade removes the row`,
-        body,
-        { timeout: 30_000 },
-      );
-    }
+    // LIVE-03 turns this green: flip it.live.fails to it.live in the same commit as the gate for this kind.
+    it.live.fails(
+      "invitation create while the deletion holds the gate: the create waits, then is refused, and no row is left",
+      deletionHoldsGate(invitation, "invitation"),
+      { timeout: 30_000 },
+    );
+
+    // LIVE-03 turns this green: flip it.live.fails to it.live in the same commit as the gate for this kind.
+    it.live.fails(
+      "role create while the deletion holds the gate: the create waits, then is refused, and no row is left",
+      deletionHoldsGate(role, "role"),
+      { timeout: 30_000 },
+    );
+
+    // LIVE-03 turns this green: flip it.live.fails to it.live in the same commit as the gate for this kind.
+    it.live.fails(
+      "member add while the create holds the gate: the deletion waits, and the cascade removes the row",
+      createHoldsGate(member, "member"),
+      { timeout: 30_000 },
+    );
+
+    // LIVE-03 turns this green: flip it.live.fails to it.live in the same commit as the gate for this kind.
+    it.live.fails(
+      "team create while the create holds the gate: the deletion waits, and the cascade removes the row",
+      createHoldsGate(team, "team"),
+      { timeout: 30_000 },
+    );
+
+    // LIVE-03 turns this green: flip it.live.fails to it.live in the same commit as the gate for this kind.
+    it.live.fails(
+      "team-member add while the create holds the gate: the deletion waits, and the cascade removes the row",
+      createHoldsGate(teamMember, "team_member"),
+      { timeout: 30_000 },
+    );
+
+    // LIVE-03 turns this green: flip it.live.fails to it.live in the same commit as the gate for this kind.
+    it.live.fails(
+      "invitation create while the create holds the gate: the deletion waits, and the cascade removes the row",
+      createHoldsGate(invitation, "invitation"),
+      { timeout: 30_000 },
+    );
+
+    // LIVE-03 turns this green: flip it.live.fails to it.live in the same commit as the gate for this kind.
+    it.live.fails(
+      "role create while the create holds the gate: the deletion waits, and the cascade removes the row",
+      createHoldsGate(role, "role"),
+      { timeout: 30_000 },
+    );
   },
 );
