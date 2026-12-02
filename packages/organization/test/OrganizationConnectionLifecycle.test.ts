@@ -5,7 +5,7 @@
 import { AuditLog, Auth, Users } from "@awthaq/core";
 import { StoreFailure } from "@awthaq/sql";
 import type { SqlTransaction } from "@awthaq/ports";
-import { TestAuth } from "@awthaq/test";
+import { RecordsContract, TestAuth } from "@awthaq/test";
 import { assert, describe, it } from "@effect/vitest";
 import * as Data from "effect/Data";
 import * as Effect from "effect/Effect";
@@ -637,6 +637,156 @@ const suite = <E>(leg: string, Live: Layer.Layer<Needs, E>) => {
             yield* lifecycle.remove(protocol, a.id, "c1", Effect.void);
             assert.deepStrictEqual(yield* lifecycle.domainsOf("c1"), []);
             assert.deepStrictEqual(yield* lifecycle.routes("a.example"), []);
+          }),
+        ),
+    );
+  });
+
+  // The domain-taken races the connection records stop carrying (plans 10-04, 10-05): proven here, on the unit that
+  // owns the claim, so deleting them from the records contracts loses no property.
+  describe(`domain races (${leg})`, () => {
+    const many = <A>(make: (n: number) => A) =>
+      Array.from({ length: RecordsContract.CONCURRENCY }, (_, n) => make(n));
+
+    /** The attempt's error, or `"ok"`; a loser that is not `Taken` (a StoreUnavailable, say) fails the deepStrictEqual. */
+    const outcome = <E>(attempt: Effect.Effect<unknown, E>) =>
+      Effect.match(attempt, { onSuccess: () => "ok" as const, onFailure: (error) => error });
+
+    // Replaces test/contract/ConnectionRecords.ts "8 connections racing for one domain: exactly one holds it" and
+    // saml/test/contract/SamlRecords.ts "BEH-EA-241: 8 creates claiming one domain store exactly one connection...".
+    it.effect("8 creates in one organization on one domain write exactly one connection", () =>
+      run(
+        Effect.gen(function* () {
+          const lifecycle = yield* OrganizationConnectionLifecycle.OrganizationConnectionLifecycle;
+          const a = yield* makeOrganization("a");
+          let writes = 0;
+          const outcomes = yield* Effect.all(
+            many((n) =>
+              outcome(
+                lifecycle.create(
+                  protocol,
+                  a.id,
+                  Effect.succeed({
+                    connectionId: `c-${n}`,
+                    domains: ["contested.example"],
+                    write: Effect.sync(() => {
+                      writes += 1;
+                    }),
+                  }),
+                ),
+              ),
+            ),
+            { concurrency: "unbounded" },
+          );
+          assert.strictEqual(outcomes.filter((result) => result === "ok").length, 1);
+          assert.deepStrictEqual(
+            outcomes.filter((result) => result !== "ok"),
+            many(() => new Taken({ domain: "contested.example" })).slice(1),
+          );
+          assert.strictEqual(writes, 1);
+          const winner = outcomes.findIndex((result) => result === "ok");
+          assert.deepStrictEqual(yield* lifecycle.routes("contested.example"), [
+            { connectionId: `c-${winner}`, organizationId: a.id, protocol: "test" },
+          ]);
+        }),
+      ),
+    );
+
+    // Replaces the same two records cases, across organizations (the records raced one organization per attempt).
+    it.effect("8 creates in 8 organizations on one domain write exactly one connection", () =>
+      run(
+        Effect.gen(function* () {
+          const lifecycle = yield* OrganizationConnectionLifecycle.OrganizationConnectionLifecycle;
+          const organizations = yield* Effect.all(many((n) => makeOrganization(`o-${n}`)));
+          let writes = 0;
+          const outcomes = yield* Effect.all(
+            organizations.map((organization, n) =>
+              outcome(
+                lifecycle.create(
+                  protocol,
+                  organization.id,
+                  Effect.succeed({
+                    connectionId: `c-${n}`,
+                    domains: ["contested.example"],
+                    write: Effect.sync(() => {
+                      writes += 1;
+                    }),
+                  }),
+                ),
+              ),
+            ),
+            { concurrency: "unbounded" },
+          );
+          assert.strictEqual(outcomes.filter((result) => result === "ok").length, 1);
+          assert.deepStrictEqual(
+            outcomes.filter((result) => result !== "ok"),
+            many(() => new Taken({ domain: "contested.example" })).slice(1),
+          );
+          assert.strictEqual(writes, 1);
+          const winner = outcomes.findIndex((result) => result === "ok");
+          assert.deepStrictEqual(yield* lifecycle.routes("contested.example"), [
+            {
+              connectionId: `c-${winner}`,
+              organizationId: organizations[winner]!.id,
+              protocol: "test",
+            },
+          ]);
+        }),
+      ),
+    );
+
+    // Replaces saml/test/contract/SamlRecords.ts "8 connections moving onto one domain: exactly one holds it, the
+    // others keep their own sets".
+    it.effect(
+      "8 connections moving onto one domain: exactly one holds it, the others keep their own sets",
+      () =>
+        run(
+          Effect.gen(function* () {
+            const lifecycle =
+              yield* OrganizationConnectionLifecycle.OrganizationConnectionLifecycle;
+            const a = yield* makeOrganization("a");
+            for (const n of many((index) => index)) {
+              yield* lifecycle.create(
+                protocol,
+                a.id,
+                Effect.succeed({
+                  connectionId: `c-${n}`,
+                  domains: [`own-${n}.example`],
+                  write: Effect.void,
+                }),
+              );
+            }
+            const outcomes = yield* Effect.all(
+              many((n) =>
+                outcome(
+                  lifecycle.update(
+                    protocol,
+                    a.id,
+                    Effect.succeed({
+                      connectionId: `c-${n}`,
+                      domains: ["shared.example", `next-${n}.example`],
+                      write: Effect.void,
+                    }),
+                  ),
+                ),
+              ),
+              { concurrency: "unbounded" },
+            );
+            assert.strictEqual(outcomes.filter((result) => result === "ok").length, 1);
+            assert.deepStrictEqual(
+              outcomes.filter((result) => result !== "ok"),
+              many(() => new Taken({ domain: "shared.example" })).slice(1),
+            );
+            const winner = outcomes.findIndex((result) => result === "ok");
+            assert.deepStrictEqual(yield* lifecycle.routes("shared.example"), [
+              { connectionId: `c-${winner}`, organizationId: a.id, protocol: "test" },
+            ]);
+            for (const n of many((index) => index)) {
+              assert.deepStrictEqual(
+                yield* lifecycle.domainsOf(`c-${n}`),
+                n === winner ? [`next-${n}.example`, "shared.example"] : [`own-${n}.example`],
+              );
+            }
           }),
         ),
     );
