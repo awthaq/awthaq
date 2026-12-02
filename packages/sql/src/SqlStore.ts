@@ -51,7 +51,9 @@ export const drainBatches = <E, R = never>(
 /**
  * Plan 25 (ADR-EA-041 decision 9): `effect` runs in one transaction (a savepoint inside a caller's,
  * ADR-EA-037) that first takes an exclusive lock named `key`, held until the outermost transaction
- * ends. Every writer that names the same key is serialised, so an invariant over several rows (an
+ * ends when the unit succeeds (Postgres releases a lock taken after a savepoint when that savepoint
+ * rolls back, so a nested unit that fails and is caught no longer holds the key: the caller must take
+ * it again before it writes on). Every writer that names the same key is serialised, so an invariant over several rows (an
  * organization's owners, a quota, the team forest) is read and written as one step. Postgres needs
  * this because READ COMMITTED lets two transactions each see the other's rows unchanged, and a
  * `FOR UPDATE` on existing rows locks nothing when the scope has none yet:
