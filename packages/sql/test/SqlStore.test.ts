@@ -216,3 +216,158 @@ describe("SqlStore.atomically", () => {
     }).pipe(Effect.provide(Live)),
   );
 });
+
+// Phase 11 (LIVE-01): `SqlStore.atomicallyShared(sql, key)` is `atomically`'s shared twin. Shared holders of one
+// key coexist, an exclusive holder and a shared one exclude each other either way, and the lock is held until the
+// outermost transaction ends. On SQLite the client runs one transaction at a time, so every pair serialises and
+// the overlap cases expect that; the lock itself is what does the work on Postgres (`pnpm test:pg`).
+describe("SqlStore.atomicallyShared", () => {
+  const Live = TestSql.layer("sql_SqlStore_atomicallyShared");
+
+  const setup = Effect.gen(function* () {
+    const sql = yield* SqlClient.SqlClient;
+    const onPg = yield* sql.onDialectOrElse({
+      pg: () => Effect.succeed(true),
+      orElse: () => Effect.succeed(false),
+    });
+    const log = yield* Ref.make<ReadonlyArray<string>>([]);
+    const note = (entry: string) => Ref.update(log, (entries) => [...entries, entry]);
+    /** `start:<label>`, a 50 ms hold, `end:<label>`. */
+    const work = (label: string) =>
+      note(`start:${label}`).pipe(
+        Effect.andThen(Effect.sleep("50 millis")),
+        Effect.andThen(note(`end:${label}`)),
+      );
+    return { sql, onPg, log, note, work };
+  });
+
+  /** Every `start` is followed at once by its own `end`: nothing ran inside another's hold. */
+  const serial = (log: ReadonlyArray<string>) =>
+    log.every((entry, i) => !entry.startsWith("start:") || log[i + 1] === `end:${entry.slice(6)}`);
+
+  it.live("two shared holders of one key run at the same time on Postgres", () =>
+    Effect.gen(function* () {
+      const t = yield* setup;
+      yield* Effect.all(
+        [
+          SqlStore.atomicallyShared(t.sql, "probe:a")(t.work("a")),
+          SqlStore.atomicallyShared(t.sql, "probe:a")(t.work("b")),
+        ],
+        { concurrency: "unbounded" },
+      );
+      const log = yield* Ref.get(t.log);
+      // Postgres runs both at once (both start before either ends); SQLite's client runs one transaction at a time.
+      assert.strictEqual(!serial(log), t.onPg, log.join(","));
+    }).pipe(Effect.provide(Live)),
+  );
+
+  it.live(
+    "an exclusive holder and a shared request on one key never overlap, in either order",
+    () =>
+      Effect.gen(function* () {
+        const t = yield* setup;
+        yield* Effect.all(
+          [
+            SqlStore.atomically(t.sql, "probe:a")(t.work("exclusive-first")),
+            Effect.sleep("10 millis").pipe(
+              Effect.andThen(SqlStore.atomicallyShared(t.sql, "probe:a")(t.work("shared-second"))),
+            ),
+          ],
+          { concurrency: "unbounded" },
+        );
+        yield* Effect.all(
+          [
+            SqlStore.atomicallyShared(t.sql, "probe:a")(t.work("shared-first")),
+            Effect.sleep("10 millis").pipe(
+              Effect.andThen(SqlStore.atomically(t.sql, "probe:a")(t.work("exclusive-second"))),
+            ),
+          ],
+          { concurrency: "unbounded" },
+        );
+        const log = yield* Ref.get(t.log);
+        assert.strictEqual(log.length, 8, log.join(","));
+        assert.isTrue(serial(log), log.join(","));
+      }).pipe(Effect.provide(Live)),
+  );
+
+  it.live("the shared lock is held until the outermost transaction ends", () =>
+    Effect.gen(function* () {
+      const t = yield* setup;
+      const outer = SqlTransaction.transactional(t.sql)(
+        SqlStore.atomicallyShared(
+          t.sql,
+          "probe:a",
+        )(Effect.void).pipe(
+          // The savepoint is released, the lock is not: the excluder still waits.
+          Effect.andThen(Effect.sleep("50 millis")),
+          Effect.andThen(t.note("outer:end")),
+        ),
+      );
+      const excluder = Effect.sleep("10 millis").pipe(
+        Effect.andThen(SqlStore.atomically(t.sql, "probe:a")(t.note("excluder:in"))),
+      );
+      yield* Effect.all([outer, excluder], { concurrency: "unbounded" });
+      const log = yield* Ref.get(t.log);
+      assert.deepStrictEqual(log, ["outer:end", "excluder:in"]);
+    }).pipe(Effect.provide(Live)),
+  );
+
+  it.live("a failing shared unit releases the lock and the next exclusive holder runs", () =>
+    Effect.gen(function* () {
+      const t = yield* setup;
+      const failed = yield* SqlStore.atomicallyShared(
+        t.sql,
+        "probe:a",
+      )(Effect.andThen(t.note("doomed"), Effect.fail("refused"))).pipe(Effect.flip);
+      assert.strictEqual(failed, "refused");
+      yield* SqlStore.atomically(
+        t.sql,
+        "probe:a",
+      )(t.note("next")).pipe(Effect.timeout("5 seconds"));
+      assert.deepStrictEqual(yield* Ref.get(t.log), ["doomed", "next"]);
+    }).pipe(Effect.provide(Live)),
+  );
+
+  it.live("a shared request nested in a unit holding the same key is granted at once", () =>
+    Effect.gen(function* () {
+      const t = yield* setup;
+      // Exclusive then shared (the deletion unit that reads), and shared then shared.
+      yield* SqlStore.atomically(
+        t.sql,
+        "probe:a",
+      )(SqlStore.atomicallyShared(t.sql, "probe:a")(t.note("in-exclusive"))).pipe(
+        Effect.timeout("5 seconds"),
+      );
+      yield* SqlStore.atomicallyShared(
+        t.sql,
+        "probe:a",
+      )(SqlStore.atomicallyShared(t.sql, "probe:a")(t.note("in-shared"))).pipe(
+        Effect.timeout("5 seconds"),
+      );
+      assert.deepStrictEqual(yield* Ref.get(t.log), ["in-exclusive", "in-shared"]);
+    }).pipe(Effect.provide(Live)),
+  );
+
+  it.live(
+    "a nested shared request is granted although an excluder is already queued behind the holder",
+    () =>
+      Effect.gen(function* () {
+        const t = yield* setup;
+        const holder = SqlStore.atomicallyShared(
+          t.sql,
+          "probe:a",
+        )(
+          Effect.sleep("100 millis").pipe(
+            Effect.andThen(SqlStore.atomicallyShared(t.sql, "probe:a")(t.note("holder:nested"))),
+          ),
+        );
+        const excluder = Effect.sleep("20 millis").pipe(
+          Effect.andThen(SqlStore.atomically(t.sql, "probe:a")(t.note("excluder:in"))),
+        );
+        yield* Effect.all([holder, excluder], { concurrency: "unbounded" }).pipe(
+          Effect.timeout("5 seconds"),
+        );
+        assert.deepStrictEqual(yield* Ref.get(t.log), ["holder:nested", "excluder:in"]);
+      }).pipe(Effect.provide(Live)),
+  );
+});
