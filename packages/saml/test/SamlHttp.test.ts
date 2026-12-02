@@ -301,12 +301,7 @@ describe("the plugin composes with the organization plugin", () => {
     assert.isBelow(ids.indexOf("organization"), ids.indexOf("saml"));
     const saml = auth.manifest.plugins.find((plugin) => plugin.id === "saml");
     assert.deepStrictEqual(saml?.dependsOn, ["organization"]);
-    assert.deepStrictEqual(saml?.tables, [
-      "saml_connection",
-      "saml_connection_domain",
-      "saml_sp_key",
-      "saml_session",
-    ]);
+    assert.deepStrictEqual(saml?.tables, ["saml_connection", "saml_sp_key", "saml_session"]);
     assert.include(Object.keys(auth.publicApi.groups), "saml");
   });
 

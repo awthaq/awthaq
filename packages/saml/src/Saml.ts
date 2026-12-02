@@ -359,6 +359,50 @@ const samlMigrations: Migrations.Migrations = [
       yield* sql`INSERT INTO organization_domain_owner (domain, "organizationId") SELECT DISTINCT x.domain, x."organizationId" FROM organization_domain_claim x WHERE NOT EXISTS (SELECT 1 FROM organization_domain_owner o WHERE o.domain = x.domain)`;
     }),
   },
+  // DOM-03 (BEH-EA-317): the claims become the only index of SAML email domains. Re-claim every stored domain (an
+  // idempotent re-backfill), then compare exact tuples both ways: this FAILS rather than lose or invent a route, and
+  // the operator decides which side is right (CONTEXT). Only then is the table dropped. One transaction: a failure
+  // leaves the table and inserts nothing. `dependsOn` Organization runs the organization's own drop first.
+  {
+    name: "drop_saml_connection_domain",
+    up: Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      // SQLite needs `WHERE true` before `ON CONFLICT` in an `INSERT ... SELECT`; a target-less `DO NOTHING` also
+      // skips a clash, which the verification below catches.
+      yield* sql`INSERT INTO organization_domain_claim (domain, "connectionId", protocol, "organizationId") SELECT d.domain, d."connectionId", 'saml', c."organizationId" FROM saml_connection_domain d JOIN saml_connection c ON c.id = d."connectionId" WHERE true ON CONFLICT DO NOTHING`;
+      yield* sql`INSERT INTO organization_domain_owner (domain, "organizationId") SELECT DISTINCT d.domain, c."organizationId" FROM saml_connection_domain d JOIN saml_connection c ON c.id = d."connectionId" WHERE true ON CONFLICT DO NOTHING`;
+      const missing = yield* sql<{
+        readonly domain: string;
+        readonly connectionId: string;
+      }>`SELECT d.domain AS domain, d."connectionId" AS "connectionId" FROM saml_connection_domain d JOIN saml_connection c ON c.id = d."connectionId" WHERE NOT EXISTS (SELECT 1 FROM organization_domain_claim x WHERE x.domain = d.domain AND x."connectionId" = d."connectionId" AND x.protocol = 'saml' AND x."organizationId" = c."organizationId") OR NOT EXISTS (SELECT 1 FROM organization_domain_owner o WHERE o.domain = d.domain AND o."organizationId" = c."organizationId")`;
+      const extra = yield* sql<{
+        readonly domain: string;
+        readonly connectionId: string;
+      }>`SELECT x.domain AS domain, x."connectionId" AS "connectionId" FROM organization_domain_claim x WHERE x.protocol = 'saml' AND NOT EXISTS (SELECT 1 FROM saml_connection_domain d JOIN saml_connection c ON c.id = d."connectionId" WHERE d.domain = x.domain AND d."connectionId" = x."connectionId" AND c."organizationId" = x."organizationId")`;
+      if (missing.length > 0 || extra.length > 0) {
+        // Sorted here by code unit, never by SQL `ORDER BY` (BASE-06: collation differs per database).
+        const offenders = [
+          ...missing.map((row) => ({ ...row, what: "no claim" })),
+          ...extra.map((row) => ({ ...row, what: "claim without a stored domain" })),
+        ]
+          .toSorted((a, b) => {
+            const left = [a.domain, a.connectionId, a.what];
+            const right = [b.domain, b.connectionId, b.what];
+            for (const [i, part] of left.entries()) {
+              const other = right[i] as string;
+              if (part !== other) return part < other ? -1 : 1;
+            }
+            return 0;
+          })
+          .map((row) => `${row.domain} -> ${row.connectionId} (${row.what})`);
+        return yield* Defects.invariantViolation(
+          "saml.domainRouteMismatch",
+          `awthaq/saml: dropping saml_connection_domain would change these SAML email routes (BEH-EA-317): ${offenders.join("; ")}. Fix the claims or the connection's domains so both agree, then migrate again`,
+        );
+      }
+      yield* sql`DROP TABLE saml_connection_domain`;
+    }),
+  },
 ];
 
 // ---- pieces ------------------------------------------------------------------------------------------
@@ -771,7 +815,6 @@ export class Saml extends AuthPlugin.Service<Saml, SamlShape>()("saml", {
   rateLimitRules: rules,
   tables: {
     saml_connection: AuthPlugin.Table.keyed("organizationId"),
-    saml_connection_domain: AuthPlugin.Table.derived("saml_connection", "connectionId"),
     saml_sp_key: AuthPlugin.Table.derived("saml_connection", "connectionId"),
     saml_session: AuthPlugin.Table.derived("saml_connection", "connectionId"),
   },
