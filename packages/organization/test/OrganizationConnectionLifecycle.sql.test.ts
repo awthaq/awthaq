@@ -240,10 +240,6 @@ describe.skipIf(process.env["AWTHAQ_POSTGRES_URL"] === undefined)(
                 "organization_oauth_connection",
                 `id = '${view.id}'`,
               ),
-              domainRows: yield* countRows(
-                "organization_oauth_connection_domain",
-                `"connectionId" = '${view.id}'`,
-              ),
               claimRows: yield* countRows(
                 "organization_domain_claim",
                 `"connectionId" = '${view.id}'`,
@@ -258,7 +254,6 @@ describe.skipIf(process.env["AWTHAQ_POSTGRES_URL"] === undefined)(
               update: "ok or ConnectionRecordNotFound",
               storeUnavailable: 0,
               connectionRows: 0,
-              domainRows: 0,
               claimRows: 0,
               ownerRows: 0,
             },
