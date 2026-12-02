@@ -5,11 +5,11 @@ titles: json
 findings:
   - id: IN-01
     severity: info
-    disposition: open
+    disposition: fixed
     title: "`MembershipRecords.lockedForOrganization` comment still states the unconditional lock lifetime"
   - id: IN-02
     severity: info
-    disposition: open
+    disposition: deferred
     title: "Residual timing offsets in `SqlStore.test.ts` (carried forward from iteration 1)"
   - id: WR-01
     severity: warning
@@ -23,7 +23,7 @@ findings:
     severity: warning
     disposition: fixed
     title: "`holdAdvisoryLatch` hangs if the holder fails before it takes the lock"
-open: 2
+open: 0
 total: 5
 recorded: 2026-12-02T20:50:19.359Z
 ---
@@ -32,8 +32,8 @@ recorded: 2026-12-02T20:50:19.359Z
 
 | Finding | Severity | Disposition | Source |
 |---------|----------|-------------|--------|
-| IN-01 | info | open | - |
-| IN-02 | info | open | - |
+| IN-01 | info | fixed | 3e974c39: `MembershipRecords.ts` lock comment qualified like `atomically`; comment only |
+| IN-02 | info | deferred | Test hardening only: the remaining 10 ms/50 ms offsets in `SqlStore.test.ts` weaken overlap cases, not answers; replacing them needs the WR-02 signal pattern per case and a Postgres run, carried as a follow-up |
 | WR-01 | warning | fixed | 11-REVIEW-FIX.md (not in the current review) |
 | WR-02 | warning | fixed | 11-REVIEW-FIX.iter2.md (not in the current review) |
 | WR-03 | warning | fixed | 11-REVIEW-FIX.iter2.md (not in the current review) |
