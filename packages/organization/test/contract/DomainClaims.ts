@@ -153,6 +153,59 @@ export const domainClaims = RecordsContract.suite(DomainClaims.DomainClaims, {
         },
 
         {
+          name: "a second connection of one organization cannot claim a domain over the same protocol, and nothing changes",
+          run: Effect.gen(function* () {
+            yield* claim("org-1", "c1", ["acme.example"], "oauth");
+            yield* claim("org-1", "c2", ["mine.example"], "oauth");
+            const clash = yield* claim(
+              "org-1",
+              "c2",
+              ["acme.example", "more.example"],
+              "oauth",
+            ).pipe(Effect.flip);
+            assert.strictEqual(clash._tag, "DomainClaimTaken");
+            assert.strictEqual(
+              clash._tag === "DomainClaimTaken" ? clash.domain : "",
+              "acme.example",
+            );
+            // c2 still holds its set, and the refused claim added nothing.
+            assert.strictEqual(
+              (yield* claim("org-2", "y", ["mine.example"]).pipe(Effect.flip))._tag,
+              "DomainClaimTaken",
+            );
+            yield* claim("org-2", "z", ["more.example"]);
+            // A connection re-claiming its own set is not a duplicate; another protocol is allowed.
+            yield* claim("org-1", "c1", ["acme.example"], "oauth");
+            yield* claim("org-1", "c2", ["acme.example"], "saml");
+          }),
+        },
+
+        {
+          name: "a refusal names the first foreign domain before any duplicate, and the first duplicate in the order given",
+          run: Effect.gen(function* () {
+            yield* claim("org-2", "x", ["foreign.example"]);
+            yield* claim("org-1", "c1", ["b.example", "a.example"], "oauth");
+            const foreign = yield* claim(
+              "org-1",
+              "c2",
+              ["a.example", "foreign.example"],
+              "oauth",
+            ).pipe(Effect.flip);
+            assert.strictEqual(
+              foreign._tag === "DomainClaimTaken" ? foreign.domain : "",
+              "foreign.example",
+            );
+            const duplicate = yield* claim("org-1", "c2", ["b.example", "a.example"], "oauth").pipe(
+              Effect.flip,
+            );
+            assert.strictEqual(
+              duplicate._tag === "DomainClaimTaken" ? duplicate.domain : "",
+              "b.example",
+            );
+          }),
+        },
+
+        {
           name: "claiming a smaller set releases the domains dropped, and only those",
           run: Effect.gen(function* () {
             yield* claim("org-1", "c1", ["a.example", "b.example"]);
@@ -176,6 +229,23 @@ export const domainClaims = RecordsContract.suite(DomainClaims.DomainClaims, {
               { concurrency: "unbounded" },
             );
             assert.strictEqual(outcomes.filter((exit) => exit._tag === "Success").length, 1);
+          }),
+        },
+
+        {
+          name: "8 connections of one organization racing for one domain over one protocol: exactly one holds it",
+          run: Effect.gen(function* () {
+            const outcomes = yield* Effect.all(
+              Array.from({ length: RecordsContract.CONCURRENCY }, (_, n) =>
+                tagOf(claim("org-1", `c-${n}`, ["contested.example"], "oauth")),
+              ),
+              { concurrency: "unbounded" },
+            );
+            assert.strictEqual(outcomes.filter((tag) => tag === "ok").length, 1);
+            assert.deepStrictEqual(
+              outcomes.filter((tag) => tag !== "ok" && tag !== "DomainClaimTaken"),
+              [],
+            );
           }),
         },
 
