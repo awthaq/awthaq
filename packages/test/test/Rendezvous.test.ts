@@ -1,0 +1,117 @@
+// The advisory-lock probes of `Rendezvous` against a real Postgres (skipped without AWTHAQ_POSTGRES_URL): a waiting
+// shared request reads `ShareLock` and a waiting exclusive one `ExclusiveLock`, so a race test can tell the two
+// apart (research assumption A5, phase 11), and `holdsAdvisoryLock` sees the lock from inside its own unit.
+import { SqlTransaction } from "@awthaq/ports";
+import { assert, describe, it } from "@effect/vitest";
+import * as Deferred from "effect/Deferred";
+import * as Effect from "effect/Effect";
+import * as Exit from "effect/Exit";
+import * as Fiber from "effect/Fiber";
+import * as SqlClient from "effect/sql/SqlClient";
+import * as Rendezvous from "../src/Rendezvous.ts";
+import * as TestSql from "../src/TestSql.ts";
+
+const KEY = "probe:rv";
+const exclusive = "SELECT pg_advisory_xact_lock(hashtextextended('probe:rv', 0))";
+const shared = "SELECT pg_advisory_xact_lock_shared(hashtextextended('probe:rv', 0))";
+
+/** A transaction that takes `statement` and holds until `release`; resolves once it holds the lock (or, for a requester, once it is about to wait). */
+const session = (statement: string) =>
+  Effect.gen(function* () {
+    const sql = yield* SqlClient.SqlClient;
+    const release = yield* Deferred.make<void>();
+    const fiber = yield* Effect.forkChild(
+      SqlTransaction.transactional(sql)(
+        Effect.andThen(sql.unsafe(statement), Deferred.await(release)),
+      ).pipe(Effect.orDie),
+    );
+    return {
+      release: Deferred.succeed(release, undefined).pipe(Effect.andThen(Fiber.join(fiber))),
+    };
+  });
+
+describe.skipIf(process.env["AWTHAQ_POSTGRES_URL"] === undefined)(
+  "Rendezvous advisory-lock helpers (real Postgres)",
+  () => {
+    it.live(
+      "a waiting shared request behind an exclusive holder reads ShareLock, not ExclusiveLock",
+      () =>
+        Effect.gen(function* () {
+          const holder = yield* session(exclusive);
+          yield* Effect.sleep("100 millis");
+          const waiter = yield* session(shared);
+          yield* Rendezvous.waitForAdvisoryWaiter(KEY, { mode: "shared" });
+          const asExclusive = yield* Rendezvous.waitForAdvisoryWaiter(KEY, {
+            mode: "exclusive",
+          }).pipe(Effect.timeout("300 millis"), Effect.exit);
+          assert.isTrue(Exit.isFailure(asExclusive));
+          yield* holder.release;
+          yield* waiter.release;
+        }).pipe(Effect.provide(TestSql.layer("test_Rendezvous_advisory"))),
+      { timeout: 30_000 },
+    );
+
+    it.live(
+      "a waiting exclusive request behind a shared holder reads ExclusiveLock",
+      () =>
+        Effect.gen(function* () {
+          const holder = yield* session(shared);
+          yield* Effect.sleep("100 millis");
+          const waiter = yield* session(exclusive);
+          yield* Rendezvous.waitForAdvisoryWaiter(KEY, { mode: "exclusive" });
+          const asShared = yield* Rendezvous.waitForAdvisoryWaiter(KEY, { mode: "shared" }).pipe(
+            Effect.timeout("300 millis"),
+            Effect.exit,
+          );
+          assert.isTrue(Exit.isFailure(asShared));
+          yield* holder.release;
+          yield* waiter.release;
+        }).pipe(Effect.provide(TestSql.layer("test_Rendezvous_advisory"))),
+      { timeout: 30_000 },
+    );
+
+    it.live(
+      "waiters: 2 resolves once two shared requests wait behind one exclusive holder",
+      () =>
+        Effect.gen(function* () {
+          const holder = yield* session(exclusive);
+          yield* Effect.sleep("100 millis");
+          const first = yield* session(shared);
+          yield* Rendezvous.waitForAdvisoryWaiter(KEY, { mode: "shared" });
+          const second = yield* session(shared);
+          yield* Rendezvous.waitForAdvisoryWaiter(KEY, { mode: "shared", waiters: 2 });
+          yield* holder.release;
+          yield* first.release;
+          yield* second.release;
+        }).pipe(Effect.provide(TestSql.layer("test_Rendezvous_advisory"))),
+      { timeout: 30_000 },
+    );
+
+    it.live(
+      "holdsAdvisoryLock is true inside the transaction that took the lock, false after it and false inside one that took nothing",
+      () =>
+        Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient;
+          const inside = yield* SqlTransaction.transactional(sql)(
+            Effect.andThen(
+              sql.unsafe(shared),
+              Effect.all({
+                shared: Rendezvous.holdsAdvisoryLock(KEY, { mode: "shared" }),
+                exclusive: Rendezvous.holdsAdvisoryLock(KEY, { mode: "exclusive" }),
+                any: Rendezvous.holdsAdvisoryLock(KEY),
+              }),
+            ),
+          ).pipe(Effect.orDie);
+          const after = yield* Rendezvous.holdsAdvisoryLock(KEY, { mode: "shared" });
+          const nothing = yield* SqlTransaction.transactional(sql)(
+            Rendezvous.holdsAdvisoryLock(KEY),
+          ).pipe(Effect.orDie);
+          assert.deepStrictEqual(
+            { inside, after, nothing },
+            { inside: { shared: true, exclusive: false, any: true }, after: false, nothing: false },
+          );
+        }).pipe(Effect.provide(TestSql.layer("test_Rendezvous_advisory"))),
+      { timeout: 30_000 },
+    );
+  },
+);
