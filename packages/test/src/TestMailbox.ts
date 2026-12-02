@@ -1,4 +1,4 @@
-// BEH-EA-359 / ADR-EA-054: one recording behind the `Mailer` and `SmsSender` ports, and a `Mailbox` a suite reads
+// BEH-EA-354 / ADR-EA-054: one recording behind the `Mailer` and `SmsSender` ports, and a `Mailbox` a suite reads
 // it through. A port carries only what a production adapter implements (`send`); waiting for the mail a detached
 // fiber sends, refuting one, and reading a mailed secret live here, once.
 //

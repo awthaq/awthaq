@@ -1,4 +1,4 @@
-// BEH-EA-359: the test mailbox records every mail and SMS, waits for a match by subscription under a real-clock
+// BEH-EA-354: the test mailbox records every mail and SMS, waits for a match by subscription under a real-clock
 // deadline (suites run under TestClock), refutes one within a real-time window, and reads a mailed secret.
 import { Mailer, SmsSender } from "@awthaq/ports";
 import { assert, describe, it } from "@effect/vitest";
@@ -25,7 +25,7 @@ const sendLater = (message: Mailer.MailMessage, ms: number) =>
     );
   });
 
-describe("TestMailbox (BEH-EA-359)", () => {
+describe("TestMailbox (BEH-EA-354)", () => {
   it.effect("waitFor returns a mail a detached fiber sends after real async work", () =>
     Effect.gen(function* () {
       const box = yield* TestMailbox.Mailbox;

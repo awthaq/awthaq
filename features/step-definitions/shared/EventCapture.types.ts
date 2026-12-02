@@ -1,6 +1,6 @@
-// WORLD-01/WORLD-02, D-03: what a World's recorder tap (`Layer.effectDiscard(TestEvents.record())`) must not change about a World's composition. Typechecked
-// (the `features` project of `tsc -b tsconfig.json` is the assertion; `tsconfig.test.json` does not include
-// this file), never run. It carries no gate marker, so no scenario reads it.
+// WORLD-01/WORLD-02, D-03: what a World's recorder tap (`Layer.effectDiscard(TestEvents.record())`) must not
+// change about a World's composition. Typechecked (the `features` project of `tsc -b tsconfig.json` is the
+// assertion; `tsconfig.test.json` does not include this file), never run. It carries no gate marker, so no scenario reads it.
 //   1. a complete composition with the recorder tap in `taps` is still closed;
 //   2. leaving a required service out of a scaffolded World still does not serve (the missing-service gate
 //      DomainWorld relies on: the breach `HttpClient`). Dropping a plugin from the `Auth.make` tuple is not a
