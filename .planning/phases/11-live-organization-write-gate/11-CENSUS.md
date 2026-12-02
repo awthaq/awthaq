@@ -63,8 +63,8 @@ Every non-comment `SqlStore.atomically(`, `SqlStore.atomicallyShared(`, `pg_advi
 
 | Site | Key | Mode | Taken by |
 |------|-----|------|----------|
-| `packages/sql/src/SqlStore.ts:72` | any `SqlStore.atomically` key | exclusive | the primitive: `pg_advisory_xact_lock(hashtextextended(key, 0))` inside `SqlTransaction.transactional`, no-op on SQLite |
-| `packages/sql/src/SqlStore.ts:96` | any `SqlStore.atomicallyShared` key | shared | the shared twin: `pg_advisory_xact_lock_shared(hashtextextended(key, 0))`, no-op on SQLite |
+| `packages/sql/src/SqlStore.ts:74` | any `SqlStore.atomically` key | exclusive | the primitive: `pg_advisory_xact_lock(hashtextextended(key, 0))` inside `SqlTransaction.transactional`, no-op on SQLite |
+| `packages/sql/src/SqlStore.ts:101` | any `SqlStore.atomicallyShared` key | shared | the shared twin: `pg_advisory_xact_lock_shared(hashtextextended(key, 0))`, no-op on SQLite |
 | `packages/organization/src/OrganizationRecords.ts:493` | `organization_live:org:<id>` | shared | `withGateShared`: the gate behind every `liveGate.child` |
 | `packages/organization/src/OrganizationRecords.ts:494` | `organization_live:org:<id>` | exclusive | `withGateExclusive`: the gate behind `liveGate.deletion` |
 | `packages/organization/src/OrganizationDirectory.ts:356` | `organization_live:org:<id>` (through the records pair) | exclusive | organization deletion, its whole cascade |
@@ -95,7 +95,7 @@ Every non-comment `SqlStore.atomically(`, `SqlStore.atomicallyShared(`, `pg_advi
 | `packages/two-factor/src/TwoFactorStore.ts:599` | `two_factor_recovery_code:user:<userId>` | exclusive | recovery-code `deleteAllByUser`; not organization-scoped |
 | `packages/webhooks/src/WebhookRecords.ts:1180` | `webhooks_endpoint:tenant:<tenantId or "-">` | exclusive | webhook endpoint create; not organization-scoped |
 | `packages/test/src/Rendezvous.ts:151` | a test-chosen bigint latch key | exclusive | test harness `holdAdvisoryLatch`; never runs in production |
-| `packages/test/src/Rendezvous.ts:181` | the same latch key | exclusive | test harness `withLatchTrigger`; never runs in production |
+| `packages/test/src/Rendezvous.ts:182` | the same latch key | exclusive | test harness `withLatchTrigger`; never runs in production |
 
 The "not organization-scoped" rows were classified by reading call sites: none runs inside a gated unit's effect body or inside organization deletion's cascade and contributions (the SCIM `sessions.revokeAll` at `packages/scim/src/Scim.ts:875` runs in SCIM's plain `atomically` at `packages/scim/src/Scim.ts:781`, which is not a gate). No script checks that claim.
 
@@ -123,7 +123,7 @@ The Q4 proof points of `11-RESEARCH.md`, re-checked against the final code. "Mea
 | P7 | the C(o) holders cannot cycle with deletion | holds, reasoned (research assumption A10, no race case) | C holders: G9 and G10 (under G, cannot coexist with deletion), `release` at `packages/organization/src/DomainClaims.ts:267` (connection remove, X13) and deletion's `:280`. A removal holds C then touches only claim, owner and its own connection rows; deletion requests C only after its five deletes, none of which touch those rows |
 | P8 | exempt multi-table operations against deletion | holds for member remove and `move`, reasoned; F2 and F5 are the exceptions | member remove (`packages/organization/src/OrganizationMembers.ts:340`) takes K_mem then the membership row (`packages/organization/src/MembershipRecords.ts:704`), the same first table deletion deletes (`:721`), so the two serialize before any later table. `moveTeam` (`packages/organization/src/TeamRecords.ts:1073`) deletes and inserts closure rows then updates the team row last; deletion deletes team memberships, closure, then teams; a cycle needs `moveTeam` to hold a lock deletion requested earlier, and it holds none of deletion's earlier tables |
 | P9 | team-member add against deletion is an orphan, not a deadlock | holds, measured | `packages/organization/src/TeamRecords.ts:1232` succeeds silently when the team row is gone (`:1253` to `:1260` fail only when the row exists); before the gate the hook-gap case left `{ childRows: 1, orgRows: 0 }`; G7 closes it |
-| P10 | hash collisions only add serialization | holds, reasoned | 64-bit `hashtextextended(key, 0)` (`packages/sql/src/SqlStore.ts:72`, `:96`); the key text is distinct per scope, a collision merges two keys, it cannot create a wait the order forbids |
+| P10 | hash collisions only add serialization | holds, reasoned | 64-bit `hashtextextended(key, 0)` (`packages/sql/src/SqlStore.ts:74`, `:101`); the key text is distinct per scope, a collision merges two keys, it cannot create a wait the order forbids |
 
 ## 6. Nested units
 
