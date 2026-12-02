@@ -9,6 +9,7 @@
 
 import { AuthEvents, Errors, HookPoint } from "@awthaq/core";
 import { Tenant } from "@awthaq/ports";
+import { StoreFailure } from "@awthaq/sql";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -19,6 +20,7 @@ import * as OrganizationDirectory from "./OrganizationDirectory.ts";
 import * as OrganizationErrors from "./OrganizationErrors.ts";
 import * as OrganizationEvents from "./OrganizationEvents.ts";
 import * as OrganizationHooks from "./OrganizationHooks.ts";
+import * as OrganizationLiveGate from "./OrganizationLiveGate.ts";
 import * as OrgRoleRecords from "./OrgRoleRecords.ts";
 import * as PermissionEngine from "./PermissionEngine.ts";
 import { requireWithin } from "./internal/bound.ts";
@@ -103,6 +105,7 @@ export class OrganizationRoles extends Context.Service<OrganizationRoles, Organi
       const events = yield* AuthEvents.AuthEvents;
       const directory = yield* OrganizationDirectory.OrganizationDirectory;
       const orgRoles = yield* OrgRoleRecords.OrgRoleRecords;
+      const liveGate = yield* OrganizationLiveGate.OrganizationLiveGate;
       const configNow = yield* Tenant.inForce(OrganizationConfigScoped);
       const beforeCreate = yield* OrganizationHooks.BeforeCreateRole;
       const afterCreate = yield* OrganizationHooks.AfterCreateRole;
@@ -161,18 +164,24 @@ export class OrganizationRoles extends Context.Service<OrganizationRoles, Organi
         const vetoed = yield* HookPoint.aborted(OrganizationHooks.BeforeCreateRole)(
           beforeCreate.run({ actor, organizationId, role: input.role }),
         );
-        const record = yield* orgRoles
-          .create(
+        // LIVE-01: only the record write sits under the gate; a gone or suspended organization in the lock
+        // answers what the early check answers.
+        const inGate = liveGate.child(organizationId);
+        const record = yield* inGate(
+          orgRoles.create(
             { organizationId, role: vetoed.role, permission: input.permission },
             { within: maximumRolesPerOrganization },
-          )
-          .pipe(
-            Effect.catchTags({
-              OrgRoleRecordNameTaken: () => Effect.fail(new OrganizationErrors.OrgRoleNameTaken()),
-              "OrgRoleRecords/LimitReached": () =>
-                Effect.fail(new OrganizationErrors.RoleLimitReached()),
-            }),
-          );
+          ),
+        ).pipe(
+          Effect.catchTags({
+            OrgRoleRecordNameTaken: () => Effect.fail(new OrganizationErrors.OrgRoleNameTaken()),
+            "OrgRoleRecords/LimitReached": () =>
+              Effect.fail(new OrganizationErrors.RoleLimitReached()),
+            "OrganizationLiveGate/Gone": () =>
+              Effect.fail(new OrganizationErrors.OrganizationNotFound()),
+            SqlError: StoreFailure.storeUnavailable("OrganizationRoles.create"),
+          }),
+        );
         yield* events.emit(OrganizationEvents.OrganizationRoleCreatedEvent, {
           actorUserId: OrganizationActor.userIdOf(actor),
           organizationId,

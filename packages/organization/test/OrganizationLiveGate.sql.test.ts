@@ -489,8 +489,7 @@ describe("organization child writes racing organization deletion: the hook gap p
     { timeout: 30_000 },
   );
 
-  // LIVE-03 turns this green: flip it.effect.fails to it.effect in the same commit as the gate for this kind.
-  it.effect.fails(
+  it.effect(
     "role create parked in BeforeCreateRole while the organization is deleted leaves no role row and is refused",
     hookGap(role, "organization_LiveGate_twin_role"),
     { timeout: 30_000 },
@@ -745,8 +744,7 @@ describe.skipIf(process.env["AWTHAQ_POSTGRES_URL"] === undefined)(
       { timeout: 30_000 },
     );
 
-    // LIVE-03 turns this green: flip it.live.fails to it.live in the same commit as the gate for this kind.
-    it.live.fails(
+    it.live(
       "role create while the deletion holds the gate: the create waits, then is refused, and no row is left",
       deletionHoldsGate(role, "role"),
       { timeout: 30_000 },
@@ -792,8 +790,7 @@ describe.skipIf(process.env["AWTHAQ_POSTGRES_URL"] === undefined)(
       { timeout: 30_000 },
     );
 
-    // LIVE-03 turns this green: flip it.live.fails to it.live in the same commit as the gate for this kind.
-    it.live.fails(
+    it.live(
       "role create while the create holds the gate: the deletion waits, and the cascade removes the row",
       createHoldsGate(role, "role"),
       { timeout: 30_000 },
