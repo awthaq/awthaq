@@ -118,9 +118,9 @@ const MAX_NAME = 255;
 const adminGrant = TenantScoped.crossTenant(
   "saml admin: a connection is named by its own id; the caller is authorized against its organization",
 );
-/** Home-realm discovery routes an email domain to exactly one connection, across organizations. */
+/** Home-realm discovery reads the connection its domain routes to by its id, across organizations. */
 const discoveryGrant = TenantScoped.crossTenant(
-  "saml: home-realm discovery routes an email domain to exactly one connection, across organizations",
+  "saml: home-realm discovery reads the connection an email domain routes to by its id, across organizations",
 );
 
 export interface SamlConnectionStoreShape {
@@ -490,9 +490,17 @@ export const layerStore = Layer.effect(
         const [first] = yield* records.listByOrganization(hint.organizationId);
         if (first !== undefined) return Option.some(first.id);
       }
-      const domain = hint.email?.split("@")[1]?.trim().toLowerCase();
-      if (domain === undefined || domain === "") return Option.none<string>();
-      return Option.map(yield* records.findByDomain(discoveryGrant, domain), (record) => record.id);
+      const domain = OrganizationConnectionLifecycle.emailDomainOf(hint.email);
+      if (Option.isNone(domain)) return Option.none<string>();
+      const route = (yield* lifecycle.routes(domain.value)).find(
+        (found) => found.protocol === samlProtocol.protocol,
+      );
+      if (route === undefined) return Option.none<string>();
+      // Confirms the connection exists, as the JOIN did.
+      return Option.map(
+        yield* records.findById(discoveryGrant, route.connectionId),
+        (record) => record.id,
+      );
     });
 
     return SamlConnectionStore.of({

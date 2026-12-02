@@ -38,7 +38,7 @@ import { OAuthConnections, OAuthProvider } from "@awthaq/oauth";
 import { Claims } from "@awthaq/oauth/presets";
 import { AuthEvents } from "@awthaq/core";
 import { OutboundUrl } from "@awthaq/ports";
-import { SealedColumn, StoreFailure, TenantScoped } from "@awthaq/sql";
+import { SealedColumn, StoreFailure } from "@awthaq/sql";
 import * as Config from "effect/Config";
 import * as Context from "effect/Context";
 import * as SecureRandom from "effect/crypto/SecureRandom";
@@ -212,11 +212,6 @@ export const oauthConnections = Layer.effect(
 );
 
 // ---- the store ---------------------------------------------------------------------
-
-/** Home-realm discovery is deliberately cross-organization: a domain routes to exactly one connection. */
-const discoveryGrant = TenantScoped.crossTenant(
-  "organization: home-realm discovery routes an email domain to exactly one connection, across organizations",
-);
 
 /** The connection a caller sees: never the secret, only whether one is stored. */
 export interface ConnectionView {
@@ -594,16 +589,15 @@ export const layerStore = Layer.effect(
           const first = rows[0];
           if (first !== undefined) return Option.some(providerIdOf(organizationId, first.id));
         }
-        const at = email?.lastIndexOf("@") ?? -1;
-        if (email === undefined || at < 0) return Option.none<string>();
-        const found = yield* records.findByEmailDomain(
-          discoveryGrant,
-          email
-            .slice(at + 1)
-            .trim()
-            .toLowerCase(),
+        const domain = OrganizationConnectionLifecycle.emailDomainOf(email);
+        if (Option.isNone(domain)) return Option.none<string>();
+        const route = (yield* lifecycle.routes(domain.value)).find(
+          (found) => found.protocol === oauthProtocol.protocol,
         );
-        return Option.map(found, (row) => providerIdOf(row.organizationId, row.id));
+        if (route === undefined) return Option.none<string>();
+        // Confirms the connection exists, as the JOIN did.
+        const row = yield* records.findById(route.organizationId, route.connectionId);
+        return Option.map(row, (found) => providerIdOf(found.organizationId, found.id));
       });
 
     return OrganizationConnectionStore.of({ create, update, remove, list, discover });
