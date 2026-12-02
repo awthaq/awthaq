@@ -188,7 +188,21 @@ Plans:
   2. A single catalogue validates declarations (Derived parents, Global parents, cycles, stamped core tables) and derives coverage; `Auth.make` only maps its violations to `TenancyDeclarationInvalid`, which stays in core with the same tag, four causes and messages.
   3. One `IDENTIFIER` rule replaces the three copies, and the `TenantScope` pass-through exports are dropped with a changeset carrying a `Migration:` line.
   4. The rationale of ADR-EA-018 decision 10 and BEH-EA-328 for core's separate tenancy vocabulary is checked and either kept with a note or revised.
-**Plans**: TBD
+**Plans**: 4 plans
+
+Plans:
+**Wave 1**
+- [ ] 12-01-PLAN.md — TEN-01/TEN-03 pins before any `src` change: gate baseline, the 40-case declaration matrix with throw-order probes, the real 17-plugin composition literals (Postgres leg 1 spike), stub-table Postgres leg 2 with `enableRls`'s identifier refusal
+
+**Wave 2** *(blocked on Wave 1 completion)*
+- [ ] 12-02-PLAN.md — TEN-02/TEN-03 `TenancyCatalogue` (`declared`, `violations`, `coverage`) and the one `isPlain` predicate; `Auth.make` only maps the first violation; pins unedited
+
+**Wave 3** *(blocked on Wave 2 completion)*
+- [ ] 12-03-PLAN.md — TEN-03 conformance and contract runner on `TenancyCatalogue.declared`, one `Pin change:` re-point commit, `TenantScope` drops its seven pass-through names, changeset with a `Migration:` line per name
+
+**Wave 4** *(blocked on Wave 3 completion)*
+- [ ] 12-04-PLAN.md — TEN-04 notes in ADR-EA-018 1.8 and BEH-28 1.18, overview, traceability and README; phase-close gates with one full `pnpm test:pg`, CI confirmation open
+
 **Research**: skip (the `CoreTables` precedent exists; the pin matrix is the work). `TenancyCatalogue.ts` must not import `TenantScope.ts`.
 
 ### Phase 13: One declared order per Records listing
