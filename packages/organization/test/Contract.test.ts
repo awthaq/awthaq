@@ -12,6 +12,7 @@ import { Migrations } from "@awthaq/core";
 import * as LibsqlClient from "@effect/sql-libsql/LibsqlClient";
 import * as Effect from "effect/Effect";
 import * as ConnectionRecords from "../src/ConnectionRecords.ts";
+import * as DomainClaims from "../src/DomainClaims.ts";
 import * as Organization from "../src/Organization.ts";
 import { activeContextRecords } from "./contract/ActiveContextRecords.ts";
 import { connectionRecords } from "./contract/ConnectionRecords.ts";
@@ -22,8 +23,8 @@ import { organizationRecords } from "./contract/OrganizationRecords.ts";
 import { orgRoleRecords } from "./contract/OrgRoleRecords.ts";
 import { teamRecords } from "./contract/TeamRecords.ts";
 
-/** `ConnectionRecords.layerSql` over a fresh libSQL file per case, migrated, removed when the case's scope closes. */
-const ConnectionsOverLibsql = ConnectionRecords.layerSql.pipe(
+/** `ConnectionRecords` and `DomainClaims` over a fresh libSQL file per case, migrated, removed when the case's scope closes. */
+const RecordsOverLibsql = Layer.mergeAll(ConnectionRecords.layerSql, DomainClaims.layerSql).pipe(
   Layer.provideMerge(
     Layer.effectDiscard(Migrations.run(Organization.Organization.migrations)).pipe(
       Layer.provideMerge(
@@ -57,12 +58,17 @@ TestAuth.runPluginContractTests(framework, () => Organization.Organization, {
       "awthaq/organization/records/ConnectionRecords": connectionRecords,
       "awthaq/organization/records/DomainClaims": domainClaims,
     },
-    // Plan 28: libSQL reports a duplicate domain as a `ConstraintError`, so the connection suite runs there too.
+    // libSQL reports a duplicate as a `ConstraintError`. A duplicate domain is refused by `DomainClaims` (one owner,
+    // one connection per protocol), so the claim suite runs on libSQL too; the connection suite keeps running there
+    // for its rows.
     adapters: [
       {
         name: "libSQL",
-        stores: ["awthaq/organization/records/ConnectionRecords"],
-        layer: ConnectionsOverLibsql,
+        stores: [
+          "awthaq/organization/records/ConnectionRecords",
+          "awthaq/organization/records/DomainClaims",
+        ],
+        layer: RecordsOverLibsql,
       },
     ],
   },
