@@ -1,14 +1,21 @@
 // BEH-EA-354 (ADR-EA-054): every AuthEvents capture in a test goes through TestEvents.record.
 // The rule counts real captures per file, from a token scan that ignores comments, string literals and template text
 // (code inside `${}` still counts). A capture is: a `.`/`?.` member access named stream, subscribe, on, onBatch or
-// fromPubSub; a bracket access with one of those names as a literal key; a bare fromPubSub; a destructuring
-// declaration (`const { stream } = ...`) that takes one of the names. A file outside EXEMPT with a capture, an EXEMPT
-// file whose count moved either way, or a stale entry fails the guard.
-// Scope: every test tree (packages/*/test, features, examples) and packages/test/src, the shared test helpers.
+// fromPubSub; a bracket access (`x["stream"]`, `x?.["stream"]`) with one of those names as a literal key; a bare
+// fromPubSub; a destructuring declaration (`const { stream } = ...`) that takes one of the names. `on` and `onBatch`
+// count only in a file that names `AuthEvents` (the typed bus is reached through it), so a `server.on` or `process.on`
+// elsewhere is not a capture. A file outside EXEMPT with a capture, an EXEMPT file whose count moved either way, or a
+// stale entry fails the guard.
+// Scope: every test tree (packages/*/test, features, examples) and packages/test/src, the shared test helpers; build
+// output (`lib`, `dist`, `build`, `out`, `coverage`, `node_modules` and every dot-directory) is never scanned, so a
+// local build cannot fail the guard on one machine only.
 // Limits of a token scan, deliberately not chased with weaker rules: a name held in a variable (`events[key]`),
 // destructuring in a parameter list or an assignment expression, a capture reached through a helper in a file the scan
-// does not cover, and a swap inside an EXEMPT file that leaves its count unchanged. JSX text is lexed as code (a quote
-// there ends at the line end), and a `/` after `}` is read as a division.
+// does not cover (including `on` on a bus handed in from a file that never names `AuthEvents`), and a swap inside an
+// EXEMPT file that leaves its count unchanged. A type-level index (`Bus["stream"]`) reads like the value form and
+// counts. JSX text is lexed as code, so a quote there ends at the line end; a closing tag (`</div>`) is recognised.
+// A `/` after `)`, `]` or `}` is read as a division, so a regular expression literal that starts a statement is missed.
+// A `typeof` access (`typeof AuthEvents.on`) and a destructuring default (`{ a = { stream: 1 } }`) do not count.
 // The sample sources below sit in string literals, which the scan ignores, so this file has no hit of its own.
 import * as fs from "node:fs";
 import * as path from "node:path";
@@ -18,6 +25,8 @@ import { assert, describe, it } from "@effect/vitest";
 const ROOT = fileURLToPath(new URL("../../../", import.meta.url));
 
 const NAMES: ReadonlySet<string> = new Set(["stream", "subscribe", "on", "onBatch", "fromPubSub"]);
+// Names a Node emitter or a browser target has too: counted only in a file that names `AuthEvents`.
+const BUS_ONLY: ReadonlySet<string> = new Set(["on", "onBatch"]);
 const DECLARATIONS: ReadonlySet<string> = new Set(["const", "let", "var"]);
 // After one of these a `/` starts a regular expression, not a division.
 const KEYWORDS: ReadonlySet<string> = new Set([
@@ -86,7 +95,7 @@ const tokenize = (text: string): ReadonlyArray<Token> => {
     } else if (c === "/" && d === "*") {
       const end = text.indexOf("*/", i + 2);
       i = end === -1 ? n : end + 2;
-    } else if (c === "/" && regexAllowed(out[out.length - 1])) {
+    } else if (c === "/" && regexAllowed(out[out.length - 1]) && text.charAt(i - 1) !== "<") {
       // A regular expression literal, closed by an unescaped `/` outside a class; a line end stops a bad guess.
       let inClass = false;
       let j = i + 1;
@@ -127,7 +136,13 @@ const tokenize = (text: string): ReadonlyArray<Token> => {
       i += 1;
       template();
     } else {
-      const punct = text.startsWith("...", i) ? "..." : c === "?" && d === "." ? "?." : c;
+      const punct = text.startsWith("...", i)
+        ? "..."
+        : c === "?" && d === "."
+          ? "?."
+          : (c === "+" || c === "-") && d === c
+            ? c + c
+            : c;
       if (punct === "{") braces.push("{");
       out.push({ kind: "punct", text: punct });
       i += punct.length;
@@ -136,44 +151,68 @@ const tokenize = (text: string): ReadonlyArray<Token> => {
   return out;
 };
 
+// `++` and `--` are postfix whenever a `/` can follow them, so it divides (`i++ / 2`).
 const regexAllowed = (last: Token | undefined): boolean =>
   last === undefined ||
-  (last.kind === "punct" && ![")", "]", "}"].includes(last.text)) ||
+  (last.kind === "punct" && ![")", "]", "}", "++", "--"].includes(last.text)) ||
   (last.kind === "id" && KEYWORDS.has(last.text));
 
 /** The number of real AuthEvents-capture shapes in one source text (see the header for the shapes). */
 const captures = (text: string): number => {
   const t = tokenize(text);
+  const naming = t.some((token) => token.kind === "id" && token.text === "AuthEvents");
   const punct = (k: number, ...texts: ReadonlyArray<string>): boolean => {
     const token = t[k];
     return token !== undefined && token.kind === "punct" && texts.includes(token.text);
   };
-  const named = (k: number): boolean => {
+  const isId = (k: number, ...texts: ReadonlyArray<string>): boolean => {
     const token = t[k];
-    return token !== undefined && token.kind === "id" && NAMES.has(token.text);
+    return (
+      token !== undefined &&
+      token.kind === "id" &&
+      (texts.length === 0 || texts.includes(token.text))
+    );
+  };
+  const counted = (name: string): boolean => NAMES.has(name) && (naming || !BUS_ONLY.has(name));
+  const named = (k: number): boolean => isId(k) && counted(t[k]!.text);
+  // `typeof a.b.c`: a type query, not a read of the bus.
+  const typeQuery = (k: number): boolean => {
+    let start = k - 1;
+    while (punct(start - 1, ".", "?.") && isId(start - 2)) start -= 2;
+    return isId(start - 1, "typeof");
   };
   let count = 0;
   for (let k = 0; k < t.length; k += 1) {
     const token = t[k]!;
     if (punct(k, ".", "?.") && named(k + 1)) {
-      count += 1;
+      if (!typeQuery(k)) count += 1;
     } else if (token.kind === "id" && token.text === "fromPubSub" && !punct(k - 1, ".", "?.")) {
       count += 1;
     } else if (punct(k, "[") && punct(k + 2, "]")) {
       const key = t[k + 1];
-      const before = t[k - 1];
-      const access =
-        before !== undefined &&
-        (before.kind === "id" ? !KEYWORDS.has(before.text) : punct(k - 1, ")", "]"));
-      if (access && key !== undefined && key.kind === "str" && NAMES.has(key.text)) count += 1;
+      const access = isId(k - 1) ? !KEYWORDS.has(t[k - 1]!.text) : punct(k - 1, ")", "]", "?.");
+      if (access && key !== undefined && key.kind === "str" && counted(key.text)) count += 1;
     } else if (token.kind === "id" && DECLARATIONS.has(token.text) && punct(k + 1, "{")) {
-      // A destructuring pattern: a name taken as a key (`{ stream }`, `{ stream: alias }`), at any depth.
+      // A destructuring pattern: a name taken as a key (`{ stream }`, `{ stream: alias }`), at any depth. A default
+      // value (`= ...`) is not part of the pattern: it is skipped up to the `,` or `}` that ends it.
       let depth = 0;
       for (let j = k + 1; j < t.length; j += 1) {
         if (punct(j, "{")) depth += 1;
         else if (punct(j, "}")) depth -= 1;
         if (depth === 0) break;
         if (named(j) && punct(j - 1, "{", ",") && punct(j + 1, ",", "}", ":", "=")) count += 1;
+        if (punct(j, "=")) {
+          let nest = 0;
+          let m = j + 1;
+          for (; m < t.length; m += 1) {
+            if (punct(m, "{", "[", "(")) nest += 1;
+            else if (punct(m, "}", "]", ")")) {
+              if (nest === 0) break;
+              nest -= 1;
+            } else if (nest === 0 && punct(m, ",")) break;
+          }
+          j = m - 1;
+        }
       }
     }
   }
@@ -182,10 +221,20 @@ const captures = (text: string): number => {
 
 const SOURCE = /\.[cm]?[jt]sx?$/;
 
+// Build output and tool caches: gitignored, so present on one machine and not on another.
+const BUILD_OUTPUT: ReadonlySet<string> = new Set([
+  "node_modules",
+  "lib",
+  "dist",
+  "build",
+  "out",
+  "coverage",
+]);
+
 const walk = (dir: string, out: Array<string>): void => {
   if (!fs.existsSync(dir)) return;
   for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
-    if (entry.name === "node_modules" || entry.name === "lib") continue;
+    if (BUILD_OUTPUT.has(entry.name) || entry.name.startsWith(".")) continue;
     const full = path.join(dir, entry.name);
     if (entry.isDirectory()) walk(full, out);
     else if (SOURCE.test(entry.name)) out.push(full);
@@ -242,10 +291,6 @@ const EXEMPT: ReadonlyMap<string, number> = new Map([
   ["features/step-definitions/EventsWorld.ts", 2],
   // An atom-registry subscription, not AuthEvents.
   ["features/step-definitions/ReactSteps.ts", 1],
-  // Node http request and response events (`incoming.on("data")`), not AuthEvents.
-  ["features/step-definitions/HttpErrorSteps.ts", 3],
-  ["packages/ports/test/PinnedHttp.test.ts", 2],
-  ["packages/server/test/BodyLimit.test.ts", 1],
   // The template teaches the typed-subscriber idiom: an `on` handler and a raw subscribe (EVT-examples-1).
   ["examples/plugin-template/test/Template.test.ts", 2],
   // The recorder's own dropped-events test needs a stuck subscriber.
@@ -259,25 +304,41 @@ const EXEMPT: ReadonlyMap<string, number> = new Map([
   ["packages/test/src/RedactionGuard.ts", 1],
 ]);
 
+/** A line that makes a source "a file that names AuthEvents". */
+const BUS = "const bus = AuthEvents;\n";
+
 describe("TestEvents guard (BEH-EA-354)", () => {
   it("captures counts each capture shape once", () => {
     const shapes: ReadonlyArray<readonly [string, number]> = [
       ["const all = yield* events.stream;", 1],
       ["const s = events?.subscribe;", 1],
       ["AuthEvents.on('auth.user.created', (e) => Ref.update(seen, (xs) => [...xs, e]));", 1],
-      ["typed\n  .onBatch(tags, opts, h);", 1],
+      ["const typed = AuthEvents.typed(bus);\ntyped\n  .onBatch(tags, opts, h);", 1],
       ["const s = Stream.fromPubSub(pubsub);", 1],
       ["import { fromPubSub } from 'effect/Stream'; fromPubSub(pubsub);", 2],
       ["const s = events['stream'];", 1],
       ["const s = events[`subscribe`];", 1],
       ["const { stream } = yield* AuthEvents.AuthEvents;", 1],
-      ["const {\n  a,\n  subscribe: sub,\n  nested: { on = noop },\n} = bus;", 2],
+      [`${BUS}const {\n  a,\n  subscribe: sub,\n  nested: { on = noop },\n} = bus;`, 2],
       ["let { stream, subscribe } = bus;", 2],
       ["a.stream; b.subscribe;", 2],
       ["/* c */ events.stream;", 1],
       ["events.stream; // events.stream", 1],
       ["const s = `x ${events.stream} y`;", 1],
-      ["const re = /\"/; events.stream;", 1],
+      ['const re = /"/; events.stream;', 1],
+      // A bracket access through an optional chain.
+      ["const s = events?.['stream'];", 1],
+      ["const s = events?.[`subscribe`];", 1],
+      // A `/` after a postfix `++` or `--` divides, so the capture after it on the line is still seen.
+      ["i++ / 2; events.stream;", 1],
+      ["i-- / 2; events.stream;", 1],
+      // A closing JSX tag is not the start of a regular expression.
+      ["const el = <div>x</div>; events.stream;", 1],
+      // A default value is skipped, what follows it in the pattern is not.
+      ["const { a = { stream: 1 }, subscribe } = bus;", 1],
+      // `on` and `onBatch` count in a file that names AuthEvents, `stream` and `subscribe` in any file.
+      [`${BUS}typed.on('x', h); typed['onBatch'];`, 2],
+      ["req.on('data', f); req.stream; req.subscribe;", 2],
     ];
     for (const [source, expected] of shapes) assert.strictEqual(captures(source), expected, source);
   });
@@ -299,8 +360,26 @@ describe("TestEvents guard (BEH-EA-354)", () => {
       "const x = this.#stream;",
       "export const probe = (events: { stream: unknown }) => events;",
       "const note = `it's ${1} events.stream`; // don't",
+      // Types and defaults: a type query, a default value.
+      "type On = Parameters<typeof AuthEvents.on>; const k = typeof events?.stream;",
+      "const { a = { stream: 1 }, b = [{ on: 2 }] } = bus;",
     ];
-    for (const source of quiet) assert.strictEqual(captures(source), 0, source);
+    // Each stays quiet as it is and in a file that names AuthEvents.
+    for (const source of quiet) {
+      assert.strictEqual(captures(source), 0, source);
+      assert.strictEqual(captures(`${BUS}${source}`), 0, source);
+    }
+  });
+
+  it("captures leaves `on` and `onBatch` of a file that never names AuthEvents alone", () => {
+    const emitters: ReadonlyArray<string> = [
+      "server.on('listening', f); process.on('exit', g); socket.onBatch(h); const { on } = server;",
+      "const e = server['on']; const f = server?.['onBatch'];",
+    ];
+    for (const source of emitters) {
+      assert.strictEqual(captures(source), 0, source);
+      assert.isAbove(captures(`${BUS}${source}`), 0, source);
+    }
   });
 
   it("an exempt file at its exact count passes, one more or one fewer fails", () => {
