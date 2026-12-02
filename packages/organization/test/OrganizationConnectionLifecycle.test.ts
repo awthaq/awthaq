@@ -15,6 +15,7 @@ import * as Organization from "../src/Organization.ts";
 import * as OrganizationActor from "../src/OrganizationActor.ts";
 import * as OrganizationConnectionLifecycle from "../src/OrganizationConnectionLifecycle.ts";
 import * as OrganizationDirectory from "../src/OrganizationDirectory.ts";
+import * as OrganizationLiveGate from "../src/OrganizationLiveGate.ts";
 
 class Refused extends Data.TaggedError("Refused")<{ readonly reason: string }> {}
 class Taken extends Data.TaggedError("Taken")<{ readonly domain: string }> {}
@@ -50,6 +51,11 @@ const suspend = (organizationId: string) =>
     directory.suspend(admin, { organizationId }),
   );
 
+const deleteOrganization = (organizationId: string) =>
+  Effect.flatMap(OrganizationDirectory.OrganizationDirectory, (directory) =>
+    directory.delete(application, { organizationId }),
+  );
+
 /** Whether `organizationId` can claim `domain` now (nobody else holds it). */
 const canClaim = (organizationId: string, domain: string) =>
   Effect.flatMap(DomainClaims.DomainClaims, (claims) =>
@@ -76,6 +82,7 @@ type Needs =
   | DomainClaims.DomainClaims
   | OrganizationConnectionLifecycle.OrganizationConnectionLifecycle
   | OrganizationDirectory.OrganizationDirectory
+  | OrganizationLiveGate.OrganizationLiveGate
   | SqlTransaction.SqlTransaction;
 
 const suite = <E>(leg: string, Live: Layer.Layer<Needs, E>) => {
@@ -226,6 +233,37 @@ const suite = <E>(leg: string, Live: Layer.Layer<Needs, E>) => {
           }),
         ),
     );
+
+    it.effect(
+      "an organization deleted by prepare itself is refused, with no claim held and the write not run",
+      () =>
+        run(
+          Effect.gen(function* () {
+            const lifecycle =
+              yield* OrganizationConnectionLifecycle.OrganizationConnectionLifecycle;
+            const a = yield* makeOrganization("a");
+            const b = yield* makeOrganization("b");
+            let wrote = false;
+            const failure = yield* lifecycle
+              .create(
+                protocol,
+                a.id,
+                Effect.as(deleteOrganization(a.id), {
+                  connectionId: "c1",
+                  domains: ["gone.example"],
+                  write: Effect.sync(() => {
+                    wrote = true;
+                  }),
+                }),
+              )
+              .pipe(Effect.flip);
+            assert.deepStrictEqual(
+              { refusal: failure, canClaim: yield* canClaim(b.id, "gone.example"), wrote },
+              { refusal: new Refused({ reason: GONE }), canClaim: true, wrote: false },
+            );
+          }),
+        ),
+    );
   });
 
   describe(`update (${leg})`, () => {
@@ -342,6 +380,72 @@ const suite = <E>(leg: string, Live: Layer.Layer<Needs, E>) => {
           assert.isTrue(yield* canClaim(b.id, "new.example"));
         }),
       ),
+    );
+
+    // LIVE-03 turns this green: flip in the commit that gates the lifecycle.
+    it.effect.fails(
+      "an organization deleted by prepare itself is refused, with no claim taken and the write not run",
+      () =>
+        run(
+          Effect.gen(function* () {
+            const lifecycle =
+              yield* OrganizationConnectionLifecycle.OrganizationConnectionLifecycle;
+            const a = yield* makeOrganization("a");
+            const b = yield* makeOrganization("b");
+            yield* connect(a.id, "c1", ["old.example"]);
+            let wrote = false;
+            const failure = yield* lifecycle
+              .update(
+                protocol,
+                a.id,
+                Effect.as(deleteOrganization(a.id), {
+                  connectionId: "c1",
+                  domains: ["new.example"],
+                  write: Effect.sync(() => {
+                    wrote = true;
+                  }),
+                }),
+              )
+              .pipe(Effect.flip);
+            assert.deepStrictEqual(
+              { refusal: failure, canClaim: yield* canClaim(b.id, "new.example"), wrote },
+              { refusal: new Refused({ reason: GONE }), canClaim: true, wrote: false },
+            );
+          }),
+        ),
+    );
+
+    // LIVE-03 turns this green: flip in the commit that gates the lifecycle.
+    it.effect.fails(
+      "an organization suspended by prepare itself is refused, with no claim taken and the write not run",
+      () =>
+        run(
+          Effect.gen(function* () {
+            const lifecycle =
+              yield* OrganizationConnectionLifecycle.OrganizationConnectionLifecycle;
+            const a = yield* makeOrganization("a");
+            const b = yield* makeOrganization("b");
+            yield* connect(a.id, "c1", ["old.example"]);
+            let wrote = false;
+            const failure = yield* lifecycle
+              .update(
+                protocol,
+                a.id,
+                Effect.as(suspend(a.id), {
+                  connectionId: "c1",
+                  domains: ["new.example"],
+                  write: Effect.sync(() => {
+                    wrote = true;
+                  }),
+                }),
+              )
+              .pipe(Effect.flip);
+            assert.deepStrictEqual(
+              { refusal: failure, canClaim: yield* canClaim(b.id, "new.example"), wrote },
+              { refusal: new Refused({ reason: GONE }), canClaim: true, wrote: false },
+            );
+          }),
+        ),
     );
   });
 
