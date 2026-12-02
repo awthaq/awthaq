@@ -1306,11 +1306,13 @@ const eventsSuite = (
     it.effect("TIR-008: a failed revoke (unknown id) publishes nothing", () =>
       Effect.gen(function* () {
         const sessions = yield* Sessions.Sessions;
-        const seen = yield* collecting(
-          sessions.revoke(Sessions.SessionId("missing"), "admin").pipe(Effect.ignore),
+        const recording = yield* TestEvents.record((event) =>
+          event._tag.startsWith("auth.session."),
         );
-        assert.deepStrictEqual(seen, []);
+        yield* sessions.revoke(Sessions.SessionId("missing"), "admin").pipe(Effect.ignore);
+        yield* recording.refute(() => true);
       }).pipe(
+        Effect.scoped,
         Effect.provideService(Api.AuthRequestContext, Api.AuthRequestContext.noRequest),
         Effect.provide(layer),
       ),
