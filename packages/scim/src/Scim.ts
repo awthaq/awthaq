@@ -45,9 +45,9 @@ import {
 import {
   Organization,
   OrganizationActor,
-  type OrganizationConnectionLifecycle,
   OrganizationDeletion,
   OrganizationDirectory,
+  type OrganizationLiveGate,
   OrganizationMembers,
   OrganizationTeams,
 } from "@awthaq/organization";
@@ -640,8 +640,8 @@ export const scimExport = DataExport.contribute({
 /** Named so the class's inferred `layer` type can be emitted (TS2883 needs the namespace of the absorbed connection store's requirement in scope). */
 export type ConnectionStoreRequirement = OrganizationDirectory.OrganizationDirectory;
 
-/** Named so the plugin layer's inferred type can be emitted (TS2883 needs the `OrganizationConnectionLifecycle` namespace in scope). */
-export type ConnectionLifecycle = OrganizationConnectionLifecycle.OrganizationConnectionLifecycle;
+/** Named so the plugin layer's inferred type can be emitted (TS2883 needs the `OrganizationLiveGate` namespace in scope). */
+export type ConnectionLiveGate = OrganizationLiveGate.OrganizationLiveGate;
 
 export class Scim extends AuthPlugin.Service<Scim, ScimShape>()("scim", {
   apiVersion: 1,

@@ -16,8 +16,8 @@
 // unknown token gets — nothing reveals which.
 
 import type { Api } from "@awthaq/api";
-import { TenantScoped } from "@awthaq/sql";
-import { OrganizationConnectionLifecycle, OrganizationDirectory } from "@awthaq/organization";
+import { StoreFailure, TenantScoped } from "@awthaq/sql";
+import { OrganizationDirectory, OrganizationLiveGate } from "@awthaq/organization";
 import { SecretHash } from "@awthaq/core";
 import { Hmac } from "@awthaq/ports";
 import * as Context from "effect/Context";
@@ -46,20 +46,8 @@ export class InvalidScimConnection extends Data.TaggedError("InvalidScimConnecti
 
 const invalid = (reason: string) => new InvalidScimConnection({ reason });
 
-/**
- * What the connection lifecycle needs to know about SCIM: it claims no email domain (`taken` is never reached) and
- * only ever creates, so no write says "gone". The lifecycle still gives create its gate, the organization lock and
- * the in-lock re-check, so a deletion that commits meanwhile cannot leave a connection behind (F-04-01).
- */
-const scimProtocol: OrganizationConnectionLifecycle.ConnectionProtocol<
-  InvalidScimConnection,
-  InvalidScimConnection
-> = {
-  protocol: "scim",
-  refuse: invalid,
-  taken: (domain) => invalid(`"${domain}" is taken`),
-  isGone: () => false,
-};
+/** The refusal reason for an organization that does not exist or is suspended: the two read alike. */
+const GONE = "the organization does not exist";
 
 /** What a caller sees of a connection: never the token, never its hash. */
 export interface ScimConnectionView {
@@ -105,42 +93,41 @@ export class ScimConnectionStore extends Context.Service<
   ScimConnectionStoreShape
 >()("awthaq/scim/ScimConnectionStore") {}
 
-/** Requires `ScimRecords`, the exposed `OrganizationConnectionLifecycle`, `SecureRandom` and `Digest`. */
+/**
+ * Requires `ScimRecords`, the exposed `OrganizationDirectory` and `OrganizationLiveGate`, `SecureRandom` and
+ * `Digest`. Create refuses an unknown or suspended organization before a token exists, prepares the token and its
+ * hash outside the lock, and runs only the insert under the organization's live gate (F-04-01, LIVE-02).
+ */
 export const layerStore = Layer.effect(
   ScimConnectionStore,
   Effect.gen(function* () {
     const records = yield* ScimRecords.ScimRecords;
     const random = yield* SecureRandom.SecureRandom;
     const hasher = yield* Digest.Digest;
-    const lifecycle = yield* OrganizationConnectionLifecycle.OrganizationConnectionLifecycle;
+    const directory = yield* OrganizationDirectory.OrganizationDirectory;
+    const liveGate = yield* OrganizationLiveGate.OrganizationLiveGate;
 
     const create: ScimConnectionStoreShape["create"] = (input) =>
-      lifecycle.create(
-        scimProtocol,
-        input.organizationId,
-        Effect.gen(function* () {
-          const id = yield* random.uuidV7();
-          const token = `${TOKEN_PREFIX}${Hmac.toHex(yield* random.randomBytes(32))}`;
-          const tokenHash = yield* SecretHash.digest(hasher, token);
-          return {
-            connectionId: id,
-            domains: [],
-            write: records
-              .createConnection({
-                id,
-                organizationId: input.organizationId,
-                name: input.name.trim(),
-                tokenHash,
-              })
-              .pipe(
-                Effect.map((record) => ({
-                  connection: toView(record),
-                  token: Redacted.make(token),
-                })),
-              ),
-          };
-        }),
-      );
+      Effect.gen(function* () {
+        const active = yield* directory.findActive(input.organizationId);
+        if (Option.isNone(active)) return yield* invalid(GONE);
+        const id = yield* random.uuidV7();
+        const token = `${TOKEN_PREFIX}${Hmac.toHex(yield* random.randomBytes(32))}`;
+        const tokenHash = yield* SecretHash.digest(hasher, token);
+        const inGate = liveGate.child(input.organizationId);
+        const record = yield* inGate(
+          records.createConnection({
+            id,
+            organizationId: input.organizationId,
+            name: input.name.trim(),
+            tokenHash,
+          }),
+        ).pipe(
+          Effect.catchTag("OrganizationLiveGate/Gone", () => Effect.fail(invalid(GONE))),
+          Effect.catchTag("SqlError", StoreFailure.storeUnavailable("ScimConnectionStore.create")),
+        );
+        return { connection: toView(record), token: Redacted.make(token) };
+      });
 
     const list: ScimConnectionStoreShape["list"] = (organizationId) =>
       records.listConnections(organizationId).pipe(Effect.map((rows) => rows.map(toView)));

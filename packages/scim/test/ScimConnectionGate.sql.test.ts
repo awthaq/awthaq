@@ -1,9 +1,9 @@
 // F-04-01 (CONN-F1), Postgres only (skipped without AWTHAQ_POSTGRES_URL): an organization deletion racing a SCIM
 // connection create leaves no connection behind, and the create is refused. The interleaving is forced by what each
-// session waits on (an advisory-lock waiter), not by elapsed time: the deletion takes the organization lock (its
-// order -1 hook) and blocks at the organization-row delete on a latch; the create passes its gate (the deletion is
-// uncommitted); the latch opens only once the create waits on the organization lock, so it must see the committed
-// deletion in the lifecycle's in-lock re-check.
+// session waits on (an advisory-lock waiter), not by elapsed time: the deletion takes the organization's live gate
+// exclusively and blocks at the organization-row delete on a latch; the create passes its early check (the deletion
+// is uncommitted); the latch opens only once the create waits for the gate in shared mode, so it must see the
+// committed deletion in the gate's re-check.
 import { randomInt } from "node:crypto";
 import { OrganizationActor, OrganizationDirectory } from "@awthaq/organization";
 import { Users } from "@awthaq/core";
@@ -67,7 +67,9 @@ describe.skipIf(process.env["AWTHAQ_POSTGRES_URL"] === undefined)(
               const creating = yield* Effect.forkChild(
                 Effect.exit(store.create({ organizationId: org.id, name: "racer" })),
               );
-              yield* Rendezvous.waitForAdvisoryWaiter(`organization_domain_claim:org:${org.id}`);
+              yield* Rendezvous.waitForAdvisoryWaiter(`organization_live:org:${org.id}`, {
+                mode: "shared",
+              });
               yield* latch.release;
               return [yield* Fiber.join(deleting), yield* Fiber.join(creating)] as const;
             }).pipe(Effect.ensuring(latch.release)),
@@ -85,6 +87,55 @@ describe.skipIf(process.env["AWTHAQ_POSTGRES_URL"] === undefined)(
             },
           );
         }).pipe(TestAuth.withoutRequest, Effect.provide(ScimLiveSql("scim_connection_gate_race"))),
+      { timeout: 30_000 },
+    );
+
+    // Green-only: before the gate the deleter waits on the claim lock this create holds and no gate waiter appears.
+    it.live(
+      "a create holding the gate commits, then the deletion that waited at the gate removes the connection",
+      () =>
+        Effect.gen(function* () {
+          const directory = yield* OrganizationDirectory.OrganizationDirectory;
+          const store = yield* ScimConnections.ScimConnectionStore;
+          const org = yield* directory.create(actor, {
+            owner: Users.UserId("owner-hold"),
+            name: "hold",
+            slug: "hold",
+          });
+          const latch = yield* Rendezvous.holdAdvisoryLatch(LATCH_KEY);
+          // The create takes the gate and parks at the connection insert on the latch; the deletion must wait
+          // for the gate (exclusive); only then does the latch open.
+          const [created, deleted] = yield* Rendezvous.withLatchTrigger({
+            name: "scim_hold_latch_connection_insert",
+            table: "scim_connection",
+            event: "INSERT",
+            key: LATCH_KEY,
+          })(
+            Effect.gen(function* () {
+              const creating = yield* Effect.forkChild(
+                Effect.exit(store.create({ organizationId: org.id, name: "holder" })),
+              );
+              yield* Rendezvous.waitForAdvisoryWaiter(LATCH_KEY);
+              const deleting = yield* Effect.forkChild(
+                Effect.exit(directory.delete(actor, { organizationId: org.id })),
+              );
+              yield* Rendezvous.waitForAdvisoryWaiter(`organization_live:org:${org.id}`, {
+                mode: "exclusive",
+              });
+              yield* latch.release;
+              return [yield* Fiber.join(creating), yield* Fiber.join(deleting)] as const;
+            }).pipe(Effect.ensuring(latch.release)),
+          );
+          assert.deepStrictEqual(
+            {
+              create: outcome(created),
+              delete: outcome(deleted),
+              connectionRows: yield* countRows("scim_connection", `"organizationId" = '${org.id}'`),
+            },
+            // The create commits first and the SCIM deletion contribution then removes the row.
+            { create: "ok", delete: "ok", connectionRows: 0 },
+          );
+        }).pipe(TestAuth.withoutRequest, Effect.provide(ScimLiveSql("scim_connection_gate_hold"))),
       { timeout: 30_000 },
     );
   },
