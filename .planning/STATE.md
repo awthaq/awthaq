@@ -4,17 +4,17 @@ milestone: v1.1
 milestone_name: Architecture Deepening, batch 4
 current_phase: 11
 current_phase_name: Live-organization write gate
-status: executing
-stopped_at: Completed 11-07-PLAN.md
-last_updated: "2026-12-02T19:53:49.338Z"
+status: verifying
+stopped_at: Completed 11-08-PLAN.md
+last_updated: "2026-12-02T20:28:57.691Z"
 last_activity: 2026-12-02
 last_activity_desc: Phase 11 execution started
-state_head: dab8974ff1f840e347745ffad9accea15b013306
+state_head: 3f366dca8010a0298e2482399c5dec61bbf6c9f6
 progress:
   total_phases: 7
   completed_phases: 3
   total_plans: 29
-  completed_plans: 28
+  completed_plans: 29
   percent: 43
 ---
 
@@ -31,7 +31,7 @@ See: .planning/PROJECT.md (updated 2026-12-02)
 
 Phase: 11 (Live-organization write gate) — EXECUTING
 Plan: 8 of 8
-Status: Ready to execute
+Status: Phase complete — ready for verification
 Last activity: 2026-12-02 — Phase 11 execution started
 
 Progress: [████░░░░░░] 43%
@@ -88,6 +88,7 @@ Progress: [████░░░░░░] 43%
 | Phase 11 P05 | 15 min | 3 tasks | 7 files |
 | Phase 11 P06 | 25 min | 3 tasks | 5 files |
 | Phase 11 P07 | 35 min | 3 tasks | 10 files |
+| Phase 11 P08 | n/a | 3 tasks | 1 files |
 
 ## Accumulated Context
 
@@ -140,6 +141,7 @@ Recent decisions affecting current work:
 - [Phase 11]: 11-06: option-a chosen at the checkpoint: the SCIM group rename rides in OrganizationTeams.applyRoster (optional name), so BeforeUpdateTeam runs before the gate; memory rename veto now leaves nothing written; answers differ only when a write-time roster refusal and a rename veto both refuse (the rename veto answers)
 - [Phase 11]: 11-07: ADR-EA-041 Decision 10 describes the shipped records pair (withGateShared, withGateExclusive) and cites 11-CENSUS.md for the per-site inventory instead of embedding line numbers
 - [Phase 11]: 11-07: findings F2, F3 and F5 (deadlock and closure-row candidates against organization deletion) stay recorded with their evidence as reasoned, not reproduced; no reorder made
+- [Phase 11]: 11-08: three consecutive full-parallel Postgres runs green (447 files, 6928 passed, 2 expected fail); TenantMiddleware ephemeral-port failure in the first attempt ruled an uncounted infrastructure flake; LIVE-05 shrink not taken; CI confirmation open (no git remote)
 
 ### Pending Todos
 
@@ -165,8 +167,8 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-12-02T19:53:49.201Z
-Stopped at: Completed 11-07-PLAN.md
+Last session: 2026-12-02T20:28:57.323Z
+Stopped at: Completed 11-08-PLAN.md
 Resume file: None
 
 ## Operator Next Steps
