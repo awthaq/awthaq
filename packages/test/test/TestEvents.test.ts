@@ -273,12 +273,34 @@ describe("TestEvents (BEH-EA-354)", () => {
       Effect.gen(function* () {
         const bus = yield* AuthEvents.AuthEvents;
         yield* bus.publish(replay("a"));
-        yield* Effect.yieldNow;
         const read = failureText(yield* Effect.exit(recording.events));
         const refuted = failureText(yield* Effect.exit(recording.refute(() => true)));
         return `${read}\n${refuted}`;
       }),
     ).pipe(Effect.provide(Live)),
+  );
+
+  it.effect("a keep that threw leaves no dead subscription filling: the bus drops nothing", () =>
+    Effect.gen(function* () {
+      const bus = yield* AuthEvents.AuthEvents;
+      const exit = yield* Effect.exit(
+        Effect.scoped(
+          Effect.gen(function* () {
+            yield* TestEvents.record(throwingKeep);
+            // Past the capacity: an unread subscription would make the bus drop for everyone.
+            for (let i = 0; i < AuthEvents.CAPACITY + OVERFLOW; i++) {
+              yield* bus.publish(replay(String(i)));
+            }
+          }),
+        ),
+      );
+      assert.strictEqual(yield* bus.droppedCount, 0);
+      // The close reports the keep defect alone, with no payload.
+      const text = failureText(exit);
+      assert.include(text, "the keep predicate threw while recording");
+      assert.notInclude(text, "dropped");
+      assert.notInclude(text, LEAK);
+    }).pipe(Effect.provide(Live)),
   );
 
   it.effect("waitFor rejects an nth that is not a positive integer without waiting", () =>

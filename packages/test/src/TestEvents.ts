@@ -71,8 +71,9 @@ const describe = (match: Match) =>
  * Records the events `keep` accepts (default all) from now on, in the caller's `Scope`. Fails the scope's close,
  * naming the count, if the bus dropped events while it recorded. The count is bus-global (`droppedCount` is the
  * bus's, not the recording's): an unrelated subscriber that stalls on the same bus fails every recording open at
- * the time. A `keep` that throws ends the drain and is a defect at the recording's next read and at its close,
- * never a silent stop; the defect names the recorder and carries no event data.
+ * the time. A `keep` that throws stops the recording (the drain keeps consuming, so the dead subscription never
+ * stalls the bus) and is a defect at the recording's next read and at its close, never a silent stop; the defect
+ * names the recorder and carries no event data. The close then reports only that defect, not a dropped count.
  */
 export function record(): Effect.Effect<Recording, never, AuthEvents.AuthEvents | Scope.Scope>;
 export function record<E extends AuthEvents.PublishedAny>(
@@ -92,16 +93,22 @@ export function record(keep: (event: AuthEvents.PublishedAny) => boolean = () =>
     const stream = yield* bus.subscribe;
     // Started immediately, the drain has run up to its subscription by the time `record` returns; its wake-up on
     // each publish is what un-polled reads observe.
+    // After a throw the drain keeps consuming and records nothing more: an unread subscription would fill, and the
+    // dropping bus would then drop events for every other subscriber.
     yield* stream.pipe(
       Stream.runForEach((event) =>
-        Effect.try(() => keep(event)).pipe(
-          Effect.flatMap((kept) =>
-            kept ? SubscriptionRef.update(ref, (all) => [...all, event]) : Effect.void,
-          ),
+        Effect.flatMap(Deferred.isDone(broken), (done) =>
+          done
+            ? Effect.void
+            : Effect.try(() => keep(event)).pipe(
+                Effect.flatMap((kept) =>
+                  kept ? SubscriptionRef.update(ref, (all) => [...all, event]) : Effect.void,
+                ),
+                // Only `keep`'s throw is a typed failure here; the thrown value is dropped, it may hold event data.
+                Effect.catch(() => Deferred.succeed(broken, undefined)),
+              ),
         ),
       ),
-      // Only `keep`'s throw is a typed failure here; the thrown value is dropped, it may hold event data.
-      Effect.catch(() => Deferred.succeed(broken, undefined)),
       Effect.forkScoped({ startImmediately: true }),
     );
     const keepThrew = Defects.invariantViolation(
