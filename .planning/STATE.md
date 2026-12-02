@@ -5,16 +5,16 @@ milestone_name: Architecture Deepening, batch 4
 current_phase: 11
 current_phase_name: Live-organization write gate
 status: executing
-stopped_at: Completed 11-04-PLAN.md
-last_updated: "2026-12-02T19:02:20.787Z"
+stopped_at: Completed 11-05-PLAN.md
+last_updated: "2026-12-02T19:17:57.586Z"
 last_activity: 2026-12-02
 last_activity_desc: Phase 11 execution started
-state_head: 217bfd1083fd43fa606401309696e2c19b4d3269
+state_head: d21410085d9eb3558f197452803dbc7507af1222
 progress:
   total_phases: 7
   completed_phases: 3
   total_plans: 29
-  completed_plans: 25
+  completed_plans: 26
   percent: 43
 ---
 
@@ -30,7 +30,7 @@ See: .planning/PROJECT.md (updated 2026-12-02)
 ## Current Position
 
 Phase: 11 (Live-organization write gate) — EXECUTING
-Plan: 5 of 8
+Plan: 6 of 8
 Status: Ready to execute
 Last activity: 2026-12-02 — Phase 11 execution started
 
@@ -85,6 +85,7 @@ Progress: [████░░░░░░] 43%
 | Phase 11 P02 | 13 min | 3 tasks | 16 files |
 | Phase 11 P03 | 8 min | 3 tasks | 5 files |
 | Phase 11 P04 | 10 min | 2 tasks | 9 files |
+| Phase 11 P05 | 15 min | 3 tasks | 7 files |
 
 ## Accumulated Context
 
@@ -132,6 +133,8 @@ Recent decisions affecting current work:
 - [Phase 11]: 11-03: gated member add, invitation create/accept and role create map OrganizationGone to each site's early-check answer (OrganizationNotFound; InvitationNotFound at accept); G1/G4/G5 answer a lock SqlError with a labelled StoreUnavailable, G2 keeps its SqlError defect
 - [Phase 11]: 11-04: connection create and domain-claiming update run under liveGate.child, Gone maps to protocol.refuse; update with domains undefined, refresh and remove stay ungated
 - [Phase 11]: 11-04: SCIM connection create takes the gate directly (early findActive refusal, token and hash outside the lock, only the insert under the gate); update racing a deletion now answers the protocol refusal instead of the write's not-found
+- [Phase 11]: 11-05: team create's roster BeforeAddTeamMember vetoes run before the gated unit with the final team id (createTeam takes an optional id); payload unchanged — No veto hook may run under the live gate (LIVE-04); structural Postgres test proves it, mutation-checked
+- [Phase 11]: 11-05: roster apply always runs under liveGate.child, an empty roster included; team-member add answers a lock SqlError with a labelled StoreUnavailable, team create and roster apply keep their SqlError defect — Orchestrator resolution 3; matches how each site already answered a records outage
 
 ### Pending Todos
 
@@ -157,8 +160,8 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-12-02T19:02:20.544Z
-Stopped at: Completed 11-04-PLAN.md
+Last session: 2026-12-02T19:17:57.459Z
+Stopped at: Completed 11-05-PLAN.md
 Resume file: None
 
 ## Operator Next Steps
