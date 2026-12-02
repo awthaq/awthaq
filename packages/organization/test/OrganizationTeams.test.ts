@@ -271,6 +271,28 @@ describe("OrganizationTeams: create and the quotas", () => {
   );
 });
 
+/**
+ * What a roster `BeforeAddTeamMember` tap sees while `create` runs: the id the team is created with, and whether it
+ * can read a team under that id from inside the tap (a tap has no requirements, so it reads the module with `serviceOption`).
+ */
+const rosterVetoSees = () => {
+  const seen: Array<{ readonly teamId: string; readonly found: boolean }> = [];
+  const tap = OrganizationHooks.BeforeAddTeamMember.tap((input) =>
+    Effect.gen(function* () {
+      const teams = yield* Effect.serviceOption(OrganizationTeams.OrganizationTeams);
+      const found = Option.isNone(teams)
+        ? false
+        : yield* teams.value.find(input.organizationId, input.teamId).pipe(
+            Effect.map(Option.isSome),
+            Effect.orElseSucceed(() => false),
+          );
+      seen.push({ teamId: input.teamId, found });
+      return input;
+    }),
+  );
+  return { seen, tap };
+};
+
 describe("OrganizationTeams: hooks", () => {
   it.effect("a veto on create aborts with the point's id and writes nothing", () =>
     Effect.gen(function* () {
@@ -358,6 +380,23 @@ describe("OrganizationTeams: hooks", () => {
       ),
     );
   });
+
+  // Held until the roster veto moves before team create's transaction (11-CONTEXT [Team-create roster veto]); flip in that commit.
+  it.effect.fails(
+    "a roster veto during create sees the team's id and finds no team under it",
+    () => {
+      const { seen, tap } = rosterVetoSees();
+      return Effect.gen(function* () {
+        const { org, teams } = yield* arrange(["u1"]);
+        const { team } = yield* teams.create(application, {
+          organizationId: org.id,
+          name: "Eng",
+          initialMembers: [userId("u1")],
+        });
+        assert.deepStrictEqual(seen, [{ teamId: team.id, found: false }]);
+      }).pipe(Effect.provide(buildLayer({ teams: teamsOn() }, tap)));
+    },
+  );
 });
 
 describe("OrganizationTeams: the hierarchy", () => {
@@ -887,6 +926,32 @@ describe("OrganizationTeams over SQL", () => {
       assert.strictEqual(failure._tag, "StoreUnavailable");
       assert.strictEqual(yield* countRows(sql, "organization_team"), 0);
     }).pipe(Effect.provide(SqlSystemLive)),
+  );
+
+  // Held until the roster veto moves before team create's transaction (11-CONTEXT [Team-create roster veto]); flip in that commit.
+  it.effect.fails(
+    "a roster veto during create sees the team's id and finds no team under it",
+    () => {
+      const { seen, tap } = rosterVetoSees();
+      return Effect.gen(function* () {
+        const { org, teams } = yield* arrange(["u1"]);
+        const { team } = yield* teams.create(application, {
+          organizationId: org.id,
+          name: "Eng",
+          initialMembers: [userId("u1")],
+        });
+        assert.deepStrictEqual(seen, [{ teamId: team.id, found: false }]);
+      }).pipe(
+        Effect.provide(
+          TestAuth.layer(built, {
+            records: "sql",
+            suite: "organization_OrganizationTeams_rosterVeto",
+            services: Organization.config({ teams: teamsOn() }),
+            taps: tap,
+          }),
+        ),
+      );
+    },
   );
 });
 
