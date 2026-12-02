@@ -670,8 +670,8 @@ export const layerSql = Layer.effect(
      * BEH-EA-285: one transaction that first takes the organization's membership lock, then reads the target,
      * counts the owners and writes. On Postgres the lock is what makes it atomic: under READ COMMITTED two
      * transactions would each count two owners and each remove one. It is transaction-scoped, so inside a caller's
-     * transaction (`OrganizationMembers.remove`'s cascade) it is held until that transaction ends. SQLite already
-     * serializes writers.
+     * transaction (`OrganizationMembers.remove`'s cascade) it is held until that transaction ends when this unit
+     * succeeds; a failed unit rolls back its savepoint and releases the lock. SQLite already serializes writers.
      */
     const lockedForOrganization = <A, E, R>(
       organizationId: string,
