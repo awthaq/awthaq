@@ -5,7 +5,7 @@ slug: "live-organization-write-gate"
 # audit-milestone §5.5 distinguishes NOT-VALIDATED (draft) from PARTIAL (validated + nyquist_compliant: false) (#2117)
 status: draft
 nyquist_compliant: false
-wave_0_complete: false
+wave_0_complete: true
 created: "2026-12-02"
 ---
 
@@ -43,20 +43,20 @@ Filled by the planner per task; requirement-level map from 11-RESEARCH.md:
 
 | Requirement | Behavior | Test Type | Automated Command | File Exists | Status |
 |-------------|----------|-----------|-------------------|-------------|--------|
-| LIVE-01 | `SqlStore.atomicallyShared`: shared holders coexist; shared blocks exclusive and the reverse; held to the outermost end; failure releases; no-op on SQLite | integration (SQLite + Postgres) | `pnpm exec vitest run packages/sql/test/SqlStore.test.ts` plus the Postgres command | ❌ W0 (extend existing) | ⬜ pending |
-| LIVE-01 | `OrganizationLiveGate.child` refuses a gone and a suspended organization, runs the effect when live; `deletion` runs the effect | unit (memory, SQLite) | `pnpm exec vitest run packages/organization/test/OrganizationLiveGate.test.ts` | ❌ W0 | ⬜ pending |
-| LIVE-01 | Each gated kind refuses in-lock with its surface's existing answer | hook-gap cases, memory/SQLite/Postgres | `pnpm exec vitest run packages/organization/test/OrganizationLiveGate.sql.test.ts` plus the Postgres command | ❌ W0 (extend existing) | ⬜ pending |
-| LIVE-01 | Records primitive contract and tenancy classification | contract | `pnpm exec vitest run packages/organization/test/Contract.test.ts` | ✅ (edit) | ⬜ pending |
-| LIVE-01 | Exposed system module count (nine to ten) | unit | `pnpm exec vitest run packages/organization/test/AuthComposition.test.ts` | ✅ (pin change, own commit) | ⬜ pending |
-| LIVE-02 | SCIM connection create refuses unknown and suspended alike, stores nothing; no `scimProtocol` or lifecycle use left | unit + static | `pnpm exec vitest run packages/scim/test/ScimConnectionGate.test.ts`; `! grep -nE "scimProtocol\|OrganizationConnectionLifecycle" packages/scim/src/ScimConnections.ts` | ✅ | ⬜ pending |
-| LIVE-03 | Per-kind races in both interleavings, exact counts, zero `StoreUnavailable`, no deadlock; the two held cases flip | Postgres | Postgres command on the three race files | ❌ W0 (extend existing) | ⬜ pending |
-| LIVE-03 | `waitForAdvisoryWaiter` in `@awthaq/test` tells shared from exclusive waiters | Postgres | Postgres command on its test file | ❌ W0 | ⬜ pending |
-| LIVE-03 | Three consecutive full-parallel Postgres runs | Postgres full | `env -u AWTHAQ_POSTGRES_URL AWTHAQ_TEST_PG_PORT=55435 pnpm test:pg` ×3 | n/a (record summaries) | ⬜ pending |
-| LIVE-04 | Census complete: every insert site gated or exempt with a reason; each gated site calls the gate | script | `bash .planning/phases/11-live-organization-write-gate/11-census-check.sh` | ❌ W0 | ⬜ pending |
-| LIVE-04 | Refusal answers and the early check unchanged | existing pins, unedited | `pnpm exec vitest run packages/organization/test/OrganizationMembers.test.ts packages/organization/test/OrganizationTeams.test.ts packages/organization/test/OrganizationInvitations.test.ts packages/organization/test/OrganizationRoles.test.ts packages/organization/test/ConnectionLifecyclePins.test.ts packages/saml/test/SamlLifecyclePins.test.ts packages/scim` | ✅ | ⬜ pending |
-| LIVE-04 | Roster veto runs before the transaction; a hook cannot read the team | unit | `pnpm exec vitest run packages/organization/test/OrganizationTeams.test.ts` | ❌ W0 (one case) | ⬜ pending |
-| LIVE-04 | ADR-EA-041 Revision 1.8 and behavior revisions | spec | `pnpm spec:verify:strict` | ✅ (edits) | ⬜ pending |
-| LIVE-05 | Finding recorded: shrink not taken, BASE-02 red on both cases | doc check | `grep -n "shrink" .planning/phases/11-live-organization-write-gate/*-SUMMARY.md` | at phase close | ⬜ pending |
+| LIVE-01 | `SqlStore.atomicallyShared`: shared holders coexist; shared blocks exclusive and the reverse; held to the outermost end; failure releases; no-op on SQLite | integration (SQLite + Postgres) | `pnpm exec vitest run packages/sql/test/SqlStore.test.ts` plus the Postgres command | ✅ W0 done (extend existing) | ✅ green |
+| LIVE-01 | `OrganizationLiveGate.child` refuses a gone and a suspended organization, runs the effect when live; `deletion` runs the effect | unit (memory, SQLite) | `pnpm exec vitest run packages/organization/test/OrganizationLiveGate.test.ts` | ✅ W0 done | ✅ green |
+| LIVE-01 | Each gated kind refuses in-lock with its surface's existing answer | hook-gap cases, memory/SQLite/Postgres | `pnpm exec vitest run packages/organization/test/OrganizationLiveGate.sql.test.ts` plus the Postgres command | ✅ W0 done (extend existing) | ✅ green |
+| LIVE-01 | Records primitive contract and tenancy classification | contract | `pnpm exec vitest run packages/organization/test/Contract.test.ts` | ✅ (edit) | ✅ green |
+| LIVE-01 | Exposed system module count (nine to ten) | unit | `pnpm exec vitest run packages/organization/test/AuthComposition.test.ts` | ✅ (pin change, own commit) | ✅ green |
+| LIVE-02 | SCIM connection create refuses unknown and suspended alike, stores nothing; no `scimProtocol` or lifecycle use left | unit + static | `pnpm exec vitest run packages/scim/test/ScimConnectionGate.test.ts`; `! grep -nE "scimProtocol\|OrganizationConnectionLifecycle" packages/scim/src/ScimConnections.ts` | ✅ | ✅ green |
+| LIVE-03 | Per-kind races in both interleavings, exact counts, zero `StoreUnavailable`, no deadlock; the two held cases flip | Postgres | Postgres command on the three race files | ✅ W0 done (extend existing) | ✅ green |
+| LIVE-03 | `waitForAdvisoryWaiter` in `@awthaq/test` tells shared from exclusive waiters | Postgres | Postgres command on its test file | ✅ W0 done | ✅ green |
+| LIVE-03 | Three consecutive full-parallel Postgres runs | Postgres full | `env -u AWTHAQ_POSTGRES_URL AWTHAQ_TEST_PG_PORT=55435 pnpm test:pg` ×3 | n/a (record summaries) | ✅ green |
+| LIVE-04 | Census complete: every insert site gated or exempt with a reason; each gated site calls the gate | script | `bash .planning/phases/11-live-organization-write-gate/11-census-check.sh` | ✅ W0 done | ✅ green |
+| LIVE-04 | Refusal answers and the early check unchanged | existing pins, unedited | `pnpm exec vitest run packages/organization/test/OrganizationMembers.test.ts packages/organization/test/OrganizationTeams.test.ts packages/organization/test/OrganizationInvitations.test.ts packages/organization/test/OrganizationRoles.test.ts packages/organization/test/ConnectionLifecyclePins.test.ts packages/saml/test/SamlLifecyclePins.test.ts packages/scim` | ✅ | ✅ green |
+| LIVE-04 | Roster veto runs before the transaction; a hook cannot read the team | unit | `pnpm exec vitest run packages/organization/test/OrganizationTeams.test.ts` | ✅ W0 done (one case) | ✅ green |
+| LIVE-04 | ADR-EA-041 Revision 1.8 and behavior revisions | spec | `pnpm spec:verify:strict` | ✅ (edits) | ✅ green |
+| LIVE-05 | Finding recorded: shrink not taken, BASE-02 red on both cases | doc check | `grep -n "shrink" .planning/phases/11-live-organization-write-gate/*-SUMMARY.md` | 11-08-SUMMARY.md `## LIVE-05` | ✅ green |
 
 *Status: ⬜ pending · ✅ green · ❌ red · ⚠️ flaky*
 
@@ -92,11 +92,11 @@ Filled by the planner per task; requirement-level map from 11-RESEARCH.md:
 
 ## Wave 0 Requirements
 
-- [ ] `waitForAdvisoryWaiter` (with a `mode` option) in `packages/test/src/Rendezvous.ts` with its own Postgres test, replacing the file-local copies — LIVE-03
-- [ ] Held race cases for every gated kind (hook-gap where a hook exists) committed before any `src` change, `it.effect.fails` with a LIVE-03 comment; gate-held kinds green-only where red-first is not feasible — LIVE-03
-- [ ] `SqlStore.atomicallyShared` cases in `packages/sql/test/SqlStore.test.ts` — LIVE-01
-- [ ] `11-census-check.sh` and the `11-CENSUS.md` skeleton — LIVE-04
-- [ ] Roster-veto timing case in `OrganizationTeams.test.ts` — LIVE-04
+- [x] `waitForAdvisoryWaiter` (with a `mode` option) in `packages/test/src/Rendezvous.ts` with its own Postgres test, replacing the file-local copies — LIVE-03
+- [x] Held race cases for every gated kind (hook-gap where a hook exists) committed before any `src` change, `it.effect.fails` with a LIVE-03 comment; gate-held kinds green-only where red-first is not feasible — LIVE-03
+- [x] `SqlStore.atomicallyShared` cases in `packages/sql/test/SqlStore.test.ts` — LIVE-01
+- [x] `11-census-check.sh` and the `11-CENSUS.md` skeleton — LIVE-04
+- [x] Roster-veto timing case in `OrganizationTeams.test.ts` — LIVE-04
 
 ---
 
@@ -104,8 +104,8 @@ Filled by the planner per task; requirement-level map from 11-RESEARCH.md:
 
 | Behavior | Requirement | Why Manual | Test Instructions |
 |----------|-------------|------------|-------------------|
-| CI confirmation on the Debian `postgres:16` image | LIVE-03 | No git remote; hosted CI unavailable | Record "CI confirmation open" with the three local `pnpm test:pg` summaries, as Phases 8 and 10 did |
-| Lock-order proof matches the code | LIVE-04 | Judgement over the census and ADR text | Read the ADR-EA-041 Revision 1.8 lock order against `11-CENSUS.md` before the spec commit |
+| CI confirmation on the Debian `postgres:16` image | LIVE-03 | No git remote; hosted CI unavailable | Record "CI confirmation open" with the three local `pnpm test:pg` summaries, as Phases 8 and 10 did. **Result: CI confirmation open (no git remote); the three local full-parallel runs (447 files, 6928 passed, 2 expected fail, 1 skipped; BDD 1581 passed, 44 skipped) are in `11-08-SUMMARY.md`.** |
+| Lock-order proof matches the code | LIVE-04 | Judgement over the census and ADR text | Read the ADR-EA-041 Revision 1.8 lock order against `11-CENSUS.md` before the spec commit. **Result: done in 11-07 (lock order `G < C < K_inv < K_mem/K_own < K_role < K_team` read against the census lock order and its ten Q4 points).** |
 
 ---
 
