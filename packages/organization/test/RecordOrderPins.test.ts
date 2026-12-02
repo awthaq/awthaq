@@ -17,11 +17,7 @@ const A = "019a8f00-0000-7000-8000-000000000001";
 const B = "019a8f00-0000-7000-8000-000000000002";
 const C = "019a8f00-0000-7000-8000-000000000003";
 
-const connection = (
-  id: string,
-  organizationId: string,
-  domain: string,
-): ConnectionRecords.ConnectionInput => ({
+const connection = (id: string, organizationId: string): ConnectionRecords.ConnectionInput => ({
   id,
   organizationId,
   kind: "oidc",
@@ -31,7 +27,6 @@ const connection = (
   clientId: "client-1",
   clientSecret: Redacted.make("provider-secret"),
   scopes: ["openid", "email"],
-  emailDomains: [domain],
 });
 
 const compositions = {
@@ -50,14 +45,12 @@ for (const [mode, Live] of Object.entries(compositions)) {
     it.effect("ConnectionRecords.listByOrganization: time first, then id, ascending", () =>
       Effect.gen(function* () {
         const records = yield* ConnectionRecords.ConnectionRecords;
-        yield* records.create(connection(X, "org-pin", "x.example"));
+        yield* records.create(connection(X, "org-pin"));
         yield* TestClock.adjust("1 millis");
-        yield* records.create(connection(C, "org-pin", "c.example"));
-        yield* records.create(connection(A, "org-pin", "a.example"));
-        yield* records.create(connection(B, "org-pin", "b.example"));
-        yield* records.create(
-          connection("019a8f00-0000-7000-8000-000000000007", "org-other", "other.example"),
-        );
+        yield* records.create(connection(C, "org-pin"));
+        yield* records.create(connection(A, "org-pin"));
+        yield* records.create(connection(B, "org-pin"));
+        yield* records.create(connection("019a8f00-0000-7000-8000-000000000007", "org-other"));
         const listed = yield* records.listByOrganization("org-pin");
         assert.deepStrictEqual(
           listed.map((row) => row.id),
