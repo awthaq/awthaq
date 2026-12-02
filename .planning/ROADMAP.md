@@ -152,7 +152,7 @@ Plans:
   3. The Phase 8 race tests pass on Postgres for every gated child kind with exact outcome counts and zero `StoreUnavailable` across three consecutive full-parallel Postgres runs.
   4. A census records every operation as gated or exempt (cascade deletes, erasure, connection remove, reads); refusal answers per surface and the early check before veto hooks (BEH-EA-287) are unchanged; ADR-EA-041 is revised with the lock order and a per-backend guarantee table (memory stays sequential only).
   5. If the Phase 8 race did not go red, the phase shrinks to the SCIM tidy-up (LIVE-02) and the finding is recorded (LIVE-05); LIVE-01 and LIVE-03 then close as "not needed" with the measurement as evidence.
-**Plans**: 3/8 plans executed
+**Plans**: 4/8 plans executed
 
 Plans:
 **Wave 1**
@@ -163,7 +163,7 @@ Plans:
 
 **Wave 3** *(blocked on Wave 2 completion; run sequentially in one checkout)*
 - [x] 11-03-PLAN.md — LIVE-01/LIVE-03 member add, invitation create and accept, role create through the gate; their held cases flipped
-- [ ] 11-04-PLAN.md — LIVE-01/LIVE-02 connection lifecycle create and domain-claiming update through the gate; SCIM connection create on the gate directly; pins re-pointed
+- [x] 11-04-PLAN.md — LIVE-01/LIVE-02 connection lifecycle create and domain-claiming update through the gate; SCIM connection create on the gate directly; pins re-pointed
 
 **Wave 4** *(blocked on 11-03)*
 - [ ] 11-05-PLAN.md — LIVE-01/LIVE-03/LIVE-04 roster veto before team create's unit, team create, team-member add and roster apply through the gate; structural no-veto-under-gate test
@@ -226,7 +226,7 @@ Phases execute in numeric order: 8 → 9 → 10 → 11 → 12 → 13 → 14
 | 8. Baseline and go/no-go measurements | v1.1 | 7/7 | Complete    | 2026-12-01 |
 | 9. Event recorder | v1.1 | 6/6 | Complete    | 2026-12-02 |
 | 10. DomainClaims as the only email-domain index | v1.1 | 8/8 | Complete    | 2026-12-02 |
-| 11. Live-organization write gate | v1.1 | 3/8 | In Progress | - |
+| 11. Live-organization write gate | v1.1 | 4/8 | In Progress | - |
 | 12. Tenancy catalogue | v1.1 | 0/0 | Not started | - |
 | 13. One declared order per Records listing | v1.1 | 0/0 | Not started | - |
 | 14. Credentials one-call resolution (droppable) | v1.1 | 0/0 | Not started | - |

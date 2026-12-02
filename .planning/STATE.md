@@ -5,16 +5,16 @@ milestone_name: Architecture Deepening, batch 4
 current_phase: 11
 current_phase_name: Live-organization write gate
 status: executing
-stopped_at: Completed 11-03-PLAN.md
-last_updated: "2026-12-02T18:52:28.096Z"
+stopped_at: Completed 11-04-PLAN.md
+last_updated: "2026-12-02T19:02:20.787Z"
 last_activity: 2026-12-02
 last_activity_desc: Phase 11 execution started
-state_head: fbd868f2771c814cd1ef2bb288193b6aaa8542e3
+state_head: 217bfd1083fd43fa606401309696e2c19b4d3269
 progress:
   total_phases: 7
   completed_phases: 3
   total_plans: 29
-  completed_plans: 24
+  completed_plans: 25
   percent: 43
 ---
 
@@ -30,7 +30,7 @@ See: .planning/PROJECT.md (updated 2026-12-02)
 ## Current Position
 
 Phase: 11 (Live-organization write gate) — EXECUTING
-Plan: 4 of 8
+Plan: 5 of 8
 Status: Ready to execute
 Last activity: 2026-12-02 — Phase 11 execution started
 
@@ -84,6 +84,7 @@ Progress: [████░░░░░░] 43%
 | Phase 11 P01 | 11 min | 3 tasks | 8 files |
 | Phase 11 P02 | 13 min | 3 tasks | 16 files |
 | Phase 11 P03 | 8 min | 3 tasks | 5 files |
+| Phase 11 P04 | 10 min | 2 tasks | 9 files |
 
 ## Accumulated Context
 
@@ -129,6 +130,8 @@ Recent decisions affecting current work:
 - [Phase 11]: 11-02: the live-gate lock key organization_live:org:<id> is built only in OrganizationRecords; OrganizationLiveGate depends on OrganizationRecords only (no layer cycle with the directory)
 - [Phase 11]: 11-02: gone and suspended organizations give one OrganizationGone (tag OrganizationLiveGate/Gone); lock/transaction SqlError passes through, the liveness read's outage is the records' StoreUnavailable
 - [Phase 11]: 11-03: gated member add, invitation create/accept and role create map OrganizationGone to each site's early-check answer (OrganizationNotFound; InvitationNotFound at accept); G1/G4/G5 answer a lock SqlError with a labelled StoreUnavailable, G2 keeps its SqlError defect
+- [Phase 11]: 11-04: connection create and domain-claiming update run under liveGate.child, Gone maps to protocol.refuse; update with domains undefined, refresh and remove stay ungated
+- [Phase 11]: 11-04: SCIM connection create takes the gate directly (early findActive refusal, token and hash outside the lock, only the insert under the gate); update racing a deletion now answers the protocol refusal instead of the write's not-found
 
 ### Pending Todos
 
@@ -154,8 +157,8 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-12-02T18:52:28.000Z
-Stopped at: Completed 11-03-PLAN.md
+Last session: 2026-12-02T19:02:20.544Z
+Stopped at: Completed 11-04-PLAN.md
 Resume file: None
 
 ## Operator Next Steps
