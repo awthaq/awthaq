@@ -2,7 +2,8 @@
 // The rule counts real captures per file, from a token scan that ignores comments, string literals and template text
 // (code inside `${}` still counts). A capture is: a `.`/`?.` member access named stream, subscribe, on, onBatch or
 // fromPubSub; a bracket access (`x["stream"]`, `x?.["stream"]`) with one of those names as a literal key; a bare
-// fromPubSub; a destructuring declaration (`const { stream } = ...`) that takes one of the names. `on` and `onBatch`
+// fromPubSub; a destructuring declaration (`const { stream } = ...`) that takes one of the names, bare or as a string
+// key (`{ "stream": s }`, `{ ["on"]: h }`). `on` and `onBatch`
 // count only in a file that names `AuthEvents` (the typed bus is reached through it), so a `server.on` or `process.on`
 // elsewhere is not a capture. A file outside EXEMPT with a capture, an EXEMPT file whose count moved either way, or a
 // stale entry fails the guard.
@@ -12,9 +13,11 @@
 // only and no tracked source is hidden. Any other directory (`build`, `out`, a dot-directory) and every file, hidden
 // or not, is scanned.
 // Limits of a token scan, deliberately not chased with weaker rules: a name held in a variable (`events[key]`),
-// destructuring in a parameter list or an assignment expression, a capture reached through a helper in a file the scan
-// does not cover (including `on` on a bus handed in from a file that never names `AuthEvents`), and a swap inside an
-// EXEMPT file that leaves its count unchanged. A type-level index (`Bus["stream"]`) reads like the value form and
+// destructuring in a parameter list or an assignment expression, a capture reached through a helper whose consumer
+// never names `AuthEvents` (the helper, in any file, builds the handler API without a capture shape, as in
+// `export const typed = AuthEvents.typed(registry)`, and the consumer calls `typed.on(...)` or takes a bus it was
+// handed: that file counts 0), and a swap inside an EXEMPT file that leaves its count unchanged. An aliased import
+// (`import { AuthEvents as AE }`) still names `AuthEvents`, so `AE.on(...)` counts. A type-level index (`Bus["stream"]`) reads like the value form and
 // counts. JSX text is lexed as code, so a quote there ends at the line end; a closing tag (`</div>`) is recognised.
 // A `/` after `)`, `]` or `}` is read as a division, so a regular expression literal that starts a statement is missed.
 // A `typeof` access (`typeof AuthEvents.on`) and a destructuring default (`{ a = { stream: 1 } }`) do not count.
@@ -204,6 +207,18 @@ const captures = (text: string): number => {
         else if (punct(j, "}")) depth -= 1;
         if (depth === 0) break;
         if (named(j) && punct(j - 1, "{", ",") && punct(j + 1, ",", "}", ":", "=")) count += 1;
+        // The same key written as a string (`{ "stream": s }`) or a computed literal (`{ ["on"]: h }`).
+        const key = t[j]!;
+        if (key.kind === "str" && counted(key.text)) {
+          if (punct(j - 1, "{", ",") && punct(j + 1, ":")) count += 1;
+          else if (
+            punct(j - 2, "{", ",") &&
+            punct(j - 1, "[") &&
+            punct(j + 1, "]") &&
+            punct(j + 2, ":")
+          )
+            count += 1;
+        }
         if (punct(j, "=")) {
           let nest = 0;
           let m = j + 1;
@@ -332,6 +347,14 @@ describe("TestEvents guard (BEH-EA-354)", () => {
       ["const el = <div>x</div>; events.stream;", 1],
       // A default value is skipped, what follows it in the pattern is not.
       ["const { a = { stream: 1 }, subscribe } = bus;", 1],
+      // A string or computed-literal key in a pattern, plain and nested; a default value hides its keys.
+      ['const { "stream": s } = bus;', 1],
+      [`${BUS}const { ["on"]: h, nested: { 'onBatch': b } } = bus;`, 2],
+      ["const { a = { 'stream': 1 }, 'subscribe': sub } = bus;", 1],
+      // An aliased import still names AuthEvents. A typed helper without a capture shape counts 0, and so does its
+      // consumer (a documented limit).
+      ["import { AuthEvents as AE } from 'x'; AE.on('t', h);", 1],
+      ["export const typed = AuthEvents.typed(registry);", 0],
       // `on` and `onBatch` count in a file that names AuthEvents, `stream` and `subscribe` in any file.
       [`${BUS}typed.on('x', h); typed['onBatch'];`, 2],
       ["req.on('data', f); req.stream; req.subscribe;", 2],
@@ -352,6 +375,7 @@ describe("TestEvents guard (BEH-EA-354)", () => {
       "const [first] = items; const second = items['other'];",
       "const t = ['stream', 'on'];",
       "const { other } = bus; const { a: stream } = bus;",
+      "const { a: 'stream', b: ['on'] } = bus; const x = { 'stream': 1, ['on']: 2 };",
       "const all = [...stream];",
       "const x = this.#stream;",
       "export const probe = (events: { stream: unknown }) => events;",
@@ -371,6 +395,7 @@ describe("TestEvents guard (BEH-EA-354)", () => {
     const emitters: ReadonlyArray<string> = [
       "server.on('listening', f); process.on('exit', g); socket.onBatch(h); const { on } = server;",
       "const e = server['on']; const f = server?.['onBatch'];",
+      "const { 'on': h, ['onBatch']: b } = server; typed.on('x', h);",
     ];
     for (const source of emitters) {
       assert.strictEqual(captures(source), 0, source);
