@@ -43,7 +43,7 @@ Full phase detail: `.planning/milestones/v1.0-ROADMAP.md`. Requirements: `.plann
 - Decimal phases (9.1, 9.2): Urgent insertions (marked with INSERTED)
 
 - [x] **Phase 8: Baseline and go/no-go measurements** - Recorded gate baseline, the C3 race and C6 outage measured, collation probed, listing and capture-site censuses taken, lock order drafted; no `src` change (completed 2026-12-01)
-- [ ] **Phase 9: Event recorder** - One `AuthEvents` recorder in `@awthaq/test` beside `TestMailbox`, adopted by every site the census marks "adopt", with a guard against new hand-written captures
+- [x] **Phase 9: Event recorder** - One `AuthEvents` recorder in `@awthaq/test` beside `TestMailbox`, adopted by every site the census marks "adopt", with a guard against new hand-written captures (completed 2026-12-02)
 - [ ] **Phase 10: DomainClaims as the only email-domain index** - `UNIQUE(domain, protocol)` first, then `Sso` routes through a lifecycle read side and the OIDC and SAML domain tables are dropped
 - [ ] **Phase 11: Live-organization write gate** - Organization child writes and SCIM run under one shared advisory gate that deletion takes exclusively (shrinks to the SCIM tidy-up if the Phase 8 race stays green)
 - [ ] **Phase 12: Tenancy catalogue** - One catalogue in `@awthaq/sql` validates declarations and derives coverage; `Auth.make` only maps its violations
@@ -90,7 +90,7 @@ Plans:
   2. Every site marked "adopt" in the BASE-05 table uses the recorder; `features/step-definitions/shared/EventCapture.ts` is removed or only re-exports it; exempt sites (including `core/test/AuthEvents.test.ts`, the recorder's own oracle) stay hand-written.
   3. A guard fails when a new hand-written capture appears outside the exempt list, and a test pins the subscribe-timing guarantee and goes red under a recorded mutation of the recorder.
   4. The AdminWorld scenarios that broke under a plain-fork recorder in v1.0 pass unedited three runs in a row, and ADR-EA-054 is revised (Revision and Change History together) to name the recorder.
-**Plans**: 6/6 plans executed
+**Plans**: 6/6 plans complete
 
 Plans:
 **Wave 1**
@@ -177,7 +177,7 @@ Phases execute in numeric order: 8 → 9 → 10 → 11 → 12 → 13 → 14
 | Phase | Milestone | Plans Complete | Status | Completed |
 |-------|-----------|----------------|--------|-----------|
 | 8. Baseline and go/no-go measurements | v1.1 | 7/7 | Complete    | 2026-12-01 |
-| 9. Event recorder | v1.1 | 6/6 | In Progress | - |
+| 9. Event recorder | v1.1 | 6/6 | Complete    | 2026-12-02 |
 | 10. DomainClaims as the only email-domain index | v1.1 | 0/0 | Not started | - |
 | 11. Live-organization write gate | v1.1 | 0/0 | Not started | - |
 | 12. Tenancy catalogue | v1.1 | 0/0 | Not started | - |
