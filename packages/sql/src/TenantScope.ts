@@ -20,7 +20,8 @@
 // `Auth.make` exposes the declarations as `auth.tenancy`; `enableRls({ plugins: auth.tenancy })`
 // covers declared Partitioned tables, and Derived tables through their parent's policy. Keyed
 // (organization-id) tables are covered on request (`includeKeyed`). A witnessed cross-tenant
-// statement lifts the policies for itself (`TenantScoped.lift`).
+// statement lifts the policies for itself (`TenantScoped.lift`). The covered tables are
+// `TenancyCatalogue.coverage`; the setting the policies read is `TenantScoped.TENANT_SETTING`.
 //
 // Which tables: the *partitioned* tables (sessions, verification tokens and
 // reservations, the audit log). `users` and `accounts` are the global identity
@@ -36,32 +37,13 @@
 import { SqlTransaction, Tenant } from "@awthaq/ports";
 import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";
-import * as CoreTables from "./CoreTables.ts";
 import { isPlain } from "./internal/Identifier.ts";
 import * as TenancyCatalogue from "./TenancyCatalogue.ts";
 import * as TenantScoped from "./TenantScoped.ts";
 
-/** The setting the policies read; `withTenant` writes it. */
-export const TENANT_SETTING = TenantScoped.TENANT_SETTING;
-
-/** Per-user, per-request tables that partition by tenant: the catalogue's partitioned tables (`CoreTables`). */
-export const partitionedTables: typeof CoreTables.partitionedTables = CoreTables.partitionedTables;
-
-/** The global identity directory (DRS-005): unique across tenants, RLS only on request; the catalogue's directory tables (`CoreTables`). */
-export const directoryTables: typeof CoreTables.directoryTables = CoreTables.directoryTables;
-
-/** One plugin table and how it relates to the tenant: what `auth.tenancy` lists (the catalogue's). */
-export type DeclaredTable = TenancyCatalogue.DeclaredTable;
-
-/** What `enableRls` takes (the catalogue's `CoverageOptions`). */
-export type RlsOptions = TenancyCatalogue.CoverageOptions;
-
 const POLICY = "awthaq_tenant";
 
-/** What one covered table's policy compares (the catalogue's). */
-export type Coverage = TenancyCatalogue.Coverage;
-
-const UNSET = `NULLIF(current_setting('${TENANT_SETTING}', true), '') IS NULL`;
+const UNSET = `NULLIF(current_setting('${TenantScoped.TENANT_SETTING}', true), '') IS NULL`;
 
 /** Identifiers reach DDL text, so every one is validated here (`Auth.make` validated them already). */
 const identifier = (name: string) => {
@@ -71,11 +53,8 @@ const identifier = (name: string) => {
 
 const usingExpression = (cover: TenancyCatalogue.Coverage) =>
   cover.kind === "column"
-    ? `${UNSET} OR ${identifier(cover.column)} = current_setting('${TENANT_SETTING}', true)`
+    ? `${UNSET} OR ${identifier(cover.column)} = current_setting('${TenantScoped.TENANT_SETTING}', true)`
     : `${UNSET} OR EXISTS (SELECT 1 FROM ${identifier(cover.parent)} p WHERE p.${identifier(cover.parentKey)} = ${identifier(cover.table)}.${identifier(cover.via)})`;
-
-/** Pure: the tables `enableRls(options)` covers (the catalogue's `coverage`). */
-export const coverage = TenancyCatalogue.coverage;
 
 /**
  * Enables (and forces) tenant RLS. Idempotent — safe to run on every deploy — and
@@ -165,7 +144,7 @@ export const withTenant =
         pg: () =>
           SqlTransaction.transactional(sql)(
             Effect.andThen(
-              sql`SELECT set_config(${TENANT_SETTING}, ${tenantId}, true)`,
+              sql`SELECT set_config(${TenantScoped.TENANT_SETTING}, ${tenantId}, true)`,
               Effect.provideService(scoped, TenantScoped.InRlsScope, true),
             ),
           ),

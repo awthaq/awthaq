@@ -3,8 +3,8 @@
 // The one declared list of the tables core owns. It is a classification, not a schema (ADR-EA-004):
 // no column names, types, defaults, indexes or DDL live here; `test/CoreTables.test.ts` compares the
 // list with what the migrations really create instead. Rows are in migration-creation order and that
-// order is a contract (`TenantScope.partitionedTables`, the order `enableRls` issues DDL, the order
-// `LaggingReplica` copies in), so no view ever sorts. Adding a core table is one row here plus its
+// order is a contract (`CoreTables.partitionedTables`, the order `TenancyCatalogue.coverage` returns
+// and `enableRls` issues DDL, the order `LaggingReplica` copies in), so no view ever sorts. Adding a core table is one row here plus its
 // migration, and the drift guard fails otherwise. The sealed view is `CoreSealedColumns`, never a
 // second list of sealed columns.
 

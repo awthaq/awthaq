@@ -3,6 +3,7 @@
 // `Auth.make`; this file pins the catalogue's own order, details and empty inputs.
 import { assert, describe, it } from "@effect/vitest";
 import * as TenancyCatalogue from "../src/TenancyCatalogue.ts";
+import * as TenantScope from "../src/TenantScope.ts";
 import * as TenantScoped from "../src/TenantScoped.ts";
 
 type Tables = Readonly<Record<string, TenantScoped.TableDeclaration>>;
@@ -210,6 +211,14 @@ describe("TenancyCatalogue exports", () => {
       "coverage",
       "declared",
       "violations",
+    ]);
+  });
+
+  it("TenantScope keeps only enableRls, disableRls and withTenant", () => {
+    assert.deepStrictEqual(Object.keys(TenantScope).sort(), [
+      "disableRls",
+      "enableRls",
+      "withTenant",
     ]);
   });
 });
