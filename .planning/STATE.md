@@ -25,7 +25,7 @@ progress:
 See: .planning/PROJECT.md (updated 2026-12-02)
 
 **Core value:** Composition is checked by the compiler: a missing plugin, port or duplicate slot is a compile error, not a runtime surprise.
-**Current focus:** Phase 11 — Live-organization write gate
+**Current focus:** Phase 12 — Tenancy catalogue
 
 ## Current Position
 
@@ -130,7 +130,7 @@ Recent decisions affecting current work:
 - [Phase 10]: 10-08: spec Effective Date moves with Revision and Change History; BEH-EA-318 race list reads update, refresh, remove, saveSession
 - [Phase 10]: correction to the 10-06 note: the shipped `create_organization_domain_claim` backfill has no JOIN, so a real upgrade gives an orphan OIDC domain row a claim and the OIDC drop refuses it (`claim whose connection is gone`, operator remedy in the message and changeset); SAML orphan rows never get a claim and are discarded with the table. Nothing is deleted automatically
 - [Phase 10]: code review: Sso's OIDC email leg goes through `oidc.discover` (a dangling claim routes nowhere, as SAML), updates read `domainsOf` before the write; deferred `SamlRecords.refresh` removal (public API) and a batched `domainsOf` for `list`
-- [Phase 10]: work is on branch `gsd/phase-10` (user's choice 2026-12-02: phase branches, the user merges to `main`); Phase 11 stacks on it as `gsd/phase-11` until `gsd/phase-10` is merged
+- [Phase 10]: work is on branch `gsd/phase-10` (user's choice 2026-12-02: phase branches, the user merges to `main`); Phase 11 stacks on it as `gsd/phase-11` until `gsd/phase-10` is merged; Phase 12 stacks on `gsd/phase-11` (merge order 10, 11, 12)
 - [Phase 11]: 11-01: race harness lives once in @awthaq/test Rendezvous; per-kind Kind scenarios shared by hook-gap and interleaving cases; held cases flip in the gate commits
 - [Phase 11]: 11-02: the live-gate lock key organization_live:org:<id> is built only in OrganizationRecords; OrganizationLiveGate depends on OrganizationRecords only (no layer cycle with the directory)
 - [Phase 11]: 11-02: gone and suspended organizations give one OrganizationGone (tag OrganizationLiveGate/Gone); lock/transaction SqlError passes through, the liveness read's outage is the records' StoreUnavailable
@@ -142,6 +142,7 @@ Recent decisions affecting current work:
 - [Phase 11]: 11-06: option-a chosen at the checkpoint: the SCIM group rename rides in OrganizationTeams.applyRoster (optional name), so BeforeUpdateTeam runs before the gate; memory rename veto now leaves nothing written; answers differ only when a write-time roster refusal and a rename veto both refuse (the rename veto answers)
 - [Phase 11]: 11-07: ADR-EA-041 Decision 10 describes the shipped records pair (withGateShared, withGateExclusive) and cites 11-CENSUS.md for the per-site inventory instead of embedding line numbers
 - [Phase 11]: 11-07: findings F2, F3 and F5 (deadlock and closure-row candidates against organization deletion) stay recorded with their evidence as reasoned, not reproduced; no reorder made
+- [Phase 11]: code review (3 iterations): a nested gated unit that fails releases the shared lock with its savepoint — documented and pinned on Postgres, no caller catches and keeps writing, no lock hoist; latch helper no longer hangs; lock tests ordered by signals
 - [Phase 11]: 11-08: three consecutive full-parallel Postgres runs green (447 files, 6928 passed, 2 expected fail); TenantMiddleware ephemeral-port failure in the first attempt ruled an uncounted infrastructure flake; LIVE-05 shrink not taken; CI confirmation open (no git remote)
 
 ### Pending Todos
@@ -152,7 +153,8 @@ None yet.
 
 - [Phase 8 baseline]: `pnpm format:check` and `pnpm knip` exit 1 on the untouched tree because of untracked tool directories (`.codex/`, `.claude/`, `.reports/`); compare gates against `08-BASELINE.md`, not against exit 0. Do not "fix" knip by adding `@awthaq/core` to sql (cycle)
 - [Phase 8 baseline]: phase-close counts in `08-BASELINE.md` predate the two WR-01 control cases (+2 passed on Postgres, +2 skipped on SQLite, all in `OrganizationLiveGate.sql.test.ts`)
-- [Phase 11]: two held `it.effect.fails` race cases in `OrganizationLiveGate.sql.test.ts` turn green under LIVE-03; the unheld controls prove the hook is reached
+- [Phase 11 follow-up]: F1 (`saml_sp_key`, `saml_session`, `organization_active_context` ungated), F2/F5 (deadlock candidates: `removeTeam`, erasure order vs deletion) and F3 (`moveTeam` closure race) recorded in `11-CENSUS.md`, not fixed; deferred review IN-02 (10/50 ms offsets in `SqlStore.test.ts` overlap cases)
+- [Phase 11]: `11-census-check.sh` matches lock sites by line number: an edit above a lock site needs the census cites re-pointed (happened once after the review fixes)
 - [Phase 13]: ORD-02 covers 9 unordered listings (not 4); `WebhookRecords.ts` `localeCompare` (:560, :800) and the `kid` tie-break in `SigningKeyRecords.findCurrent` are flagged
 - [Phase 14]: RES-01 flips the held `it.fails` case in `packages/web/test/Session.test.ts` (BASE-03); cause is `Effect.option` at `Session.ts:110`
 - [Phase 11-13]: Hosted CI may be unavailable (no git remote); record "CI confirmation open" with the local Debian `postgres:16` run, as Phase 8 did
@@ -168,7 +170,7 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-12-02T20:28:57.323Z
+Last session: 2026-12-02T21:03:25.766Z
 Stopped at: Phase 11 complete, ready to plan Phase 12
 Resume file: None
 
