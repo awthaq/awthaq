@@ -6,6 +6,7 @@
 import { SqlTransaction } from "@awthaq/ports";
 import * as SqliteClient from "@effect/sql-sqlite-node/SqliteClient";
 import { assert, describe, it } from "@effect/vitest";
+import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Ref from "effect/Ref";
 import * as SqlClient from "effect/sql/SqlClient";
@@ -383,18 +384,31 @@ describe("SqlStore.atomicallyShared", () => {
     () =>
       Effect.gen(function* () {
         const t = yield* setup;
+        const holding = yield* Deferred.make<void>();
+        const queued = yield* Deferred.make<void>();
         const holder = SqlStore.atomicallyShared(
           t.sql,
           "probe:a",
         )(
-          Effect.sleep("100 millis").pipe(
+          Deferred.succeed(holding, undefined).pipe(
+            Effect.andThen(Deferred.await(queued)),
             Effect.andThen(SqlStore.atomicallyShared(t.sql, "probe:a")(t.note("holder:nested"))),
           ),
         );
-        const excluder = Effect.sleep("20 millis").pipe(
+        const excluder = Deferred.await(holding).pipe(
           Effect.andThen(SqlStore.atomically(t.sql, "probe:a")(t.note("excluder:in"))),
         );
-        yield* Effect.all([holder, excluder], { concurrency: "unbounded" }).pipe(
+        // On Postgres the nested request waits until the excluder really is queued (a failure here means it was
+        // not); SQLite has no lock to queue on, its excluder just waits for the client.
+        const excluderQueued = Deferred.await(holding).pipe(
+          Effect.andThen(
+            t.onPg
+              ? Rendezvous.waitForAdvisoryWaiter("probe:a", { mode: "exclusive" })
+              : Effect.void,
+          ),
+          Effect.andThen(Deferred.succeed(queued, undefined)),
+        );
+        yield* Effect.all([holder, excluder, excluderQueued], { concurrency: "unbounded" }).pipe(
           Effect.timeout("5 seconds"),
         );
         assert.deepStrictEqual(yield* Ref.get(t.log), ["holder:nested", "excluder:in"]);

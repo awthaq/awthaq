@@ -16,17 +16,28 @@ const KEY = "probe:rv";
 const exclusive = "SELECT pg_advisory_xact_lock(hashtextextended('probe:rv', 0))";
 const shared = "SELECT pg_advisory_xact_lock_shared(hashtextextended('probe:rv', 0))";
 
-/** A transaction that takes `statement` and holds until `release`; resolves once it holds the lock (or, for a requester, once it is about to wait). */
+/**
+ * A transaction that takes `statement` and holds until `release`. `held` resolves once the statement returned (the
+ * lock is granted), so a test waits on it instead of on elapsed time; a requester that queues behind a holder never
+ * resolves it before the holder lets go, so a test waits for that one with `waitForAdvisoryWaiter`.
+ */
 const session = (statement: string) =>
   Effect.gen(function* () {
     const sql = yield* SqlClient.SqlClient;
+    const held = yield* Deferred.make<void>();
     const release = yield* Deferred.make<void>();
     const fiber = yield* Effect.forkChild(
       SqlTransaction.transactional(sql)(
-        Effect.andThen(sql.unsafe(statement), Deferred.await(release)),
+        sql
+          .unsafe(statement)
+          .pipe(
+            Effect.andThen(Deferred.succeed(held, undefined)),
+            Effect.andThen(Deferred.await(release)),
+          ),
       ).pipe(Effect.orDie),
     );
     return {
+      held: Effect.raceFirst(Deferred.await(held), Fiber.join(fiber)),
       release: Deferred.succeed(release, undefined).pipe(Effect.andThen(Fiber.join(fiber))),
     };
   });
@@ -39,7 +50,7 @@ describe.skipIf(process.env["AWTHAQ_POSTGRES_URL"] === undefined)(
       () =>
         Effect.gen(function* () {
           const holder = yield* session(exclusive);
-          yield* Effect.sleep("100 millis");
+          yield* holder.held;
           const waiter = yield* session(shared);
           yield* Rendezvous.waitForAdvisoryWaiter(KEY, { mode: "shared" });
           const asExclusive = yield* Rendezvous.waitForAdvisoryWaiter(KEY, {
@@ -57,7 +68,7 @@ describe.skipIf(process.env["AWTHAQ_POSTGRES_URL"] === undefined)(
       () =>
         Effect.gen(function* () {
           const holder = yield* session(shared);
-          yield* Effect.sleep("100 millis");
+          yield* holder.held;
           const waiter = yield* session(exclusive);
           yield* Rendezvous.waitForAdvisoryWaiter(KEY, { mode: "exclusive" });
           const asShared = yield* Rendezvous.waitForAdvisoryWaiter(KEY, { mode: "shared" }).pipe(
@@ -76,7 +87,7 @@ describe.skipIf(process.env["AWTHAQ_POSTGRES_URL"] === undefined)(
       () =>
         Effect.gen(function* () {
           const holder = yield* session(exclusive);
-          yield* Effect.sleep("100 millis");
+          yield* holder.held;
           const first = yield* session(shared);
           yield* Rendezvous.waitForAdvisoryWaiter(KEY, { mode: "shared" });
           const second = yield* session(shared);
