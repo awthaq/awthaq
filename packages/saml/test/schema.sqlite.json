@@ -309,29 +309,6 @@
           "primaryKey": false
         }
       ],
-      "organization_oauth_connection_domain": [
-        {
-          "name": "domain",
-          "type": "text",
-          "notNull": true,
-          "hasDefault": false,
-          "primaryKey": false
-        },
-        {
-          "name": "connectionId",
-          "type": "text",
-          "notNull": true,
-          "hasDefault": false,
-          "primaryKey": false
-        },
-        {
-          "name": "organizationId",
-          "type": "text",
-          "notNull": true,
-          "hasDefault": false,
-          "primaryKey": false
-        }
-      ],
       "organization_org": [
         {
           "name": "id",
@@ -873,15 +850,6 @@
           "organizationId"
         ],
         "unique": true,
-        "partial": false
-      },
-      {
-        "name": "organization_oauth_connection_domain_connection_id",
-        "table": "organization_oauth_connection_domain",
-        "columns": [
-          "connectionId"
-        ],
-        "unique": false,
         "partial": false
       },
       {
