@@ -37,8 +37,7 @@ const countRows = (table: string, where: string) =>
 describe.skipIf(process.env["AWTHAQ_POSTGRES_URL"] === undefined)(
   "SCIM user provisioning racing organization deletion (real Postgres, LIVE-03)",
   () => {
-    // LIVE-03 turns this green: flip it.effect.fails to it.effect in the same commit as the gate for this kind.
-    it.effect.fails(
+    it.effect(
       "a provisioning parked in BeforeAddMember while the organization is deleted leaves no user, membership or mapping, and is refused",
       () => {
         // `first` = the provisioning is past its liveness check, `second` = the deletion has committed.

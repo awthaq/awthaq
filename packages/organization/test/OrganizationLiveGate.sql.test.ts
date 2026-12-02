@@ -47,8 +47,7 @@ const countRows = (table: string, where: string) =>
 describe.skipIf(process.env["AWTHAQ_POSTGRES_URL"] === undefined)(
   "organization child writes racing organization deletion (real Postgres, BASE-02, go/no-go for LIVE-01/03)",
   () => {
-    // LIVE-03 turns this green: flip it.effect.fails to it.effect in the same commit as the gate.
-    it.effect.fails(
+    it.effect(
       "member-create parked past its liveness check while the organization is deleted leaves no member row and is refused",
       () => {
         // The meetings are made before the layer so the hook closes over them: `first` = the create is past its check,
@@ -457,8 +456,7 @@ const hookGap =
   };
 
 describe("organization child writes racing organization deletion: the hook gap per kind (SQLite under pnpm test, Postgres under pnpm test:pg, LIVE-03)", () => {
-  // LIVE-03 turns this green: flip it.effect.fails to it.effect in the same commit as the gate for this kind.
-  it.effect.fails(
+  it.effect(
     "member add parked in BeforeAddMember while the organization is deleted leaves no member row and is refused",
     hookGap(member, "organization_LiveGate_twin_member"),
     { timeout: 30_000 },
@@ -605,8 +603,7 @@ describe.skipIf(process.env["AWTHAQ_POSTGRES_URL"] === undefined)(
   () => {
     // Team-member add has no deletion-holds case: it blocks on the deleted team row, not at an advisory waiter before
     // the gate (plan 11-05 proves it green only; roster apply is covered by it).
-    // LIVE-03 turns this green: flip it.live.fails to it.live in the same commit as the gate for this kind.
-    it.live.fails(
+    it.live(
       "member add while the deletion holds the gate: the create waits, then is refused, and no row is left",
       deletionHoldsGate(member, "member"),
       { timeout: 30_000 },
@@ -633,8 +630,7 @@ describe.skipIf(process.env["AWTHAQ_POSTGRES_URL"] === undefined)(
       { timeout: 30_000 },
     );
 
-    // LIVE-03 turns this green: flip it.live.fails to it.live in the same commit as the gate for this kind.
-    it.live.fails(
+    it.live(
       "member add while the create holds the gate: the deletion waits, and the cascade removes the row",
       createHoldsGate(member, "member"),
       { timeout: 30_000 },
