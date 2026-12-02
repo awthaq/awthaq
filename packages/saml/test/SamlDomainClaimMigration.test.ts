@@ -20,10 +20,14 @@ const named = (suffix: string) => {
 };
 const organizationClaims = named("create_organization_domain_claim");
 const samlBackfill = named("claim_saml_connection_domains");
+const uniquePerProtocol = named("organization_domain_claim_unique_domain_protocol");
 
-/** Every migration but the two this release adds: the database as it was before it. */
+/** Every migration but the two this release adds (and the unique index over the claim table they create): the database as it was before it. */
 const before = all.filter(
-  (migration) => migration !== organizationClaims && migration !== samlBackfill,
+  (migration) =>
+    migration !== organizationClaims &&
+    migration !== samlBackfill &&
+    migration !== uniquePerProtocol,
 );
 
 const seed = (rows: {

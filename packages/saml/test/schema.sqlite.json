@@ -784,6 +784,16 @@
         "partial": false
       },
       {
+        "name": "organization_domain_claim_domain_protocol",
+        "table": "organization_domain_claim",
+        "columns": [
+          "domain",
+          "protocol"
+        ],
+        "unique": true,
+        "partial": false
+      },
+      {
         "name": "organization_domain_claim_organization_id",
         "table": "organization_domain_claim",
         "columns": [

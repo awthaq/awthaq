@@ -20,7 +20,8 @@
     "organization_org_home_region",
     "organization_oauth_connection",
     "organization_org_suspended_at",
-    "create_organization_domain_claim"
+    "create_organization_domain_claim",
+    "organization_domain_claim_unique_domain_protocol"
   ],
   "schema": {
     "tables": {
@@ -577,6 +578,16 @@
           "connectionId"
         ],
         "unique": false,
+        "partial": false
+      },
+      {
+        "name": "organization_domain_claim_domain_protocol",
+        "table": "organization_domain_claim",
+        "columns": [
+          "domain",
+          "protocol"
+        ],
+        "unique": true,
         "partial": false
       },
       {

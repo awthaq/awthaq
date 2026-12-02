@@ -486,4 +486,40 @@ export const organizationMigrations: Migrations.Migrations = [
       yield* sql`INSERT INTO organization_domain_owner (domain, "organizationId") SELECT DISTINCT domain, "organizationId" FROM organization_domain_claim`;
     }),
   },
+  // DOM-01 (BEH-EA-317): one protocol routes a domain to one connection of an organization. The stored claims
+  // cannot hold such a duplicate through the stores, so this expects to pass; when one exists it FAILS naming it
+  // rather than choose, because which connection keeps the route is the operator's decision. Nothing is deleted.
+  {
+    name: "organization_domain_claim_unique_domain_protocol",
+    up: Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      const rows = yield* sql<{
+        readonly domain: string;
+        readonly protocol: string;
+        readonly connectionId: string;
+      }>`SELECT c.domain, c.protocol, c."connectionId" FROM organization_domain_claim c JOIN (SELECT domain, protocol FROM organization_domain_claim GROUP BY domain, protocol HAVING COUNT(*) > 1) d ON d.domain = c.domain AND d.protocol = c.protocol`;
+      // Grouped and sorted here, by code unit, never by SQL `ORDER BY` (BASE-06: collation differs per database).
+      const groups = new Map<string, { domain: string; protocol: string; ids: Array<string> }>();
+      for (const row of rows) {
+        const key = JSON.stringify([row.domain, row.protocol]);
+        const group = groups.get(key) ?? { domain: row.domain, protocol: row.protocol, ids: [] };
+        group.ids.push(row.connectionId);
+        groups.set(key, group);
+      }
+      if (groups.size > 0) {
+        const named = [...groups.values()]
+          .toSorted((a, b) =>
+            a.domain + "\0" + a.protocol < b.domain + "\0" + b.protocol ? -1 : 1,
+          )
+          .map(
+            (group) => `${group.domain} (${group.protocol}): ${group.ids.toSorted().join(", ")}`,
+          );
+        return yield* Defects.invariantViolation(
+          "organization.domainClaimDuplicate",
+          `awthaq/organization: these email domains are claimed twice over one protocol (BEH-EA-317): ${named.join("; ")}. Keep one connection per domain and protocol, remove the domain from the others, then migrate again`,
+        );
+      }
+      yield* sql`CREATE UNIQUE INDEX organization_domain_claim_domain_protocol ON organization_domain_claim (domain, protocol)`;
+    }),
+  },
 ];
