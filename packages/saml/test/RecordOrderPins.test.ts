@@ -30,7 +30,6 @@ const input = (id: string, organizationId: string): SamlRecords.NewConnection =>
   idpCertificates: [
     { pem: idp.cert, fingerprint: idp.fingerprint, notBefore: NOT_BEFORE, notAfter: NOT_AFTER },
   ],
-  emailDomains: [],
   trustsEmail: false,
 });
 
