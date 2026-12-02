@@ -5,16 +5,16 @@ milestone_name: Architecture Deepening, batch 4
 current_phase: 10
 current_phase_name: DomainClaims as the only email-domain index
 status: executing
-stopped_at: Phase 9 complete, ready to plan Phase 10
-last_updated: "2026-12-02T13:47:41.946Z"
+stopped_at: Completed 10-01-PLAN.md
+last_updated: "2026-12-02T13:57:19.858Z"
 last_activity: 2026-12-02
-last_activity_desc: Phase 9 complete, transitioned to Phase 10
-state_head: 1e322c2d821caa40853f62a52e792b3bb2cbb9f8
+last_activity_desc: Phase 10 execution started
+state_head: 61b901bc6293687369fecfe60fe1a261b04ae835
 progress:
   total_phases: 7
   completed_phases: 2
   total_plans: 21
-  completed_plans: 13
+  completed_plans: 14
   percent: 29
 ---
 
@@ -29,10 +29,10 @@ See: .planning/PROJECT.md (updated 2026-12-02)
 
 ## Current Position
 
-Phase: 10 (DomainClaims as the only email-domain index) — READY TO EXECUTE
-Plan: Not started
+Phase: 10 (DomainClaims as the only email-domain index) — EXECUTING
+Plan: 2 of 8
 Status: Ready to execute
-Last activity: 2026-12-02 — Phase 9 complete, transitioned to Phase 10
+Last activity: 2026-12-02 — Phase 10 execution started
 
 Progress: [███░░░░░░░] 29%
 
@@ -72,6 +72,7 @@ Progress: [███░░░░░░░] 29%
 | Phase 09 P04 | 12 min | 2 tasks | 4 files |
 | Phase 09 P05 | 3 min | 3 tasks | 7 files |
 | Phase 09 P06 | 25 min | 3 tasks | 5 files |
+| Phase 10 P01 | 7 min | 2 tasks | 9 files |
 
 ## Accumulated Context
 
@@ -101,6 +102,7 @@ Recent decisions affecting current work:
 - [Phase 09]: 09-05: typed-recording cases read fields off the narrowed waitFor event; the old _tag if-guards are dropped so a wrong tag fails rather than skips its field checks
 - [Phase 09]: 09-06: the capture guard keeps the nine BASE-05 exempt files at exact counts (equality, stale entries are offenders); the spec states the recorder under BEH-EA-354 and ADR-EA-054 only, no BEH-EA-359
 - [Phase 09]: code review: the guard became a token scan (comments/strings ignored, `on`/`onBatch` only in files naming `AuthEvents`, `.gitignore`d build output skipped), 12 EXEMPT entries incl. `packages/test/src/RedactionGuard.ts` (push-only, no recorder push hook); a throwing `keep` fails every read/wait/refute/close and the drain keeps consuming; `nth` must be a positive integer (both recorders); BEH-EA-354 Rev 1.19, traceability 1.98
+- [Phase 10]: 10-01: same-organization same-protocol duplicate check runs after the foreign-owner loop so a foreign domain is still named first; migration organization_domain_claim_unique_domain_protocol fails naming duplicates and deletes nothing
 
 ### Pending Todos
 
@@ -126,8 +128,8 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-12-02T01:38:29.000Z
-Stopped at: Phase 9 complete, ready to plan Phase 10
+Last session: 2026-12-02T13:57:19.791Z
+Stopped at: Completed 10-01-PLAN.md
 Resume file: None
 
 ## Operator Next Steps

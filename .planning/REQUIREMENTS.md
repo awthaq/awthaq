@@ -28,7 +28,7 @@ Every phase keeps the v1.0 discipline: pins and red tests commit before any `src
 
 ### DomainClaims as the only email-domain index (C2)
 
-- [ ] **DOM-01**: The claim table enforces `UNIQUE(domain, protocol)` through a migration with a pre-check, proven by a same-organization duplicate test red first on memory, SQLite and Postgres
+- [x] **DOM-01**: The claim table enforces `UNIQUE(domain, protocol)` through a migration with a pre-check, proven by a same-organization duplicate test red first on memory, SQLite and Postgres
 - [ ] **DOM-02**: `OrganizationConnectionLifecycle` exposes a read side (route a domain to its connections and protocols; list a connection's domains) and `Sso` routes through it without importing `DomainClaims`
 - [ ] **DOM-03**: OIDC and SAML connection records stop storing domains; `organization_oauth_connection_domain` and `saml_connection_domain` are dropped by later migrations in their own plugin ledgers, each after an idempotent re-backfill and a verification query that fails the migration instead of losing a route
 - [ ] **DOM-04**: Caller-visible answers are unchanged: `ConnectionDomainTaken`/`SamlDomainTaken`, refusal names the first foreign domain in input order, `emailDomains` read back ascending, uniform `SsoNotFound`, `preferred` wins; the v1.0 Postgres lifecycle race tests pass unedited
@@ -115,7 +115,7 @@ Which phases cover which requirements. Updated during roadmap creation.
 | EVT-02 | Phase 9 | Complete |
 | EVT-03 | Phase 9 | Complete |
 | EVT-04 | Phase 9 | Complete |
-| DOM-01 | Phase 10 | Pending |
+| DOM-01 | Phase 10 | Complete |
 | DOM-02 | Phase 10 | Pending |
 | DOM-03 | Phase 10 | Pending |
 | DOM-04 | Phase 10 | Pending |
