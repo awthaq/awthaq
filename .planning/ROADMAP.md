@@ -116,7 +116,17 @@ Plans:
   3. OIDC and SAML connection records no longer store domains: `organization_oauth_connection_domain` and `saml_connection_domain` are dropped by later migrations in their own plugin ledgers, each after an idempotent re-backfill and a verification query that fails the migration rather than lose a route.
   4. Caller-visible answers are unchanged: `ConnectionDomainTaken` and `SamlDomainTaken`, refusal naming the first foreign domain in input order, `emailDomains` read back ascending, uniform `SsoNotFound`, `preferred` winning; the v1.0 opposite-order and update-vs-remove Postgres race tests pass unedited.
   5. Tenancy declarations, `schema.sqlite.json` snapshots and composition tests reflect the dropped tables, BEH-EA-317/318 and ADR-EA-023/040 are revised, and the phase is confirmed on the Debian `postgres:16` CI image.
-**Plans**: TBD
+**Plans:** 8 plans
+
+Plans:
+- [ ] 10-01-PLAN.md — One connection per domain and protocol: red duplicate cases, `claim` check and backstop, `UNIQUE(domain, protocol)` migration with pre-check (wave 1)
+- [ ] 10-02-PLAN.md — Lifecycle read side `routes`/`domainsOf`, `previous` input removed, domain races moved to the lifecycle suite (wave 2)
+- [ ] 10-03-PLAN.md — Sso discovery pins (multi-`@`), `emailDomainOf`, Sso and both store discovers through `routes`, boundary assertion (wave 3)
+- [ ] 10-04-PLAN.md — OIDC connection records without domains; views composed through `domainsOf` (wave 4)
+- [ ] 10-05-PLAN.md — SAML connection records without domains; `SamlConnectionView`, email trust through `domainsOf` (wave 4)
+- [ ] 10-06-PLAN.md — Organization ledger drops `organization_oauth_connection_domain` after re-backfill and two-way verification; `domainRows` key removed in its own commit (wave 5)
+- [ ] 10-07-PLAN.md — Saml ledger drops `saml_connection_domain` the same way; DomainClaims header states the one index (wave 6)
+- [ ] 10-08-PLAN.md — BEH-EA-317/318, ADR-EA-023/040, models and traceability revised; phase-close gates and full local Postgres run (wave 7)
 **Research**: needed. Parity-assertion migrations on both dialects, whether expand/contract is warranted (default: one release, pre-1.0 and unpublished), view composition for `emailDomains`, the `Sso` protocol vocabulary (`"oauth"` in claims vs `"oidc"` in `SsoProtocol`); discovery of suspended organizations stays unchanged and DOM-04 pins today's answer.
 
 ### Phase 11: Live-organization write gate
