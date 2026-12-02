@@ -1,4 +1,4 @@
-// BEH-EA-317 (DOM-01, phase 10): upgrading a database whose claim table may hold the same domain twice over one
+// BEH-EA-317 (DOM-01 and DOM-03, phase 10): upgrading a database whose claim table may hold the same domain twice over one
 // protocol in one organization. The `UNIQUE (domain, protocol)` migration names every such duplicate and changes
 // nothing (which connection keeps the route is the operator's call); on a clean table it creates the index.
 import { Auth, Migrations } from "@awthaq/core";
@@ -18,8 +18,9 @@ const named = (suffix: string) => {
 };
 const uniquePerProtocol = named("organization_domain_claim_unique_domain_protocol");
 
-/** Every migration but the one this release adds: the database as it was before it. */
-const before = all.filter((migration) => migration !== uniquePerProtocol);
+/** The migrations that precede `migration` in the ledger: the database as it was before it. */
+const beforeOf = (migration: (typeof all)[number]) => all.slice(0, all.indexOf(migration));
+const before = beforeOf(uniquePerProtocol);
 
 const insertClaim = (
   domain: string,
@@ -34,6 +35,7 @@ const insertClaim = (
   });
 
 const upgrade = Migrations.run([uniquePerProtocol], { table: "upgrade_organization" });
+const dropOauthDomains = named("drop_organization_oauth_connection_domain");
 
 const claimCount = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
@@ -97,5 +99,166 @@ describe("the UNIQUE(domain, protocol) migration", () => {
       yield* insertClaim("acme.example", "c1", "oauth");
       assert.strictEqual(yield* claimCount, 1);
     }).pipe(Effect.provide(TestSql.layer("organization_DomainClaimUniqueEmpty"))),
+  );
+});
+
+// DOM-03: the OIDC domain table is dropped only once the claims answer exactly the routes it stored.
+const dropUpgrade = Migrations.run([dropOauthDomains], { table: "upgrade_organization" });
+
+const insertConnection = (id: string, organizationId: string) =>
+  Effect.gen(function* () {
+    const sql = yield* SqlClient.SqlClient;
+    const at = "2026-01-01T00:00:00.000Z";
+    yield* sql`INSERT INTO organization_oauth_connection (id, "organizationId", kind, name, "clientId", scopes, "createdAt", "updatedAt") VALUES (${id}, ${organizationId}, 'oidc', 'x', 'client', 'openid', ${at}, ${at})`;
+  });
+
+const insertDomainRow = (domain: string, connectionId: string, organizationId: string) =>
+  Effect.gen(function* () {
+    const sql = yield* SqlClient.SqlClient;
+    yield* sql`INSERT INTO organization_oauth_connection_domain (domain, "connectionId", "organizationId") VALUES (${domain}, ${connectionId}, ${organizationId})`;
+  });
+
+const claimsOf = Effect.gen(function* () {
+  const sql = yield* SqlClient.SqlClient;
+  const rows = yield* sql<{
+    readonly domain: string;
+    readonly connectionId: string;
+    readonly protocol: string;
+    readonly organizationId: string;
+  }>`SELECT domain, "connectionId", protocol, "organizationId" FROM organization_domain_claim`;
+  return rows
+    .map((row) => `${row.domain}|${row.connectionId}|${row.protocol}|${row.organizationId}`)
+    .toSorted();
+});
+
+const ownersOf = Effect.gen(function* () {
+  const sql = yield* SqlClient.SqlClient;
+  const rows = yield* sql<{
+    readonly domain: string;
+    readonly organizationId: string;
+  }>`SELECT domain, "organizationId" FROM organization_domain_owner`;
+  return rows.map((row) => `${row.domain}|${row.organizationId}`).toSorted();
+});
+
+const domainTableExists = Effect.gen(function* () {
+  const sql = yield* SqlClient.SqlClient;
+  return Exit.isSuccess(
+    yield* Effect.exit(sql`SELECT 1 FROM organization_oauth_connection_domain`),
+  );
+});
+
+describe("dropping organization_oauth_connection_domain", () => {
+  it.effect("keeps a consistent store as it is, and the table is gone", () =>
+    Effect.gen(function* () {
+      yield* Migrations.run(beforeOf(dropOauthDomains));
+      yield* insertConnection("c1", "org-1");
+      yield* insertDomainRow("b.example", "c1", "org-1");
+      yield* insertDomainRow("a.example", "c1", "org-1");
+      yield* insertClaim("b.example", "c1", "oauth");
+      yield* insertClaim("a.example", "c1", "oauth");
+      yield* dropUpgrade;
+      assert.deepStrictEqual(yield* claimsOf, [
+        "a.example|c1|oauth|org-1",
+        "b.example|c1|oauth|org-1",
+      ]);
+      assert.deepStrictEqual(yield* ownersOf, ["a.example|org-1", "b.example|org-1"]);
+      assert.isFalse(yield* domainTableExists);
+    }).pipe(Effect.provide(TestSql.layer("organization_DropOauthDomainsConsistent"))),
+  );
+
+  it.effect("re-claims a stored domain whose claim and owner are missing", () =>
+    Effect.gen(function* () {
+      yield* Migrations.run(beforeOf(dropOauthDomains));
+      yield* insertConnection("c1", "org-1");
+      yield* insertDomainRow("acme.example", "c1", "org-1");
+      yield* dropUpgrade;
+      assert.deepStrictEqual(yield* claimsOf, ["acme.example|c1|oauth|org-1"]);
+      assert.deepStrictEqual(yield* ownersOf, ["acme.example|org-1"]);
+      assert.isFalse(yield* domainTableExists);
+    }).pipe(Effect.provide(TestSql.layer("organization_DropOauthDomainsBackfilled"))),
+  );
+
+  it.effect(
+    "fails naming the domain and connection when another organization owns the domain, drops nothing, and migrates once it is released",
+    () =>
+      Effect.gen(function* () {
+        yield* Migrations.run(beforeOf(dropOauthDomains));
+        yield* insertConnection("c1", "org-1");
+        yield* insertDomainRow("acme.example", "c1", "org-1");
+        yield* insertClaim("acme.example", "c9", "saml", "org-2");
+        const outcome = String(yield* Effect.exit(dropUpgrade));
+        assert.include(outcome, "acme.example -> c1 (no claim)");
+        assert.include(outcome, "BEH-EA-317");
+        assert.include(outcome, "organization.oauthDomainRouteMismatch");
+        assert.isTrue(yield* domainTableExists);
+        assert.deepStrictEqual(yield* claimsOf, ["acme.example|c9|saml|org-2"]);
+        assert.deepStrictEqual(yield* ownersOf, ["acme.example|org-2"]);
+        const sql = yield* SqlClient.SqlClient;
+        yield* sql`DELETE FROM organization_domain_claim WHERE "connectionId" = 'c9'`;
+        yield* sql`DELETE FROM organization_domain_owner WHERE "organizationId" = 'org-2'`;
+        yield* dropUpgrade;
+        assert.deepStrictEqual(yield* claimsOf, ["acme.example|c1|oauth|org-1"]);
+        assert.isFalse(yield* domainTableExists);
+      }).pipe(Effect.provide(TestSql.layer("organization_DropOauthDomainsClash"))),
+  );
+
+  it.effect("fails naming an oauth claim that no stored domain backs", () =>
+    Effect.gen(function* () {
+      yield* Migrations.run(beforeOf(dropOauthDomains));
+      yield* insertClaim("ghost.example", "c-ghost", "oauth");
+      const outcome = String(yield* Effect.exit(dropUpgrade));
+      assert.include(outcome, "ghost.example -> c-ghost (claim without a stored domain)");
+      assert.isTrue(yield* domainTableExists);
+    }).pipe(Effect.provide(TestSql.layer("organization_DropOauthDomainsExtraClaim"))),
+  );
+
+  it.effect("drops a stored domain whose connection row is gone, claiming nothing for it", () =>
+    Effect.gen(function* () {
+      yield* Migrations.run(beforeOf(dropOauthDomains));
+      yield* insertDomainRow("orphan.example", "c-gone", "org-1");
+      yield* dropUpgrade;
+      assert.deepStrictEqual(yield* claimsOf, []);
+      assert.deepStrictEqual(yield* ownersOf, []);
+      assert.isFalse(yield* domainTableExists);
+    }).pipe(Effect.provide(TestSql.layer("organization_DropOauthDomainsOrphanRow"))),
+  );
+
+  it.effect("migrates an empty domain table", () =>
+    Effect.gen(function* () {
+      yield* Migrations.run(beforeOf(dropOauthDomains));
+      yield* dropUpgrade;
+      assert.isFalse(yield* domainTableExists);
+    }).pipe(Effect.provide(TestSql.layer("organization_DropOauthDomainsEmpty"))),
+  );
+
+  it.effect("names the offenders sorted by domain, whatever the insertion order", () =>
+    Effect.gen(function* () {
+      yield* Migrations.run(beforeOf(dropOauthDomains));
+      yield* insertConnection("c1", "org-1");
+      yield* insertDomainRow("zeta.example", "c1", "org-1");
+      yield* insertDomainRow("alpha.example", "c1", "org-1");
+      yield* insertClaim("zeta.example", "c8", "saml", "org-2");
+      yield* insertClaim("alpha.example", "c9", "saml", "org-2");
+      const outcome = String(yield* Effect.exit(dropUpgrade));
+      assert.include(outcome, "alpha.example -> c1");
+      assert.include(outcome, "zeta.example -> c1");
+      assert.isBelow(outcome.indexOf("alpha.example"), outcome.indexOf("zeta.example"));
+    }).pipe(Effect.provide(TestSql.layer("organization_DropOauthDomainsOrdering"))),
+  );
+
+  it.effect("one lost route among several fails the whole migration and inserts nothing", () =>
+    Effect.gen(function* () {
+      yield* Migrations.run(beforeOf(dropOauthDomains));
+      yield* insertConnection("c1", "org-1");
+      yield* insertDomainRow("a.example", "c1", "org-1");
+      yield* insertDomainRow("b.example", "c1", "org-1");
+      yield* insertDomainRow("c.example", "c1", "org-1");
+      yield* insertClaim("b.example", "c9", "saml", "org-2");
+      const outcome = String(yield* Effect.exit(dropUpgrade));
+      assert.include(outcome, "b.example -> c1");
+      assert.deepStrictEqual(yield* claimsOf, ["b.example|c9|saml|org-2"]);
+      assert.deepStrictEqual(yield* ownersOf, ["b.example|org-2"]);
+      assert.isTrue(yield* domainTableExists);
+    }).pipe(Effect.provide(TestSql.layer("organization_DropOauthDomainsAdjacency"))),
   );
 });
