@@ -211,15 +211,35 @@ describe("dropping organization_oauth_connection_domain", () => {
     }).pipe(Effect.provide(TestSql.layer("organization_DropOauthDomainsExtraClaim"))),
   );
 
-  it.effect("drops a stored domain whose connection row is gone, claiming nothing for it", () =>
-    Effect.gen(function* () {
-      yield* Migrations.run(beforeOf(dropOauthDomains));
-      yield* insertDomainRow("orphan.example", "c-gone", "org-1");
-      yield* dropUpgrade;
-      assert.deepStrictEqual(yield* claimsOf, []);
-      assert.deepStrictEqual(yield* ownersOf, []);
-      assert.isFalse(yield* domainTableExists);
-    }).pipe(Effect.provide(TestSql.layer("organization_DropOauthDomainsOrphanRow"))),
+  // The shipped `create_organization_domain_claim` backfill copies every domain row with no JOIN to the connection, so
+  // a real upgrade gives an orphan row a claim before the drop runs; the drop's "extra" half then refuses it. The SAML
+  // backfill JOINs the connection instead, so a SAML orphan never gets a claim and is dropped silently.
+  it.effect(
+    "fails an upgrade through the claim backfill when a stored domain's connection row was already gone",
+    () =>
+      Effect.gen(function* () {
+        const createClaims = named("create_organization_domain_claim");
+        yield* Migrations.run(beforeOf(createClaims));
+        yield* insertDomainRow("orphan.example", "c-gone", "org-1");
+        yield* Migrations.run(beforeOf(dropOauthDomains));
+        assert.deepStrictEqual(yield* claimsOf, ["orphan.example|c-gone|oauth|org-1"]);
+        const outcome = String(yield* Effect.exit(dropUpgrade));
+        assert.include(outcome, "orphan.example -> c-gone (claim without a stored domain)");
+        assert.isTrue(yield* domainTableExists);
+      }).pipe(Effect.provide(TestSql.layer("organization_DropOauthDomainsOrphanUpgrade"))),
+  );
+
+  it.effect(
+    "drops a stored domain whose connection row went after the claim backfill, claiming nothing for it",
+    () =>
+      Effect.gen(function* () {
+        yield* Migrations.run(beforeOf(dropOauthDomains));
+        yield* insertDomainRow("orphan.example", "c-gone", "org-1");
+        yield* dropUpgrade;
+        assert.deepStrictEqual(yield* claimsOf, []);
+        assert.deepStrictEqual(yield* ownersOf, []);
+        assert.isFalse(yield* domainTableExists);
+      }).pipe(Effect.provide(TestSql.layer("organization_DropOauthDomainsOrphanRow"))),
   );
 
   it.effect("migrates an empty domain table", () =>
