@@ -5,7 +5,7 @@ import { assert } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import * as DomainClaims from "../../src/DomainClaims.ts";
 import { ambientOrganization } from "../support.ts";
-import { RecordsContract, type TestAuth } from "@awthaq/test";
+import { RecordsContract, type TestAuth, TestSql } from "@awthaq/test";
 
 const claim = (
   organizationId: string,
@@ -390,6 +390,24 @@ export const domainClaims = RecordsContract.suite(DomainClaims.DomainClaims, {
       ],
     },
   },
+  sql: [
+    {
+      name: "a claim insert refused by a constraint that is not unique is a store failure, not a taken domain",
+      run: Effect.gen(function* () {
+        yield* TestSql.injectFailure({
+          name: "domain_claim_refused",
+          table: "organization_domain_claim",
+          event: "INSERT",
+        });
+        const refused = yield* claim("org-1", "c1", ["acme.example"]).pipe(Effect.flip);
+        assert.strictEqual(refused._tag, "StoreUnavailable");
+        assert.strictEqual(
+          refused._tag === "StoreUnavailable" ? refused.operation : "",
+          "DomainClaims.claim",
+        );
+      }),
+    },
+  ],
   tenancy: {
     covers: ["organization_domain_owner", "organization_domain_claim"],
     cases: [

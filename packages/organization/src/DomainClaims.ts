@@ -7,7 +7,8 @@
 // This store is the one place a connection's domains are claimed. The rule:
 //
 //   - a domain has at most one *owner organization*; another organization claiming it is `DomainClaimTaken`;
-//   - the owner may route it over both protocols, and over several connections (`Sso.preferred` picks);
+//   - the owner may route it over both protocols, and over several connections (`Sso.preferred` picks), but one
+//     protocol routes it to one connection within the organization (DOM-01): a second is `DomainClaimTaken`;
 //   - a claim lives and dies with its connection (`release`), and with its organization.
 //
 // Domains are still asserted, not verified (no DNS proof); this is the place a `verifiedAt` column would go.
@@ -109,6 +110,16 @@ export const layerMemory = Layer.effect(
             ),
           );
           if (foreign !== undefined) return [Result.fail(taken(foreign)), rows] as const;
+          const duplicate = input.domains.find((domain) =>
+            rows.some(
+              (row) =>
+                row.domain === domain &&
+                row.protocol === input.protocol &&
+                row.organizationId === input.organizationId &&
+                row.connectionId !== input.connectionId,
+            ),
+          );
+          if (duplicate !== undefined) return [Result.fail(taken(duplicate)), rows] as const;
           const kept = rows.filter(
             (row) =>
               !(
@@ -183,9 +194,21 @@ export const layerSql = Layer.effect(
               return yield* Effect.fail(taken(domain));
             }
           }
+          // One protocol routes a domain to one connection; checked after the foreign loop so a foreign domain is still named first.
+          for (const domain of input.domains) {
+            const duplicate =
+              yield* sql`SELECT 1 FROM organization_domain_claim WHERE domain = ${domain} AND protocol = ${input.protocol} AND "organizationId" = ${input.organizationId} AND "connectionId" <> ${input.connectionId} LIMIT 1`;
+            if (duplicate.length > 0) return yield* Effect.fail(taken(domain));
+          }
           yield* sql`DELETE FROM organization_domain_claim WHERE "connectionId" = ${input.connectionId} AND "organizationId" = ${input.organizationId}`;
           for (const domain of input.domains) {
-            yield* sql`INSERT INTO organization_domain_claim (domain, "connectionId", protocol, "organizationId") VALUES (${domain}, ${input.connectionId}, ${input.protocol}, ${input.organizationId})`;
+            yield* sql`INSERT INTO organization_domain_claim (domain, "connectionId", protocol, "organizationId") VALUES (${domain}, ${input.connectionId}, ${input.protocol}, ${input.organizationId})`.pipe(
+              // The `UNIQUE (domain, protocol)` index is the backstop; a plain predicate keeps the other `SqlError`s in the channel.
+              Effect.catchIf(
+                (error) => StoreFailure.isUniqueViolation(error),
+                () => Effect.fail(taken(domain)),
+              ),
+            );
           }
           yield* dropOrphanOwners(input.organizationId);
         }),
