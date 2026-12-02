@@ -12,14 +12,14 @@
 // Postgres describe runs only when `AWTHAQ_POSTGRES_URL` is set, which for this directory means the full
 // no-file `pnpm test:pg` (a `features/` file is not reachable through `pnpm test:pg <file>`).
 import { Migrations } from "@awthaq/core";
-import { TenantScope } from "@awthaq/sql";
+import { TenancyCatalogue, TenantScope } from "@awthaq/sql";
 import { TestSql } from "@awthaq/test";
 import { assert, describe, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";
 import { everyFirstPartyPlugin } from "../../step-definitions/shared/FirstPartyComposition.ts";
 
-const coverageOf = TenantScope.coverage;
+const coverageOf = TenancyCatalogue.coverage;
 
 const auth = everyFirstPartyPlugin();
 

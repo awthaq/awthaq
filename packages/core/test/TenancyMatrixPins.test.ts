@@ -14,9 +14,9 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Auth from "../src/Auth.ts";
 import * as AuthPlugin from "../src/AuthPlugin.ts";
-import { TenantScope } from "@awthaq/sql";
+import { TenancyCatalogue } from "@awthaq/sql";
 
-const coverageOf = TenantScope.coverage;
+const coverageOf = TenancyCatalogue.coverage;
 
 const T = AuthPlugin.Table;
 

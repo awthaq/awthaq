@@ -6,6 +6,8 @@ import { assert, describe, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as SqlClient from "effect/sql/SqlClient";
+import * as CoreTables from "../src/CoreTables.ts";
+import * as TenancyCatalogue from "../src/TenancyCatalogue.ts";
 import * as TenantScope from "../src/TenantScope.ts";
 import * as TenantScoped from "../src/TenantScoped.ts";
 import * as TestSql from "../../test/src/TestSql.ts";
@@ -134,7 +136,7 @@ describe("TenantScoped", () => {
   );
 });
 
-describe("TenantScope.coverage", () => {
+describe("TenancyCatalogue.coverage", () => {
   const declared = [
     { plugin: "webhooks", table: "webhooks_endpoint", tenancy: TenantScoped.partitioned() },
     {
@@ -160,14 +162,14 @@ describe("TenantScope.coverage", () => {
     },
     { plugin: "jwt", table: "jwt_signing_key", tenancy: TenantScoped.global("deployment-wide") },
   ];
-  const tables = (options: TenantScope.RlsOptions | undefined) =>
-    TenantScope.coverage(options).covered.map((cover) => cover.table);
+  const tables = (options: TenancyCatalogue.CoverageOptions | undefined) =>
+    TenancyCatalogue.coverage(options).covered.map((cover) => cover.table);
 
   it("covers the core partitioned tables only, by default", () => {
-    assert.deepStrictEqual(tables(undefined), [...TenantScope.partitionedTables]);
+    assert.deepStrictEqual(tables(undefined), [...CoreTables.partitionedTables]);
     assert.deepStrictEqual(tables({ includeDirectory: true }), [
-      ...TenantScope.partitionedTables,
-      ...TenantScope.directoryTables,
+      ...CoreTables.partitionedTables,
+      ...CoreTables.directoryTables,
     ]);
   });
 
@@ -192,7 +194,7 @@ describe("TenantScope.coverage", () => {
   });
 
   it("skips a Derived table whose parent is not covered, and says so", () => {
-    const plan = TenantScope.coverage({ plugins: declared });
+    const plan = TenancyCatalogue.coverage({ plugins: declared });
     assert.deepStrictEqual(
       plan.skipped.map((skipped) => skipped.table),
       ["organization_team_membership"],
@@ -200,7 +202,7 @@ describe("TenantScope.coverage", () => {
   });
 
   it("a Derived table names its parent key and join column in the policy", () => {
-    const delivery = TenantScope.coverage({ plugins: declared }).covered.find(
+    const delivery = TenancyCatalogue.coverage({ plugins: declared }).covered.find(
       (cover) => cover.table === "webhooks_delivery",
     );
     assert.deepStrictEqual(delivery, {
