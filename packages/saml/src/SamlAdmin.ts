@@ -182,7 +182,7 @@ export const makeAdmin = (
         (tenant) => Option.isNone(tenant) || tenant.value === organizationId,
       );
 
-    const toDto = Effect.fnUntraced(function* (record: SamlRecords.ConnectionRecord) {
+    const toDto = Effect.fnUntraced(function* (record: SamlConnections.SamlConnectionView) {
       const keys = yield* spKeys.list(record.id);
       return new SamlApi.ConnectionDto({
         id: record.id,
@@ -245,7 +245,7 @@ export const makeAdmin = (
         Effect.catchTag("SamlConnections/NotFound", () => Effect.succeed(Option.none())),
       );
       if (Option.isSome(found) && !(yield* inScope(found.value.organizationId))) {
-        return Option.none<SamlRecords.ConnectionRecord>();
+        return Option.none<SamlConnections.SamlConnectionView>();
       }
       return found;
     });

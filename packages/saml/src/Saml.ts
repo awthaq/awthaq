@@ -57,7 +57,7 @@ import {
   Organization,
   OrganizationActor,
   OrganizationAuthority,
-  type OrganizationConnectionLifecycle,
+  OrganizationConnectionLifecycle,
   OrganizationDeletion,
   OrganizationDirectory,
   OrganizationMembers,
@@ -121,14 +121,12 @@ export const providerIdOf = (organizationId: string, connectionId: string): stri
   `saml:${organizationId}:${connectionId}`;
 
 /**
- * BEH-EA-245: a connection that trusts email is trusted only for the domains it claims (BEH-EA-317), so a
- * trusting connection can never link or verify an address that belongs to another organization. An empty
- * list links nothing.
+ * BEH-EA-245: a connection that trusts email is trusted only for the domains it claims (BEH-EA-317), read from the
+ * claims (`domains`), so a trusting connection can never link or verify an address that belongs to another
+ * organization. An empty list links nothing.
  */
-const emailTrustOf = (connection: SamlRecords.ConnectionRecord) =>
-  connection.trustsEmail
-    ? FederatedIdentity.trusted(connection.emailDomains)
-    : FederatedIdentity.untrusted;
+const emailTrustOf = (connection: SamlRecords.ConnectionRecord, domains: ReadonlyArray<string>) =>
+  connection.trustsEmail ? FederatedIdentity.trusted(domains) : FederatedIdentity.untrusted;
 
 const RequestPayload = Schema.Struct({
   connectionId: Schema.String,
@@ -795,6 +793,7 @@ export class Saml extends AuthPlugin.Service<Saml, SamlShape>()("saml", {
       const verification = yield* Verification.Verification;
       const events = yield* AuthEvents.AuthEvents;
       const records = yield* SamlRecords.SamlRecords;
+      const lifecycle = yield* OrganizationConnectionLifecycle.OrganizationConnectionLifecycle;
       const directory = yield* OrganizationDirectory.OrganizationDirectory;
       // ADR-EA-040: the role mapping goes through the exposed members module, bounded by the connection's ceiling.
       const memberSystem = yield* OrganizationMembers.OrganizationMembers;
@@ -1097,6 +1096,8 @@ export class Saml extends AuthPlugin.Service<Saml, SamlShape>()("saml", {
         assertion: SignedAssertion,
       ) {
         const providerId = providerIdOf(connection.organizationId, connection.id);
+        // BEH-EA-245: trust is never widened or defaulted on an outage; a failed read fails the sign-in (StoreUnavailable).
+        const trusted = connection.trustsEmail ? yield* lifecycle.domainsOf(connection.id) : [];
         // ADR-EA-043: which local user is this NameID is core's `FederatedIdentity` (the anchor, a trusted email
         // match within the connection's claimed domains, or a sign-up through `SignUp`); a lost race signs in
         // as the user the winner linked. Both refusals stay the uniform rejection.
@@ -1116,7 +1117,7 @@ export class Saml extends AuthPlugin.Service<Saml, SamlShape>()("saml", {
               image: Option.none(),
               tokens: Option.none(),
             },
-            emailTrustOf(connection),
+            emailTrustOf(connection, trusted),
           )
           .pipe(
             Effect.catchTags({
