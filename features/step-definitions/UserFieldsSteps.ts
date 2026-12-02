@@ -128,10 +128,15 @@ const documentOf = Effect.fn("features.userFields.documentOf")(function* () {
 
 const dataExported = AuthEvents.is("auth.user.dataExported");
 
-/** The export events once the first has arrived: the bus subscriber runs on its own fiber, so the first is awaited. */
+/**
+ * The export events once the first has arrived (the bus subscriber runs on its own fiber, so the first is awaited),
+ * and once no second one is recorded within the recorder's window: the one export publishes exactly one.
+ */
 const exportEvents = Effect.fn("features.userFields.exportEvents")(function* () {
   const { probes } = yield* World;
-  yield* (yield* probes.recording).waitFor(dataExported);
+  const recording = yield* probes.recording;
+  yield* recording.waitFor(dataExported);
+  yield* recording.refute(dataExported, { beyond: 1 });
   return (yield* probes.events).filter(dataExported);
 });
 
