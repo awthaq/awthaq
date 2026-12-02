@@ -5,15 +5,15 @@ titles: json
 findings:
   - id: IN-01
     severity: info
-    disposition: open
+    disposition: fixed
     title: "Limits paragraph overstates the \"handed-in bus\" limit"
   - id: IN-02
     severity: info
-    disposition: open
+    disposition: skipped
     title: "The walk's skip list is hand-mirrored from `.gitignore`, and only one direction is checked"
   - id: IN-03
     severity: info
-    disposition: open
+    disposition: fixed
     title: "Traceability rows do not name the new BEH-EA-354 cases"
   - id: WR-01
     severity: warning
@@ -23,18 +23,18 @@ findings:
     severity: warning
     disposition: fixed
     title: "The exact-count rule is per line, per file, and counts strings"
-open: 3
+open: 0
 total: 5
-recorded: 2026-12-02T01:32:56.025Z
+recorded: 2026-12-02T01:33:16.739Z
 ---
 
 # Phase 09: Code Review Disposition
 
 | Finding | Severity | Disposition | Source |
 |---------|----------|-------------|--------|
-| IN-01 | info | open | - |
-| IN-02 | info | open | - |
-| IN-03 | info | open | - |
+| IN-01 | info | fixed | bb33494f: Limits paragraph says only `.on`/`.onBatch` on a handed bus count 0; guard 8/8 green |
+| IN-02 | info | skipped | The enforced direction (every skipped name is gitignored) is the one that can hide source; the other fails loud, since a newly ignored directory is scanned; no force-added file under a skipped name |
+| IN-03 | info | fixed | bb33494f: traceability §5 rows name the review cases; Revision 1.98; spec:verify:strict PASS 32 |
 | WR-01 | warning | fixed | 09-REVIEW-FIX.iter2.md (not in the current review) |
 | WR-02 | warning | fixed | 09-REVIEW-FIX.iter2.md (not in the current review) |
 
