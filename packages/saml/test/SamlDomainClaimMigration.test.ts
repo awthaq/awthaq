@@ -241,6 +241,23 @@ describe("dropping saml_connection_domain", () => {
     }).pipe(Effect.provide(TestSql.layer("saml_DropSamlDomainsExtraClaim"))),
   );
 
+  it.effect(
+    "names the remedy for an orphan claim and the claim of a live connection without a stored domain",
+    () =>
+      Effect.gen(function* () {
+        yield* Migrations.run(beforeOf(dropSamlDomains));
+        yield* insertSamlConnection("s1", "org-1");
+        yield* insertClaim("live.example", "s1", "saml");
+        yield* insertClaim("ghost.example", "s-ghost", "saml");
+        const outcome = String(yield* Effect.exit(dropUpgrade));
+        assert.include(outcome, "live.example -> s1 (claim without a stored domain)");
+        assert.include(outcome, "ghost.example -> s-ghost (claim whose connection is gone)");
+        assert.include(outcome, "delete a claim whose connection is gone");
+        assert.include(outcome, "Run this migration before the new code serves writes");
+        assert.isTrue(yield* domainTableExists);
+      }).pipe(Effect.provide(TestSql.layer("saml_DropSamlDomainsExtraLive"))),
+  );
+
   it.effect("drops a stored domain whose connection row is gone, claiming nothing for it", () =>
     Effect.gen(function* () {
       yield* Migrations.run(beforeOf(dropSamlDomains));
