@@ -5,16 +5,16 @@ milestone_name: Architecture Deepening, batch 4
 current_phase: 12
 current_phase_name: Tenancy catalogue
 status: executing
-stopped_at: Completed 12-01-PLAN.md
-last_updated: "2026-12-02T22:11:20.760Z"
+stopped_at: Completed 12-02-PLAN.md
+last_updated: "2026-12-02T22:23:42.268Z"
 last_activity: 2026-12-02
 last_activity_desc: Phase 12 execution started
-state_head: 47f0600de318a7d1f108e7ab8b0649cb416a22bb
+state_head: 56f8e280317c32215c33d10366e624206d05ad24
 progress:
   total_phases: 7
   completed_phases: 4
   total_plans: 33
-  completed_plans: 30
+  completed_plans: 31
   percent: 57
 ---
 
@@ -30,7 +30,7 @@ See: .planning/PROJECT.md (updated 2026-12-02)
 ## Current Position
 
 Phase: 12 (Tenancy catalogue) — EXECUTING
-Plan: 2 of 4
+Plan: 3 of 4
 Status: Ready to execute
 Last activity: 2026-12-02 — Phase 12 execution started
 
@@ -91,6 +91,7 @@ Progress: [██████░░░░] 57%
 | Phase 11 P07 | 35 min | 3 tasks | 10 files |
 | Phase 11 P08 | n/a | 3 tasks | 1 files |
 | Phase 12 P01 | 15 min | 3 tasks | 4 files |
+| Phase 12 P02 | 8 min | 3 tasks | 7 files |
 
 ## Accumulated Context
 
@@ -147,6 +148,7 @@ Recent decisions affecting current work:
 - [Phase 11]: 11-08: three consecutive full-parallel Postgres runs green (447 files, 6928 passed, 2 expected fail); TenantMiddleware ephemeral-port failure in the first attempt ruled an uncounted infrastructure flake; LIVE-05 shrink not taken; CI confirmation open (no git remote)
 - [Phase 12]: 12-01: leg 1 confirmed, all 17 plugins migrate on one Postgres schema; the features pin keeps its Postgres describe
 - [Phase 12]: 12-01: policy text pinned on Debian postgres:16 from the pre-move run; a different Postgres major deparsing differently is an environment change
+- [Phase 12]: 12-02: TenancyCatalogue.declared/violations take a private structural Declaring type; violations returns every refusal and Auth.make throws the first (same as the old pass order)
 
 ### Pending Todos
 
@@ -173,8 +175,8 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-12-02T22:11:20.443Z
-Stopped at: Completed 12-01-PLAN.md
+Last session: 2026-12-02T22:23:42.131Z
+Stopped at: Completed 12-02-PLAN.md
 Resume file: None
 
 ## Operator Next Steps
