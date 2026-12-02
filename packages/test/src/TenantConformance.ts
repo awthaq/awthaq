@@ -18,7 +18,7 @@
 // Framework-injected like `runPluginContractTests`, so a third-party plugin runs the same suite.
 
 import { Tenant } from "@awthaq/ports";
-import { TenantScope, TenantScoped } from "@awthaq/sql";
+import { TenancyCatalogue, TenantScope, TenantScoped } from "@awthaq/sql";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import type * as Layer from "effect/Layer";
@@ -90,15 +90,6 @@ const A = "tenant-a";
 const B = "tenant-b";
 const PROBE_ROLE = "awthaq_conformance_probe";
 
-const declaredTables = (config: {
-  readonly plugin: TenantIsolationConfig<never, never, never>["plugin"];
-}): ReadonlyArray<TenantScope.DeclaredTable> =>
-  Object.entries(config.plugin.tenancy ?? {}).map(([table, declaration]) => ({
-    plugin: config.plugin.id,
-    table,
-    tenancy: declaration.tenancy,
-  }));
-
 const crossTenantWitness = TenantScoped.crossTenant("tenant conformance suite");
 
 /** Rows are inserted and probed under a named tenant, or none. */
@@ -139,7 +130,7 @@ export const runTenantIsolationWith = <Shape, Id, R>(
     readonly rls?: { readonly run: Runner<R | SqlClient.SqlClient> };
   },
 ): void => {
-  const declarations = declaredTables(config).filter(
+  const declarations = TenancyCatalogue.declared([config.plugin]).filter(
     (declared) => config.covers === undefined || config.covers.includes(declared.table),
   );
 
@@ -292,7 +283,7 @@ export const runTenantIsolationWith = <Shape, Id, R>(
                     );
                     yield* TestSql.prepareRlsProbe(PROBE_ROLE);
                     yield* TenantScope.enableRls({
-                      plugins: declaredTables(config),
+                      plugins: TenancyCatalogue.declared([config.plugin]),
                       includeKeyed: true,
                     });
                   }),
