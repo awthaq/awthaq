@@ -22,10 +22,10 @@ progress:
 
 ## Project Reference
 
-See: .planning/PROJECT.md (updated 2026-12-01)
+See: .planning/PROJECT.md (updated 2026-12-02)
 
 **Core value:** Composition is checked by the compiler: a missing plugin, port or duplicate slot is a compile error, not a runtime surprise.
-**Current focus:** Phase 09 — Event recorder
+**Current focus:** Phase 10 — DomainClaims as the only email-domain index
 
 ## Current Position
 
@@ -100,6 +100,7 @@ Recent decisions affecting current work:
 - [Phase 09]: 09-04: keep TestClock.adjust(10 ms) before both admin refutes (deviation from RESEARCH) so a test-clock-scheduled publish lands inside the absence check
 - [Phase 09]: 09-05: typed-recording cases read fields off the narrowed waitFor event; the old _tag if-guards are dropped so a wrong tag fails rather than skips its field checks
 - [Phase 09]: 09-06: the capture guard keeps the nine BASE-05 exempt files at exact counts (equality, stale entries are offenders); the spec states the recorder under BEH-EA-354 and ADR-EA-054 only, no BEH-EA-359
+- [Phase 09]: code review: the guard became a token scan (comments/strings ignored, `on`/`onBatch` only in files naming `AuthEvents`, `.gitignore`d build output skipped), 12 EXEMPT entries incl. `packages/test/src/RedactionGuard.ts` (push-only, no recorder push hook); a throwing `keep` fails every read/wait/refute/close and the drain keeps consuming; `nth` must be a positive integer (both recorders); BEH-EA-354 Rev 1.19, traceability 1.98
 
 ### Pending Todos
 
@@ -109,7 +110,6 @@ None yet.
 
 - [Phase 8 baseline]: `pnpm format:check` and `pnpm knip` exit 1 on the untouched tree because of untracked tool directories (`.codex/`, `.claude/`, `.reports/`); compare gates against `08-BASELINE.md`, not against exit 0. Do not "fix" knip by adding `@awthaq/core` to sql (cycle)
 - [Phase 8 baseline]: phase-close counts in `08-BASELINE.md` predate the two WR-01 control cases (+2 passed on Postgres, +2 skipped on SQLite, all in `OrganizationLiveGate.sql.test.ts`)
-- [Phase 9]: use the BASE-05 table (`08-CAPTURE-SITES.md`, 59 sites, 42 adopt); `core/test` reaches the recorder through `../../test/src/`; `core/test/AuthEvents.test.ts` stays exempt
 - [Phase 11]: two held `it.effect.fails` race cases in `OrganizationLiveGate.sql.test.ts` turn green under LIVE-03; the unheld controls prove the hook is reached
 - [Phase 13]: ORD-02 covers 9 unordered listings (not 4); `WebhookRecords.ts` `localeCompare` (:560, :800) and the `kid` tie-break in `SigningKeyRecords.findCurrent` are flagged
 - [Phase 14]: RES-01 flips the held `it.fails` case in `packages/web/test/Session.test.ts` (BASE-03); cause is `Effect.option` at `Session.ts:110`
@@ -126,10 +126,10 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-12-02T00:16:04.974Z
+Last session: 2026-12-02T01:38:29.000Z
 Stopped at: Phase 9 complete, ready to plan Phase 10
 Resume file: None
 
 ## Operator Next Steps
 
-- Plan Phase 9 with /gsd-plan-phase 9 (or /gsd-discuss-phase 9 first)
+- Plan Phase 10 with /gsd-plan-phase 10 (or /gsd-discuss-phase 10 first)
