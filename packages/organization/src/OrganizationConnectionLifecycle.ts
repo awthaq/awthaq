@@ -122,6 +122,20 @@ export const normalizeDomains = <Refused, Taken>(
     : Effect.succeed(normalized);
 };
 
+/**
+ * The domain a mailbox is at: the text after the last `@` (RFC 5321: a quoted local part may contain `@`), trimmed and
+ * lower-cased with JS `toLowerCase`, no IDNA mapping. `None` for no hint, no `@`, or nothing after the last `@`.
+ */
+export const emailDomainOf = (email: string | undefined): Option.Option<string> => {
+  const at = email?.lastIndexOf("@") ?? -1;
+  if (email === undefined || at < 0) return Option.none();
+  const domain = email
+    .slice(at + 1)
+    .trim()
+    .toLowerCase();
+  return domain === "" ? Option.none() : Option.some(domain);
+};
+
 export interface OrganizationConnectionLifecycleShape {
   /**
    * The routes of one already normalised domain, across organizations: at most one per protocol, stored protocol

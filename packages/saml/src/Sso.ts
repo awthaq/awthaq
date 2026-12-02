@@ -4,7 +4,9 @@
 // their protocol routes; `Sso` only answers "where does this person sign in?": it routes an email domain (or an organization id)
 // to an organization's OIDC/OAuth2 connection (`OrganizationConnectionStore`, `@awthaq/organization`) or to its SAML connection
 // (`SamlConnectionStore`) and hands back the URL of the protocol plugin's own login route, which the browser then follows: the
-// state cookies, the redirect and every check stay the owning plugin's.
+// state cookies, the redirect and every check stay the owning plugin's. An email domain routes through the organization's
+// connection lifecycle (`OrganizationConnectionLifecycle.routes`, one route per protocol, one read for both); an organization id
+// through each store's `discover`.
 //
 // `POST /auth/sso/start { email | organizationId, callbackURL? }` -> `{ protocol, connectionId, organizationId, loginUrl }`.
 // When BOTH protocols route the same hint (the same domain claimed by an OIDC connection and a SAML one), the configured
@@ -15,7 +17,11 @@
 
 import { Api } from "@awthaq/api";
 import { AuthPlugin, ConfigDescriptor, RateLimits } from "@awthaq/core";
-import { OrganizationConnections } from "@awthaq/organization";
+import {
+  Organization,
+  OrganizationConnectionLifecycle,
+  OrganizationConnections,
+} from "@awthaq/organization";
 import { RateLimiter, Tenant } from "@awthaq/ports";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
@@ -159,7 +165,8 @@ export class Sso extends AuthPlugin.Service<Sso, SsoShape>()("sso", {
 }) {
   static readonly layer = AuthPlugin.layer(Sso, {
     ports: [RateLimiter.RateLimiter],
-    dependsOn: [Saml.Saml],
+    // The lifecycle is an exposed service of `Organization`: the email leg reads its routes.
+    dependsOn: [Organization.Organization, Saml.Saml],
     handlers: HttpApiBuilder.group(
       SsoApi,
       "sso",
@@ -176,71 +183,100 @@ export class Sso extends AuthPlugin.Service<Sso, SsoShape>()("sso", {
     make: Effect.gen(function* () {
       const saml = yield* SamlConnections.SamlConnectionStore;
       const oidc = yield* OrganizationConnections.OrganizationConnectionStore;
+      const lifecycle = yield* OrganizationConnectionLifecycle.OrganizationConnectionLifecycle;
       const settings = yield* yield* Tenant.inForce(SamlConfig.SamlConfigScoped);
       const preference = yield* yield* Tenant.inForce(SsoConfigScoped);
       const limits = yield* RateLimits.budget(Sso, {
         tune: Effect.succeed({ start: settings.rateLimits.sso }),
       });
 
-      const samlRoute = (
-        hint: { readonly email?: string | undefined; readonly organizationId?: string | undefined },
-        callbackURL: string | undefined,
-      ) =>
-        saml.discover(hint).pipe(
-          Effect.flatMap(
-            Option.match({
-              onNone: () => Effect.succeedNone,
-              onSome: (connectionId) =>
-                saml.get(connectionId).pipe(
-                  Effect.map((connection) =>
-                    Option.some<SsoRoute>({
-                      protocol: "saml",
-                      connectionId: connection.id,
-                      organizationId: connection.organizationId,
-                      loginUrl: withCallback(
-                        `/auth/saml/login?connection=${encodeURIComponent(connection.id)}`,
-                        callbackURL,
-                        true,
-                      ),
-                    }),
-                  ),
-                  // Gone between the lookup and the read: nothing routes.
-                  Effect.catchTag("SamlConnections/NotFound", () => Effect.succeedNone),
-                ),
+      // Claim rows store each protocol's own name; Sso speaks `oidc` (CONTEXT). Any other stored protocol routes nowhere here.
+      const ssoProtocolOf = (stored: string): Option.Option<SsoProtocol> =>
+        stored === "saml"
+          ? Option.some("saml")
+          : stored === "oauth"
+            ? Option.some("oidc")
+            : Option.none();
+
+      const samlById = (connectionId: string, callbackURL: string | undefined) =>
+        saml.get(connectionId).pipe(
+          Effect.map((connection) =>
+            Option.some<SsoRoute>({
+              protocol: "saml",
+              connectionId: connection.id,
+              organizationId: connection.organizationId,
+              loginUrl: withCallback(
+                `/auth/saml/login?connection=${encodeURIComponent(connection.id)}`,
+                callbackURL,
+                true,
+              ),
             }),
           ),
+          // Gone between the lookup and the read: nothing routes.
+          Effect.catchTag("SamlConnections/NotFound", () => Effect.succeedNone),
         );
 
-      const oidcRoute = (
-        hint: { readonly email?: string | undefined; readonly organizationId?: string | undefined },
+      const oidcByIds = (
+        organizationId: string,
+        connectionId: string,
         callbackURL: string | undefined,
-      ) =>
-        oidc.discover(hint).pipe(
-          Effect.map(
-            Option.flatMap((providerId) =>
-              Option.map(OrganizationConnections.parseProviderId(providerId), (parsed) => {
-                const route: SsoRoute = {
-                  protocol: "oidc",
-                  connectionId: parsed.connectionId,
-                  organizationId: parsed.organizationId,
-                  loginUrl: withCallback(
-                    `/oauth/${encodeURIComponent(providerId)}/authorize`,
-                    callbackURL,
-                    false,
-                  ),
-                };
-                return route;
-              }),
-            ),
-          ),
-        );
+      ): SsoRoute => ({
+        protocol: "oidc",
+        connectionId,
+        organizationId,
+        loginUrl: withCallback(
+          `/oauth/${encodeURIComponent(OrganizationConnections.providerIdOf(organizationId, connectionId))}/authorize`,
+          callbackURL,
+          false,
+        ),
+      });
 
       const discoverAll: SsoShape["discoverAll"] = Effect.fnUntraced(function* (hint) {
-        const scoped = { email: hint.email, organizationId: hint.organizationId };
-        const [samlFound, oidcFound] = yield* Effect.all([
-          samlRoute(scoped, hint.callbackURL),
-          oidcRoute(scoped, hint.callbackURL),
-        ]);
+        const domain = OrganizationConnectionLifecycle.emailDomainOf(hint.email);
+        // Read at most once per call, and only when a protocol's organization leg found nothing.
+        const emailRoutes = yield* Effect.cached(
+          Option.isNone(domain)
+            ? Effect.succeed<ReadonlyArray<OrganizationConnectionLifecycle.DomainRoute>>([])
+            : lifecycle.routes(domain.value),
+        );
+        const emailRoute = (protocol: SsoProtocol) =>
+          Effect.map(emailRoutes, (routes) =>
+            Option.fromNullishOr(
+              routes.find(
+                (route) => Option.getOrUndefined(ssoProtocolOf(route.protocol)) === protocol,
+              ),
+            ),
+          );
+
+        const samlFound = yield* Effect.gen(function* () {
+          const byOrganization =
+            hint.organizationId === undefined
+              ? Option.none<string>()
+              : yield* saml.discover({ organizationId: hint.organizationId });
+          if (Option.isSome(byOrganization))
+            return yield* samlById(byOrganization.value, hint.callbackURL);
+          const viaEmail = yield* emailRoute("saml");
+          return Option.isNone(viaEmail)
+            ? Option.none<SsoRoute>()
+            : yield* samlById(viaEmail.value.connectionId, hint.callbackURL);
+        });
+
+        const oidcFound = yield* Effect.gen(function* () {
+          const byOrganization =
+            hint.organizationId === undefined
+              ? Option.none<string>()
+              : yield* oidc.discover({ organizationId: hint.organizationId });
+          if (Option.isSome(byOrganization)) {
+            return Option.map(
+              OrganizationConnections.parseProviderId(byOrganization.value),
+              (parsed) => oidcByIds(parsed.organizationId, parsed.connectionId, hint.callbackURL),
+            );
+          }
+          return Option.map(yield* emailRoute("oidc"), (route) =>
+            oidcByIds(route.organizationId, route.connectionId, hint.callbackURL),
+          );
+        });
+
         const ordered =
           preference.preferred === "saml" ? [samlFound, oidcFound] : [oidcFound, samlFound];
         return ordered.flatMap((found) => (Option.isSome(found) ? [found.value] : []));
