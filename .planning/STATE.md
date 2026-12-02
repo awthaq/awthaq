@@ -5,16 +5,16 @@ milestone_name: Architecture Deepening, batch 4
 current_phase: 10
 current_phase_name: DomainClaims as the only email-domain index
 status: executing
-stopped_at: Completed 10-04-PLAN.md
-last_updated: "2026-12-02T14:51:08.278Z"
+stopped_at: Completed 10-05-PLAN.md
+last_updated: "2026-12-02T15:06:08.336Z"
 last_activity: 2026-12-02
 last_activity_desc: Phase 10 execution started
-state_head: bca3d47a2c86015f2231e8a081e312daa4477ae3
+state_head: 95dea9cbea486d6cf7a07501a9322338e321eefa
 progress:
   total_phases: 7
   completed_phases: 2
   total_plans: 21
-  completed_plans: 17
+  completed_plans: 18
   percent: 29
 ---
 
@@ -30,7 +30,7 @@ See: .planning/PROJECT.md (updated 2026-12-02)
 ## Current Position
 
 Phase: 10 (DomainClaims as the only email-domain index) — EXECUTING
-Plan: 5 of 8
+Plan: 6 of 8
 Status: Ready to execute
 Last activity: 2026-12-02 — Phase 10 execution started
 
@@ -76,6 +76,7 @@ Progress: [███░░░░░░░] 29%
 | Phase 10 P02 | 10min | 3 tasks | 7 files |
 | Phase 10 P03 | 7 min | 2 tasks | 8 files |
 | Phase 10 P04 | 14 min | 2 tasks | 8 files |
+| Phase 10 P05 | 25min | 3 tasks | 8 files |
 
 ## Accumulated Context
 
@@ -110,6 +111,7 @@ Recent decisions affecting current work:
 - [Phase 10]: 10-02: PreparedUpdate.previous and remove's previous parameter removed; the lifecycle restores what domainsOf read before the unit
 - [Phase 10]: 10-03: Sso dependsOn Organization (reads the exposed lifecycle); emailDomainOf is the one email parse, last @; the SAML store and Sso multi-@ answer flipped in reviewed pin commits with a changeset
 - [Phase 10]: 10-04: OIDC records hold no domains; views compose emailDomains from the claims (claimed set on writes, lifecycle.domainsOf on list and a domain-less update); records writes are single statements, ConnectionDomainTaken stays exported
+- [Phase 10]: 10-05: SamlConnectionStore composes views from lifecycle.domainsOf (row-only recordOf for write paths); signIn email trust reads lifecycle.domainsOf and fails closed with StoreUnavailable
 
 ### Pending Todos
 
@@ -135,8 +137,8 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-12-02T14:51:08.194Z
-Stopped at: Completed 10-04-PLAN.md
+Last session: 2026-12-02T15:06:08.266Z
+Stopped at: Completed 10-05-PLAN.md
 Resume file: None
 
 ## Operator Next Steps
