@@ -37,15 +37,38 @@
 
 ---
 
+## Research follow-ups (after 10-RESEARCH.md)
+
+| Option | Description | Selected |
+|--------|-------------|----------|
+| Remove only domainRows | Delete just the `domainRows` key of the update-vs-remove race test in its own reviewed commit; `claimRows`/`ownerRows` carry the guarantee | ✓ |
+| Replace with a table-gone check | Swap `domainRows` for an assertion that the dropped table no longer exists | |
+| Keep the table | Do not drop `organization_oauth_connection_domain` this phase | |
+
+**User's choice:** Remove only domainRows
+
+| Option | Description | Selected |
+|--------|-------------|----------|
+| Last @ for both | Domain follows the last `@` (RFC 5321); SAML's answer changes for multi-`@` inputs only, as a recorded DOM-04 exception | ✓ |
+| Keep each protocol's parse | `Sso` computes both domains and looks each protocol up with its own parse | |
+| First @ for both | SAML's parse everywhere; OIDC's answer changes for multi-`@` inputs | |
+
+**User's choice:** Last @ for both
+**Notes:** Both current behaviours are pinned first.
+
+Also asked during planning: the UI design-contract gate matched the word "view" (a SQL view, not UI); the user chose to plan without a UI-SPEC (`--skip-ui` path).
+
+---
+
 ## Decided autonomously
 
 [auto] [Tests] — Q: "Where does the red duplicate test live?" → Selected: "A DomainClaims records-contract case run on memory, SQLite and Postgres, committed red before the migration" (reversible technical — decided autonomously: test layout only)
 [auto] [Tests] — Q: "Where do the ConnectionDomainTaken / SamlDomainTaken cases go once the per-protocol tables are gone?" → Selected: "Into the lifecycle suite, answers byte-identical" (reversible technical — decided autonomously: test layout; answers pinned by DOM-04)
 [auto] [Tests] — Q: "How is 'Sso does not read claims directly' kept?" → Selected: "Extend RecordsBoundary.test.ts: Sso.ts imports neither DomainClaims nor organization records" (reversible technical — decided autonomously: one assertion)
-[auto] [Reads] — Q: "How do connection reads get emailDomains?" → Selected: "Composed from the claim table inside the records read, no SQL view; domains sorted in JS" (reversible technical — decided autonomously: no persisted object is created)
+[auto] [Reads] — Q: "How do connection reads get emailDomains?" → Selected: "Composed in the two connection stores through lifecycle.domainsOf, no SQL view; domains sorted in JS" (reversible technical — decided autonomously, revised after research: SAML records may not read claim tables)
 [auto] [Reads] — Q: "Does discovery take the claim lock?" → Selected: "No, as today" (reversible technical — decided autonomously: matches current behaviour)
 [auto] [Ordering] — Q: "How are domains ordered?" → Selected: "JS sort, following the COLLATE 'C' lock-out" (reversible technical — decided autonomously: follows a locked decision)
-[auto] [Migrations] — Q: "How are the re-backfills written?" → Selected: "INSERT ... ON CONFLICT DO NOTHING (Postgres) / INSERT OR IGNORE (SQLite)" (reversible technical — decided autonomously: SQL inside one unshipped migration)
+[auto] [Migrations] — Q: "How are the re-backfills written?" → Selected: "INSERT ... SELECT ... ON CONFLICT DO NOTHING on both dialects (WHERE true on SQLite); the verify query checks the exact tuple" (reversible technical — decided autonomously, revised after research: SQL inside one unshipped migration)
 [auto] [Release] — Q: "How is the CI Postgres confirmation recorded with no git remote?" → Selected: "CI confirmation open plus a local Debian postgres:16 run, as Phase 8 did" (reversible technical — decided autonomously: process note only)
 
 ## Claude's Discretion
