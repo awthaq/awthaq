@@ -68,7 +68,7 @@ Every phase keeps the v1.0 discipline: pins and red tests commit before any `src
 
 The open findings of `.planning/phases/11-live-organization-write-gate/11-CENSUS.md` section 9 (F1 to F7) plus F8, found by the phase research. Decisions D-01 to D-14 are in `.planning/phases/14.1-address-tech-debt-live-gate-census-f1-f7/14.1-CONTEXT.md`. The gating of `saml_sp_key`, `saml_session` and `ActiveContextRecords` writes moved here from "Future Requirements"; the SCIM `scim_resource` part closes as "no standalone write path" (CEN-08).
 
-- [ ] **CEN-01**: The SAML SP signing key (`saml_sp_key`) is generated inside the gated connection create and update unit, including a signing update that names no domain (an optional `gated` field on the lifecycle's update preparation); Postgres races in both interleavings leave no key for a deleted organization (F1a, D-01, D-11)
+- [x] **CEN-01**: The SAML SP signing key (`saml_sp_key`) is generated inside the gated connection create and update unit, including a signing update that names no domain (an optional `gated` field on the lifecycle's update preparation); Postgres races in both interleavings leave no key for a deleted organization (F1a, D-01, D-11)
 - [ ] **CEN-02**: The `saml_session` record is written under the live gate shared; a gone organization or connection skips the record and the sign-in still succeeds (F1b, D-01, D-13)
 - [x] **CEN-03**: `setActive` writes the active-organization pointer under the live gate shared; a gone or suspended organization answers `MembershipNotFound` and leaves no pointer (F1c, D-01)
 - [x] **CEN-04**: Organization deletion removes the team forest under the team-forest key, so team removal and team move serialize with it: red first on Postgres (deadlock, closure residue), then green (F2, F3, D-07)
@@ -151,7 +151,7 @@ Which phases cover which requirements. Updated during roadmap creation.
 | RES-02 | Phase 14 | Complete |
 | RES-03 | Phase 14 | Complete |
 | RES-04 | Phase 14 | Complete |
-| CEN-01 | Phase 14.1 | Pending |
+| CEN-01 | Phase 14.1 | Complete |
 | CEN-02 | Phase 14.1 | Pending |
 | CEN-03 | Phase 14.1 | Complete |
 | CEN-04 | Phase 14.1 | Complete |

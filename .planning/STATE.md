@@ -5,16 +5,16 @@ milestone_name: Architecture Deepening, batch 4
 current_phase: "14.1"
 current_phase_name: "Address tech debt: live-gate census F1-F7"
 status: executing
-stopped_at: Completed 14.1-03-PLAN.md
-last_updated: "2026-12-03T10:09:08.978Z"
+stopped_at: Completed 14.1-04-PLAN.md
+last_updated: "2026-12-03T10:21:32.017Z"
 last_activity: 2026-12-03
 last_activity_desc: Phase 14.1 execution started
-state_head: 47e3ca9dd1526ee4e4929a98068784d908d135aa
+state_head: af8a375b674e2bfc7fb920d21653286ed4ecba41
 progress:
   total_phases: 8
   completed_phases: 7
   total_plans: 61
-  completed_plans: 56
+  completed_plans: 57
   percent: 88
 ---
 
@@ -30,7 +30,7 @@ See: .planning/PROJECT.md (updated 2026-12-03)
 ## Current Position
 
 Phase: 14.1 (Address tech debt: live-gate census F1-F7) — EXECUTING
-Plan: 4 of 8
+Plan: 5 of 8
 Status: Ready to execute
 Last activity: 2026-12-03 — Phase 14.1 execution started
 
@@ -120,6 +120,7 @@ Progress: [█████████░] 88%
 | Phase 14.1 P01 | 23 min | 3 tasks | 7 files |
 | Phase 14.1 P02 | 16 min | 2 tasks | 5 files |
 | Phase 14.1 P03 | 12 min | 2 tasks | 5 files |
+| Phase 14.1 P04 | 20 min | 2 tasks | 8 files |
 
 ## Accumulated Context
 
@@ -209,6 +210,7 @@ Recent decisions affecting current work:
 - [Phase 14.1]: 14.1-02: organization erasure removes organization memberships before team memberships (D-08); R3 raced inside the erasure transaction, as eraseAccount runs it
 - [Phase 14.1]: 14.1-02: setOrganization writes the session pointer under OrganizationLiveGate.child; a gone or suspended organization answers MembershipNotFound (D-01 F1c)
 - [Phase 14.1]: 14.1-03: roster apply, rename and addMember converge or answer TeamNotFound; team re-read inside the gated unit after the adds (D-09, D-10, D-12)
+- [Phase 14.1]: 14.1-04: lifecycle update preparation gains an optional gated field (D-11); SAML generates the SP signing key inside the write handed to the lifecycle (F1a)
 
 ### Pending Todos
 
@@ -240,8 +242,8 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-12-03T10:09:08.737Z
-Stopped at: Completed 14.1-03-PLAN.md
+Last session: 2026-12-03T10:21:31.754Z
+Stopped at: Completed 14.1-04-PLAN.md
 Resume file: None
 
 ## Operator Next Steps
