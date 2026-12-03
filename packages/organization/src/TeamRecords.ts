@@ -36,6 +36,7 @@ import * as Effect from "effect/Effect";
 import * as HashMap from "effect/HashMap";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
+import * as Ord from "effect/Order";
 import * as Ref from "effect/Ref";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
@@ -280,6 +281,28 @@ export class TeamRecords extends Context.Service<TeamRecords, TeamRecordsShape>(
 const teamNotFound = (id: string): TeamRecordNotFound => new TeamRecordNotFound({ id });
 const teamMembershipNotFound = (teamId: string, userId: string): TeamMembershipRecordNotFound =>
   new TeamMembershipRecordNotFound({ teamId, userId });
+
+/**
+ * The one order a team listing answers in on every adapter: `(createdAt, id)` ascending, `id` by code unit. The
+ * columns are qualified so the join statement and the aliased single-table statement read the same ones.
+ */
+export const teamOrder: Keyset.Order<TeamRecord> = {
+  keys: [
+    Keyset.key({
+      column: "t.createdAt",
+      direction: "asc",
+      order: DateTime.Order,
+      row: (team) => team.createdAt,
+    }),
+    Keyset.key({
+      column: "t.id",
+      direction: "asc",
+      text: "canonical",
+      order: Ord.String,
+      row: (team) => team.id,
+    }),
+  ],
+};
 
 // ---- layerMemory ------------------------------------------------------------
 

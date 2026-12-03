@@ -429,30 +429,47 @@ export const teamRecords = RecordsContract.suite(TeamRecords.TeamRecords, {
       ],
     },
     listTeamsByOrganization: {
-      read: [
-        {
-          name: "listTeamsByOrganization only returns that organization's teams",
-          run: Effect.gen(function* () {
-            const records = yield* TeamRecords.TeamRecords;
-            yield* records.createTeam({ organizationId: "org-a", name: "A" });
-            yield* records.createTeam({ organizationId: "org-b", name: "B" });
-            const listed = yield* records.listTeamsByOrganization("org-a");
-            assert.strictEqual(listed.length, 1);
-            assert.strictEqual(yield* records.countTeamsByOrganization("org-a"), 1);
-          }),
-        },
-        {
-          name: "orders by (createdAt, id) (plan 24 R3)",
-          run: Effect.gen(function* () {
-            const records = yield* TeamRecords.TeamRecords;
-            const first = yield* team("first");
-            yield* TestClock.adjust("1 millis");
-            const tied = [yield* team("tied-a"), yield* team("tied-b")];
-            const listed = (yield* records.listTeamsByOrganization(orgId)).map((row) => row.id);
-            assert.deepStrictEqual(listed, [first.id, ...tied.map((row) => row.id).sort()]);
-          }),
-        },
-      ],
+      list: {
+        order: TeamRecords.teamOrder,
+        arrange: Effect.gen(function* () {
+          const records = yield* TeamRecords.TeamRecords;
+          const tiedFirst = yield* team("tied-a");
+          const tiedSecond = yield* team("tied-b");
+          yield* TestClock.adjust("1 millis");
+          const later = yield* team("later");
+          yield* records.createTeam({ organizationId: "another-organization", name: "other" });
+          return {
+            groups: [[tiedFirst.id, tiedSecond.id], [later.id]],
+            listed: Effect.map(records.listTeamsByOrganization(orgId), (rows) =>
+              rows.map((row) => row.id),
+            ),
+          };
+        }),
+        cases: [
+          {
+            name: "listTeamsByOrganization only returns that organization's teams",
+            run: Effect.gen(function* () {
+              const records = yield* TeamRecords.TeamRecords;
+              yield* records.createTeam({ organizationId: "org-a", name: "A" });
+              yield* records.createTeam({ organizationId: "org-b", name: "B" });
+              const listed = yield* records.listTeamsByOrganization("org-a");
+              assert.strictEqual(listed.length, 1);
+              assert.strictEqual(yield* records.countTeamsByOrganization("org-a"), 1);
+            }),
+          },
+          {
+            name: "orders by (createdAt, id) (plan 24 R3)",
+            run: Effect.gen(function* () {
+              const records = yield* TeamRecords.TeamRecords;
+              const first = yield* team("first");
+              yield* TestClock.adjust("1 millis");
+              const tied = [yield* team("tied-a"), yield* team("tied-b")];
+              const listed = (yield* records.listTeamsByOrganization(orgId)).map((row) => row.id);
+              assert.deepStrictEqual(listed, [first.id, ...tied.map((row) => row.id).sort()]);
+            }),
+          },
+        ],
+      },
     },
     countTeamsByOrganization: {
       read: [
