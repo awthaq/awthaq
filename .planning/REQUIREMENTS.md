@@ -64,10 +64,23 @@ Every phase keeps the v1.0 discipline: pins and red tests commit before any `src
 - [x] **RES-03**: Credentials resolves a request in one call returning principal, session, optional user facts and the rotation to deliver, with one user read concurrent with principal resolution; `@awthaq/web` stops decorating `PrincipalResolver`
 - [x] **RES-04**: Path A keeps one `step` per declared scheme, the `CredentialsSurface` type pins pass under `tsc -b`, and ADR-EA-042 is revised (additive, not reopened)
 
+### Live-gate census follow-up (Phase 14.1, inserted after the v1.1 audit)
+
+The open findings of `.planning/phases/11-live-organization-write-gate/11-CENSUS.md` section 9 (F1 to F7) plus F8, found by the phase research. Decisions D-01 to D-14 are in `.planning/phases/14.1-address-tech-debt-live-gate-census-f1-f7/14.1-CONTEXT.md`. The gating of `saml_sp_key`, `saml_session` and `ActiveContextRecords` writes moved here from "Future Requirements"; the SCIM `scim_resource` part closes as "no standalone write path" (CEN-08).
+
+- [ ] **CEN-01**: The SAML SP signing key (`saml_sp_key`) is generated inside the gated connection create and update unit, including a signing update that names no domain (an optional `gated` field on the lifecycle's update preparation); Postgres races in both interleavings leave no key for a deleted organization (F1a, D-01, D-11)
+- [ ] **CEN-02**: The `saml_session` record is written under the live gate shared; a gone organization or connection skips the record and the sign-in still succeeds (F1b, D-01, D-13)
+- [ ] **CEN-03**: `setActive` writes the active-organization pointer under the live gate shared; a gone or suspended organization answers `MembershipNotFound` and leaves no pointer (F1c, D-01)
+- [ ] **CEN-04**: Organization deletion removes the team forest under the team-forest key, so team removal and team move serialize with it: red first on Postgres (deadlock, closure residue), then green (F2, F3, D-07)
+- [ ] **CEN-05**: Account erasure removes organization memberships before team memberships, so it no longer deadlocks with organization deletion: red first on Postgres, then green (F5, D-08)
+- [ ] **CEN-06**: Roster apply converges on a concurrent membership removal or add, answers `TeamNotFound` when the team is gone (as `rename` and `addMember` do), leaves no team membership for a removed team, and returns only what it wrote (F6, census P9, D-09, D-10, D-12)
+- [ ] **CEN-07**: Team removal deletes memberships and closure before the team row, so it no longer deadlocks with member removal, member-from-organization-teams removal or erasure: red first on Postgres, then green, without reopening the P9 orphan (F8, D-14)
+- [ ] **CEN-08**: Census section 9 records every finding's outcome (F1 to F8, F1d "no standalone path", residuals), every census cite matches the tree and `11-census-check.sh` exits 0 with the new gated rows; ADR-EA-041 Revision 1.11 records the lock-order change; the Phase 8 draft and its script are marked superseded; BEH-EA-287 and BEH-EA-289 record the shipped answers (F7, D-02, D-03)
+- [ ] **CEN-09**: The phase closes with three consecutive full-parallel `pnpm test:pg` runs green, every gate compared with the Phase 14 close (unit 7027 / 1 / 54; Postgres vitest 7100 / 1 / 2) plus the named movement (D-06b)
+
 ## Future Requirements
 
 - **KEY-F1/F2**: Keyset paging on the membership `offset` and SCIM `startIndex` wires (a wire change)
-- Gating `saml_sp_key`, `saml_session`, `ActiveContextRecords` and SCIM `scim_resource` writes (recorded as findings by LIVE-04, not in scope)
 - A one-off audit of orphan rows left before the gate existed
 - Hiding suspended organizations from `Sso` discovery
 
@@ -138,12 +151,21 @@ Which phases cover which requirements. Updated during roadmap creation.
 | RES-02 | Phase 14 | Complete |
 | RES-03 | Phase 14 | Complete |
 | RES-04 | Phase 14 | Complete |
+| CEN-01 | Phase 14.1 | Pending |
+| CEN-02 | Phase 14.1 | Pending |
+| CEN-03 | Phase 14.1 | Pending |
+| CEN-04 | Phase 14.1 | Pending |
+| CEN-05 | Phase 14.1 | Pending |
+| CEN-06 | Phase 14.1 | Pending |
+| CEN-07 | Phase 14.1 | Pending |
+| CEN-08 | Phase 14.1 | Pending |
+| CEN-09 | Phase 14.1 | Pending |
 
 **Coverage:**
-- v1.1 requirements: 34 total
-- Mapped to phases: 34
+- v1.1 requirements: 43 total (34 at the audit, 9 added by Phase 14.1)
+- Mapped to phases: 43
 - Unmapped: 0
 
 ---
 *Requirements defined: 2026-12-01*
-*Last updated: 2026-12-01 after roadmap creation (phases 8-14)*
+*Last updated: 2026-12-03 after planning Phase 14.1 (CEN-01..CEN-09 added; the F1 gating line moved out of Future Requirements)*

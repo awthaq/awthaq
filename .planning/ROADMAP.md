@@ -297,13 +297,42 @@ Phases execute in numeric order: 8 → 9 → 10 → 11 → 12 → 13 → 14
 | 12. Tenancy catalogue | v1.1 | 4/4 | Complete    | 2026-12-02 |
 | 13. One declared order per Records listing | v1.1 | 12/12 | Complete    | 2026-12-03 |
 | 14. Credentials one-call resolution (droppable) | v1.1 | 8/8 | Complete    | 2026-12-03 |
+| 14.1. Address tech debt: live-gate census F1-F7 (INSERTED) | v1.1 | 0/8 | Planned | - |
 
 ### Phase 14.1: Address tech debt: live-gate census F1-F7 (INSERTED)
 
-**Goal:** [Urgent work - to be planned]
-**Requirements**: TBD
+**Goal:** Every finding still open in the Phase 11 live-gate census is closed in code or in the record: the SAML signing key, the SAML session record and the active-organization pointer are written under the live gate; organization deletion, account erasure and team removal no longer deadlock with or leave residue for one another, each proven red and then green on Postgres; roster apply answers a typed error or converges instead of dying on a reachable race; and the census, ADR-EA-041 and the Phase 8 draft say what the code does.
+**Requirements**: CEN-01, CEN-02, CEN-03, CEN-04, CEN-05, CEN-06, CEN-07, CEN-08, CEN-09
 **Depends on:** Phase 14
-**Plans:** 0 plans
+**Success Criteria** (what must be TRUE):
+  1. A SAML signing key, a SAML session record and an active-organization pointer cannot be written for an organization whose deletion has committed: each write takes the live gate shared (the key inside the connection create and update unit, a signing update that names no domain included through the lifecycle's optional `gated` field), proven by Postgres races in both interleavings with exact row counts and zero `StoreUnavailable` plus a SQLite twin; a refused session record leaves the sign-in successful.
+  2. Team removal and team move against organization deletion (F2, F3), account erasure against deletion (F5) and team removal against member removal (F8) each went red on Postgres through the real API under a go/no-go rule committed first, and the fix commit turned each green.
+  3. Roster apply skips a membership a concurrent call already removed or added, answers `TeamNotFound` when the team is gone (as `rename` and `addMember` do), never leaves a team membership for a removed team, and returns only what it wrote, matching its events.
+  4. `11-CENSUS.md` section 9 records each finding's outcome (F1 to F8, F1d "no standalone path", residuals), every cite matches the tree and `11-census-check.sh` exits 0 with the new gated rows; ADR-EA-041 Revision 1.11 records the lock-order change; the Phase 8 draft and its script are marked superseded; BEH-EA-287 and BEH-EA-289 carry the shipped answers.
+  5. The phase closes with three consecutive full-parallel `pnpm test:pg` runs green and every gate compared with the Phase 14 close plus the named movement.
+**Plans:** 8 plans
 
 Plans:
-- [ ] TBD (run /gsd-plan-phase 14.1 to break down)
+**Wave 1**
+- [ ] 14.1-01-PLAN.md — baseline and go/no-go rules first, then the tracer: `Rendezvous.waitForRowLockWaiter`, F2 and F3 held red on Postgres, deletion under the team-forest key turns both green (CEN-04)
+
+**Wave 2** *(blocked on Wave 1 completion)*
+- [ ] 14.1-02-PLAN.md — F5 red then the erasure order fix; F1c red in both interleavings and a SQLite twin, then `setOrganization` under the gate (CEN-05, CEN-03)
+
+**Wave 3** *(blocked on Wave 2 completion)*
+- [ ] 14.1-03-PLAN.md — F6 and P9: held roster and add races and unit cases, then roster apply converges, `rename`/`addMember` answer `TeamNotFound`, result lists match events (CEN-06)
+
+**Wave 4** *(blocked on Wave 3 completion)*
+- [ ] 14.1-04-PLAN.md — D-11 `gated` on the lifecycle update, F1a key generation inside the gated unit, `SamlLiveSql` and the SAML key races (CEN-01)
+
+**Wave 5** *(blocked on Wave 4 completion)*
+- [ ] 14.1-05-PLAN.md — F1b: the SAML session record under the gate, skipped on refusal, ACS-over-Postgres races and twin (CEN-02)
+
+**Wave 6** *(blocked on Wave 5 completion)*
+- [ ] 14.1-06-PLAN.md — F8 red on three paths, the P9 guard race, the measured conflict with D-14's order decided at a checkpoint, then the `removeTeam` reorder (CEN-07)
+
+**Wave 7** *(blocked on Wave 6 completion)*
+- [ ] 14.1-07-PLAN.md — census section 9 and every cite re-pointed, `11-census-check.sh` to G16, ADR-EA-041 1.11, BEH-EA-287/289, F7 supersede marks (CEN-08)
+
+**Wave 8** *(blocked on Wave 7 completion)*
+- [ ] 14.1-08-PLAN.md — phase close: every gate against the baseline, three full-parallel `pnpm test:pg` runs, requirement and validation maps (CEN-09)
