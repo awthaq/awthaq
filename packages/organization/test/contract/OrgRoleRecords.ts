@@ -3,8 +3,10 @@
 // insert.
 import { RecordsContract, type TestAuth } from "@awthaq/test";
 import { assert } from "@effect/vitest";
+import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
+import * as TestClock from "effect/testing/TestClock";
 import * as OrgRoleRecords from "../../src/OrgRoleRecords.ts";
 import { ambientOrganization } from "../support.ts";
 
@@ -203,19 +205,44 @@ export const orgRoleRecords = RecordsContract.suite(OrgRoleRecords.OrgRoleRecord
       ],
     },
     listByOrganization: {
-      read: [
-        {
-          name: "lists only that organization's roles",
-          run: Effect.gen(function* () {
-            const records = yield* OrgRoleRecords.OrgRoleRecords;
-            yield* records.create({ organizationId: orgId, role: "a", permission: {} });
-            yield* records.create({ organizationId: orgId, role: "b", permission: {} });
-            yield* records.create({ organizationId: "org-2", role: "c", permission: {} });
-            const roles = (yield* records.listByOrganization(orgId)).map((row) => row.role);
-            assert.deepStrictEqual([...roles].sort(), ["a", "b"]);
-          }),
-        },
-      ],
+      list: {
+        order: OrgRoleRecords.orgRoleOrder,
+        arrange: Effect.gen(function* () {
+          const records = yield* OrgRoleRecords.OrgRoleRecords;
+          const tiedFirst = yield* records.create({
+            organizationId: orgId,
+            role: "a",
+            permission: {},
+          });
+          const tiedSecond = yield* records.create({
+            organizationId: orgId,
+            role: "b",
+            permission: {},
+          });
+          yield* TestClock.adjust(Duration.millis(1));
+          const later = yield* records.create({ organizationId: orgId, role: "c", permission: {} });
+          yield* records.create({ organizationId: "org-2", role: "d", permission: {} });
+          return {
+            groups: [[tiedFirst.id, tiedSecond.id], [later.id]],
+            listed: Effect.map(records.listByOrganization(orgId), (rows) =>
+              rows.map((row) => row.id),
+            ),
+          };
+        }),
+        cases: [
+          {
+            name: "lists only that organization's roles",
+            run: Effect.gen(function* () {
+              const records = yield* OrgRoleRecords.OrgRoleRecords;
+              yield* records.create({ organizationId: orgId, role: "a", permission: {} });
+              yield* records.create({ organizationId: orgId, role: "b", permission: {} });
+              yield* records.create({ organizationId: "org-2", role: "c", permission: {} });
+              const roles = (yield* records.listByOrganization(orgId)).map((row) => row.role);
+              assert.deepStrictEqual([...roles].sort(), ["a", "b"]);
+            }),
+          },
+        ],
+      },
     },
     countByOrganization: {
       read: [
