@@ -571,7 +571,7 @@ describe("getSession under a Users outage (BASE-03, go/no-go for RES-01)", () =>
 });
 
 describe("getSession delivers the settled rotation (RES-02)", () => {
-  it.fails("W2 one rotating token in both cookies is rendered under the session cookie's name", () =>
+  it("W2 one rotating token in both cookies is rendered under the session cookie's name", () =>
     withRuntime(ShortTouchLayer, async (runtime) => {
       const own = await runtime.runPromise(
         Effect.gen(function* () {

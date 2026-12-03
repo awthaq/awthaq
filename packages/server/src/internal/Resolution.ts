@@ -16,7 +16,7 @@ import type { Carrier, Presented, SessionCarrier, Tier } from "./Presented.ts";
 
 // ---- the seam: a scope ----------------------------------------------------------------------------------
 
-/** PIL-005: a verify that rotated, and the carrier its credential came in on (the delivery's channel and cookie kind). */
+/** PIL-005: a verify that rotated, delivered when its session settles, with the carrier it resolved through (the delivery's channel and cookie kind). */
 export interface Rotation {
   readonly carrier: SessionCarrier;
   readonly session: Sessions.SessionView;
@@ -27,7 +27,10 @@ export interface Rotation {
 export interface Scope {
   /** PCS-006: the identity the per-request memo and outage record hang off. HTTP: `request.source` (NHS-006). */
   readonly key: object;
-  /** Called once, by the one verify that rotated (the memo owner). */
+  /**
+   * Called at most once per session per scope, when that session settles: it resolved the request (after admission
+   * and the impersonation rule) or its principal resolution failed with `StoreUnavailable`.
+   */
   readonly deliver: (rotation: Rotation) => Effect.Effect<void>;
   /** MAPS-001: the registry's principal for a claimed credential; `None` when nobody claims it. */
   readonly claim: (
@@ -66,6 +69,9 @@ const claimMemo = new WeakMap<
 // ordinary `Unauthenticated`. The first carrier that sees an outage records it here (weak-keyed on the scope)
 // and every later step of the same scope fails with it before doing any work, so the final answer is the 503.
 const outages = new WeakMap<object, Api.StoreUnavailable>();
+// PIL-005: the session ids already handed to `scope.deliver`, per scope (weak-keyed like the tables above), so a
+// session that several steps of one request resolve is delivered once.
+const settledSessions = new WeakMap<object, Set<string>>();
 
 const once = <A>(
   table: WeakMap<object, Map<string, Deferred.Deferred<A, Failure>>>,
@@ -114,10 +120,37 @@ export const make = Effect.gen(function* () {
   const sessions = yield* Sessions.Sessions;
   const resolver = yield* PrincipalResolver;
 
+  /** Hands the session's rotation to the scope once per (scope, session id), on the carrier the session resolved through. */
+  const settle = (
+    scope: Scope,
+    carrier: SessionCarrier,
+    session: Sessions.SessionView,
+    rotated: Option.Option<Redacted.Redacted<string>>,
+  ): Effect.Effect<Option.Option<Rotation>> =>
+    Option.match(rotated, {
+      onNone: () => Effect.succeedNone,
+      onSome: (token) =>
+        Effect.gen(function* () {
+          // JS is single-threaded: one synchronous get-or-add is atomic, like `once`.
+          const first = yield* Effect.sync(() => {
+            const seen = settledSessions.get(scope.key) ?? new Set<string>();
+            settledSessions.set(scope.key, seen);
+            const had = seen.has(session.id);
+            seen.add(session.id);
+            return !had;
+          });
+          if (!first) return Option.none<Rotation>();
+          const rotation: Rotation = { carrier, session, token };
+          yield* scope.deliver(rotation);
+          return Option.some(rotation);
+        }),
+    });
+
   // BEH-EA-069/070: an empty credential and an invalid or expired session are both `Unauthenticated`. NHS-002/MA-004:
   // an outage is the typed `StoreUnavailable`; only `Sessions/NotFound`/`SessionExpired` mean "not a session".
-  // Upstream-hardening ticket 01/PIL-005: a `verify` that rotated hands the new secret to the scope, at verify
-  // time, before any later failure (a resolver outage) can lose it.
+  // PIL-005: verify only memoises (its `rotated` token rides on the memoised value); the rotation is delivered by
+  // `settle` when the session resolves the request or its principal stage fails, so a refused session or a carrier
+  // the request did not resolve through never gets the new secret, and a resolver outage still does.
   const verified = (carrier: SessionCarrier, credential: Redacted.Redacted<string>, scope: Scope) =>
     once(sessionMemo, scope.key, Redacted.value(credential), () =>
       sessions.verify(credential).pipe(
@@ -148,11 +181,6 @@ export const make = Effect.gen(function* () {
           "Sessions/NotFound": () => Effect.fail(new Api.Unauthenticated()),
           SessionExpired: () => Effect.fail(new Api.Unauthenticated()),
         }),
-        Effect.tap(({ session, rotated }) =>
-          Option.isSome(rotated)
-            ? scope.deliver({ carrier, session, token: rotated.value })
-            : Effect.void,
-        ),
       ),
     );
 
@@ -168,12 +196,14 @@ export const make = Effect.gen(function* () {
         ({ session }) => carrier !== "impersonation" || Option.isSome(session.actingAs),
         () => new Api.Unauthenticated(),
       ),
-      Effect.flatMap(({ session }) =>
-        resolver
-          .resolve(session)
-          .pipe(
-            Effect.map((principal) => ({ _tag: "Session", carrier, principal, session }) as const),
+      Effect.flatMap(({ session, rotated }) =>
+        resolver.resolve(session).pipe(
+          // The principal stage's only failure is `StoreUnavailable`: deliver before it surfaces.
+          Effect.tapError(() => settle(scope, carrier, session, rotated)),
+          Effect.map(
+            (principal) => ({ _tag: "Session", carrier, principal, session, rotated }) as const,
           ),
+        ),
       ),
     );
 
@@ -213,6 +243,9 @@ export const make = Effect.gen(function* () {
       // OCM-002: admission applies to every principal, session-derived or claimed.
       if (!admission.admits(principal)) return yield* Effect.fail(new Api.Unauthenticated());
       yield* annotatePrincipal(principal);
+      if (resolved._tag === "Session") {
+        yield* settle(scope, resolved.carrier, resolved.session, resolved.rotated);
+      }
       return resolved._tag === "Session"
         ? ({
             _tag: "Session",

@@ -1053,7 +1053,7 @@ const ResolverDown = Layer.succeed(Credentials.PrincipalResolver, {
 });
 
 describe("PIL-005: settle, then deliver (RES-02)", () => {
-  it.effect.fails("P1 a planted session in the impersonation cookie is not delivered", () =>
+  it.effect("P1 a planted session in the impersonation cookie is not delivered", () =>
     Effect.scoped(
       Effect.gen(function* () {
         const sessions = yield* Sessions.Sessions;
@@ -1076,7 +1076,7 @@ describe("PIL-005: settle, then deliver (RES-02)", () => {
     ),
   );
 
-  it.effect.fails("P2 one rotating token in both cookies is delivered on the session cookie", () =>
+  it.effect("P2 one rotating token in both cookies is delivered on the session cookie", () =>
     Effect.scoped(
       Effect.gen(function* () {
         const sessions = yield* Sessions.Sessions;
@@ -1095,7 +1095,7 @@ describe("PIL-005: settle, then deliver (RES-02)", () => {
     ),
   );
 
-  it.effect.fails("P4 a session the user tier refuses is not delivered; the bearer's is", () =>
+  it.effect("P4 a session the user tier refuses is not delivered; the bearer's is", () =>
     Effect.scoped(
       Effect.gen(function* () {
         const sessions = yield* Sessions.Sessions;

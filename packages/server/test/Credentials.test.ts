@@ -600,7 +600,7 @@ describe("Credentials: settle, then deliver (RES-02)", () => {
       Effect.flatMap((sessions) => sessions.issue({ userId: Users.UserId(userId) })),
     );
 
-  it.effect.fails("E1 a planted session in the impersonation cookie is not delivered", () =>
+  it.effect("E1 a planted session in the impersonation cookie is not delivered", () =>
     Effect.gen(function* () {
       const own = yield* issue(A);
       const planted = yield* issue(B);
@@ -621,7 +621,7 @@ describe("Credentials: settle, then deliver (RES-02)", () => {
     ),
   );
 
-  it.effect.fails("E2 one rotating token in both cookies is delivered on the session cookie", () =>
+  it.effect("E2 one rotating token in both cookies is delivered on the session cookie", () =>
     Effect.gen(function* () {
       const own = yield* issue(A);
       yield* TestClock.adjust(Duration.millis(200));
@@ -641,7 +641,7 @@ describe("Credentials: settle, then deliver (RES-02)", () => {
     ),
   );
 
-  it.effect.fails("E3 a tier-refused session is not delivered; the bearer's is", () =>
+  it.effect("E3 a tier-refused session is not delivered; the bearer's is", () =>
     Effect.gen(function* () {
       const refused = yield* issue(A);
       const bearer = yield* issue(B);
@@ -685,7 +685,7 @@ describe("Credentials: settle, then deliver (RES-02)", () => {
     ),
   );
 
-  it.effect.fails("E5 Path A steps on one scope deliver once, on the resolving carrier", () =>
+  it.effect("E5 Path A steps on one scope deliver once, on the resolving carrier", () =>
     Effect.gen(function* () {
       const own = yield* issue(A);
       yield* TestClock.adjust(Duration.millis(200));
