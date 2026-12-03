@@ -18,7 +18,7 @@ The server delivers a rotated bearer token in the `set-auth-token` response head
 |---|---|
 | routes for `api` / `publicApi` / `adminApi` (`tier`), core's `session`/`account` handlers, OpenAPI/Scalar at `openapiPath`/`docsPath` | `persistence` (required): `{ records: "memory" }`, or `{ records: "sql", client, migrations, options? }` |
 | `auth.layer`, each plugin's `records` bundle for the mode, each plugin's declared `hookPoints` | `csrf` (required): `Csrf.layerConfig` or a `CsrfConfig` layer |
-| core's services over `Persistence.memory` / `Persistence.sql(options)`: `Users`, `Accounts`, `Sessions`, `Verification`, `AuditLog`, `AuthEvents`, `AuditChain`, erasure, export | `principalResolver` (default `Credentials.PrincipalResolverLive`) |
+| core's services over `Persistence.memory` / `Persistence.sql(options)`: `Users`, `Accounts`, `Sessions`, `Verification`, `AuditLog`, `AuthEvents`, `AuditChain`, erasure, export | `principalResolver` (default `Credentials.PrincipalResolverLive`); a custom resolver may take `facts`, the request's shared user read (ADR-EA-042 decision 10) |
 | the registries: `Hooks.HooksLive`, `RateLimits.layer`, `Slots.layer`, `Credentials.CredentialResolversLive` | `services`: plugin configuration, extra-group handlers, adapters, gates |
 | the host middleware the groups declare (`AuthHttp.middlewareFor`) and the resolver | `taps`: your hook taps, built over the composition's own points |
 | `auth.userFieldsLayer` | `decorate`: wrap a composition-owned service in place (metrics, a fault) |
