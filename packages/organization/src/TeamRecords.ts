@@ -435,35 +435,29 @@ export const layerMemory = Layer.effect(
 
     // OHS-001: derived from parent pointers; the SQL layer reads its closure table instead.
     const ancestorsIn = (teams: HashMap.HashMap<string, TeamRecord>, start: TeamRecord) => {
-      const chain: Array<TeamRecord> = [];
+      const chain: Array<Positioned> = [];
       const seen = new Set<string>([start.id]);
       let cursor = start.parentId;
       while (Option.isSome(cursor) && !seen.has(cursor.value)) {
         const next = HashMap.get(teams, cursor.value);
         if (Option.isNone(next)) break;
         seen.add(next.value.id);
-        chain.push(next.value);
+        chain.push({ team: next.value, depth: chain.length + 1 });
         cursor = next.value.parentId;
       }
       return chain;
     };
 
     const descendantsIn = (teams: HashMap.HashMap<string, TeamRecord>, start: TeamRecord) => {
-      const all = Array.from(HashMap.values(teams)).sort(
-        Keyset.chronological({
-          createdAt: (team: TeamRecord) => team.createdAt,
-          id: (team) => team.id,
-          direction: "asc",
-        }),
-      );
-      const out: Array<TeamRecord> = [];
+      const all = Array.from(HashMap.values(teams));
+      const out: Array<Positioned> = [];
       let level: ReadonlyArray<string> = [start.id];
-      while (level.length > 0) {
+      for (let depth = 1; level.length > 0; depth++) {
         const parents = new Set(level);
         const next = all.filter(
           (row) => Option.isSome(row.parentId) && parents.has(row.parentId.value),
         );
-        out.push(...next);
+        out.push(...next.map((team) => ({ team, depth })));
         level = next.map((row) => row.id);
       }
       return out;
@@ -474,7 +468,7 @@ export const layerMemory = Layer.effect(
         Effect.map((s) => {
           const team = HashMap.get(s.teams, id);
           return Option.isSome(team) && team.value.organizationId === organizationId
-            ? ancestorsIn(s.teams, team.value)
+            ? Keyset.sorted(ancestorOrder, ancestorsIn(s.teams, team.value)).map((row) => row.team)
             : [];
         }),
       );
@@ -484,7 +478,9 @@ export const layerMemory = Layer.effect(
         Effect.map((s) => {
           const team = HashMap.get(s.teams, id);
           return Option.isSome(team) && team.value.organizationId === organizationId
-            ? descendantsIn(s.teams, team.value)
+            ? Keyset.sorted(descendantOrder, descendantsIn(s.teams, team.value)).map(
+                (row) => row.team,
+              )
             : [];
         }),
       );
@@ -494,7 +490,10 @@ export const layerMemory = Layer.effect(
         Effect.map((s) => {
           const team = HashMap.get(s.teams, id);
           return Option.isSome(team) && team.value.organizationId === organizationId
-            ? [team.value, ...descendantsIn(s.teams, team.value)]
+            ? Keyset.sorted(descendantOrder, [
+                { team: team.value, depth: 0 },
+                ...descendantsIn(s.teams, team.value),
+              ]).map((row) => row.team)
             : [];
         }),
       );
@@ -522,7 +521,7 @@ export const layerMemory = Layer.effect(
               }
               const cyclic =
                 parentId === input.id ||
-                descendantsIn(s.teams, team.value).some((row) => row.id === parentId);
+                descendantsIn(s.teams, team.value).some((row) => row.team.id === parentId);
               if (cyclic) {
                 return [
                   Result.fail(new TeamHierarchyCycle({ id: input.id, parentId })),
@@ -932,13 +931,13 @@ export const layerSql = Layer.effect(
                 INNER JOIN organization_team_closure c ON c."ancestorId" = t.id
                 WHERE c."descendantId" = ${r.id} AND c.depth >= ${minDepth}
                   AND t."organizationId" = ${r.organizationId}
-                ORDER BY c.depth ASC`
+                ORDER BY ${KeysetSql.orderBy(ancestorOrder)(sql)}`
             : sql`
                 SELECT t.* FROM organization_team t
                 INNER JOIN organization_team_closure c ON c."descendantId" = t.id
                 WHERE c."ancestorId" = ${r.id} AND c.depth >= ${minDepth}
                   AND t."organizationId" = ${r.organizationId}
-                ORDER BY c.depth ASC, t."createdAt" ASC, t.id ASC`,
+                ORDER BY ${KeysetSql.orderBy(descendantOrder)(sql)}`,
       });
     const ancestorsQuery = closureRelatives("ancestors", 1);
     const descendantsQuery = closureRelatives("descendants", 1);
