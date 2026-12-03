@@ -18,7 +18,13 @@
 //   them by (BEH-EA-315): what a Single Logout request from the IdP has to find.
 
 import { type Encryption, Keyset, SqlTransaction } from "@awthaq/ports";
-import { Models as SqlModels, SealedColumn, StoreFailure, TenantScoped } from "@awthaq/sql";
+import {
+  KeysetSql,
+  Models as SqlModels,
+  SealedColumn,
+  StoreFailure,
+  TenantScoped,
+} from "@awthaq/sql";
 import * as Context from "effect/Context";
 import * as Data from "effect/Data";
 import * as DateTime from "effect/DateTime";
@@ -283,25 +289,27 @@ export const spKeyOrder: Keyset.Order<SpKeyRecord> = {
   ],
 };
 
-const byCreation = (rows: ReadonlyArray<ConnectionRecord>): ReadonlyArray<ConnectionRecord> =>
-  [...rows].sort(
-    Keyset.chronological({
-      createdAt: (row: ConnectionRecord) => row.createdAt,
-      id: (row) => row.id,
+/**
+ * The one order `findSessions` answers in on every adapter: `(createdAt, sessionId)` ascending. The session id is a
+ * UUIDv7 minted by core's `Sessions`, a lowercase hex string, so its code-unit order is the database's: `canonical`.
+ */
+export const sessionOrder: Keyset.Order<SamlSessionRecord> = {
+  keys: [
+    Keyset.key({
+      column: "createdAt",
       direction: "asc",
+      order: DateTime.Order,
+      row: (record) => record.createdAt,
     }),
-  );
-
-const newestFirst = <A extends { readonly createdAt: DateTime.Utc; readonly id: string }>(
-  rows: ReadonlyArray<A>,
-): ReadonlyArray<A> =>
-  [...rows].sort(
-    Keyset.chronological({
-      createdAt: (row: A) => row.createdAt,
-      id: (row) => row.id,
-      direction: "desc",
+    Keyset.key({
+      column: "sessionId",
+      direction: "asc",
+      text: "canonical",
+      order: Ord.String,
+      row: (record) => record.sessionId,
     }),
-  );
+  ],
+};
 
 const applyPatch = (
   existing: ConnectionRecord,
@@ -449,7 +457,10 @@ export const layerMemory: Layer.Layer<SamlRecords | MemoryEnvelopes, never, Encr
         listByOrganization: (organizationId) =>
           Ref.get(state).pipe(
             Effect.map((s) =>
-              byCreation(s.connections.filter((row) => row.organizationId === organizationId)),
+              Keyset.sorted(
+                connectionOrder,
+                s.connections.filter((row) => row.organizationId === organizationId),
+              ),
             ),
           ),
         update,
@@ -481,8 +492,9 @@ export const layerMemory: Layer.Layer<SamlRecords | MemoryEnvelopes, never, Encr
         listSpKeys: (connectionId) =>
           Ref.get(state).pipe(
             Effect.map((s) =>
-              newestFirst(s.keys.filter((row) => row.connectionId === connectionId)).map(
-                toKeyRecord,
+              Keyset.sorted(
+                spKeyOrder,
+                s.keys.filter((row) => row.connectionId === connectionId).map(toKeyRecord),
               ),
             ),
           ),
@@ -508,12 +520,15 @@ export const layerMemory: Layer.Layer<SamlRecords | MemoryEnvelopes, never, Encr
         findSessions: ({ connectionId, nameId, sessionIndex }) =>
           Ref.get(state).pipe(
             Effect.map((s) =>
-              s.sessions.filter(
-                (row) =>
-                  row.connectionId === connectionId &&
-                  row.nameId === nameId &&
-                  (sessionIndex === undefined ||
-                    Option.getOrNull(row.sessionIndex) === sessionIndex),
+              Keyset.sorted(
+                sessionOrder,
+                s.sessions.filter(
+                  (row) =>
+                    row.connectionId === connectionId &&
+                    row.nameId === nameId &&
+                    (sessionIndex === undefined ||
+                      Option.getOrNull(row.sessionIndex) === sessionIndex),
+                ),
               ),
             ),
           ),
@@ -672,7 +687,7 @@ export const layerSql: Layer.Layer<
       Request: Schema.String,
       Result: ConnectionRow,
       execute: (organizationId) =>
-        sql`SELECT * FROM saml_connection WHERE "organizationId" = ${organizationId} ORDER BY "createdAt", id`,
+        sql`SELECT * FROM saml_connection WHERE "organizationId" = ${organizationId} ORDER BY ${KeysetSql.orderBy(connectionOrder)(sql)}`,
     });
     const writeMutable = SqlSchema.findOneOption({
       Request: Schema.Struct({
@@ -711,7 +726,7 @@ export const layerSql: Layer.Layer<
       Request: Schema.String,
       Result: KeyRow,
       execute: (connectionId) =>
-        sql`SELECT * FROM saml_sp_key WHERE "connectionId" = ${connectionId} ORDER BY "createdAt" DESC, id DESC`,
+        sql`SELECT * FROM saml_sp_key WHERE "connectionId" = ${connectionId} ORDER BY ${KeysetSql.orderBy(spKeyOrder)(sql)}`,
     });
     const sessionsOf = SqlSchema.findAll({
       Request: Schema.Struct({
@@ -722,7 +737,8 @@ export const layerSql: Layer.Layer<
       Result: SessionRow,
       execute: (r) => sql`
         SELECT * FROM saml_session WHERE "connectionId" = ${r.connectionId} AND "nameId" = ${r.nameId}
-          ${r.sessionIndex === null ? sql`` : sql`AND "sessionIndex" = ${r.sessionIndex}`}`,
+          ${r.sessionIndex === null ? sql`` : sql`AND "sessionIndex" = ${r.sessionIndex}`}
+          ORDER BY ${KeysetSql.orderBy(sessionOrder)(sql)}`,
     });
     const sessionById = SqlSchema.findOneOption({
       Request: Schema.String,

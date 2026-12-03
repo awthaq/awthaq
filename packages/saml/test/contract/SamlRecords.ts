@@ -672,51 +672,72 @@ export const samlRecords = RecordsContract.suite(SamlRecords.SamlRecords, {
       ],
     },
     findSessions: {
-      read: [
-        {
-          name: "BEH-EA-315: the sessions of one identity at one connection; with a SessionIndex, only that one",
-          run: Effect.gen(function* () {
-            const records = yield* SamlRecords.SamlRecords;
-            yield* records.saveSession({
-              sessionId: "s1",
-              connectionId: "c1",
-              nameId: "ada",
-              sessionIndex: "i1",
-            });
-            yield* records.saveSession({
-              sessionId: "s2",
-              connectionId: "c1",
-              nameId: "ada",
-              sessionIndex: "i2",
-            });
-            yield* records.saveSession({ sessionId: "s3", connectionId: "c1", nameId: "grace" });
-            yield* records.saveSession({
-              sessionId: "s4",
-              connectionId: "other",
-              nameId: "ada",
-              sessionIndex: "i1",
-            });
-            assert.deepStrictEqual(
-              sessionIds(yield* records.findSessions({ connectionId: "c1", nameId: "ada" })),
-              ["s1", "s2"],
-            );
-            assert.deepStrictEqual(
-              sessionIds(
-                yield* records.findSessions({
-                  connectionId: "c1",
-                  nameId: "ada",
-                  sessionIndex: "i2",
-                }),
-              ),
-              ["s2"],
-            );
-            assert.deepStrictEqual(
-              yield* records.findSessions({ connectionId: "c1", nameId: "nobody" }),
-              [],
-            );
-          }),
-        },
-      ],
+      list: {
+        order: SamlRecords.sessionOrder,
+        arrange: Effect.gen(function* () {
+          const records = yield* SamlRecords.SamlRecords;
+          const save = (sessionId: string, nameId: string, connectionId = "c1") =>
+            records.saveSession({ sessionId, connectionId, nameId });
+          // The tied pair goes in by descending id, so insertion order cannot pass for id order.
+          yield* save(uuid(2), "ada");
+          yield* save(uuid(1), "ada");
+          yield* save(uuid(4), "grace");
+          yield* TestClock.adjust(Duration.millis(1));
+          yield* save(uuid(3), "ada");
+          return {
+            groups: [[uuid(1), uuid(2)], [uuid(3)]],
+            listed: Effect.map(
+              records.findSessions({ connectionId: "c1", nameId: "ada" }),
+              (rows) => rows.map((row) => row.sessionId),
+            ),
+          };
+        }),
+        cases: [
+          {
+            name: "BEH-EA-315: the sessions of one identity at one connection; with a SessionIndex, only that one",
+            run: Effect.gen(function* () {
+              const records = yield* SamlRecords.SamlRecords;
+              yield* records.saveSession({
+                sessionId: "s1",
+                connectionId: "c1",
+                nameId: "ada",
+                sessionIndex: "i1",
+              });
+              yield* records.saveSession({
+                sessionId: "s2",
+                connectionId: "c1",
+                nameId: "ada",
+                sessionIndex: "i2",
+              });
+              yield* records.saveSession({ sessionId: "s3", connectionId: "c1", nameId: "grace" });
+              yield* records.saveSession({
+                sessionId: "s4",
+                connectionId: "other",
+                nameId: "ada",
+                sessionIndex: "i1",
+              });
+              assert.deepStrictEqual(
+                sessionIds(yield* records.findSessions({ connectionId: "c1", nameId: "ada" })),
+                ["s1", "s2"],
+              );
+              assert.deepStrictEqual(
+                sessionIds(
+                  yield* records.findSessions({
+                    connectionId: "c1",
+                    nameId: "ada",
+                    sessionIndex: "i2",
+                  }),
+                ),
+                ["s2"],
+              );
+              assert.deepStrictEqual(
+                yield* records.findSessions({ connectionId: "c1", nameId: "nobody" }),
+                [],
+              );
+            }),
+          },
+        ],
+      },
     },
     findSession: {
       read: [
