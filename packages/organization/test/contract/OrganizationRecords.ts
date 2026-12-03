@@ -498,24 +498,48 @@ export const organizationRecords = RecordsContract.suite(OrganizationRecords.Org
       ],
     },
     listByIds: {
-      read: [
-        {
-          name: "listByIds returns only the matching records, ignoring unknown ids",
-          run: Effect.gen(function* () {
-            const records = yield* OrganizationRecords.OrganizationRecords;
-            const a = yield* records.create({ name: "Acme", slug: "acme" });
-            const b = yield* records.create({ name: "Globex", slug: "globex" });
-            const found = yield* records.listByIds(grant, [a.id, "does-not-exist", b.id]);
-            assert.strictEqual(found.length, 2);
-            assert.sameMembers(
-              found.map((r) => r.id),
-              [a.id, b.id],
-            );
-            const empty = yield* records.listByIds(grant, []);
-            assert.strictEqual(empty.length, 0);
-          }),
-        },
-      ],
+      list: {
+        order: OrganizationRecords.pageOrder,
+        // The ids are asked for out of order, one twice and one unknown: the answer is chronological, each once.
+        arrange: Effect.gen(function* () {
+          const records = yield* OrganizationRecords.OrganizationRecords;
+          const tiedFirst = yield* records.create({ name: "a", slug: "a" });
+          const tiedSecond = yield* records.create({ name: "b", slug: "b" });
+          yield* TestClock.adjust(Duration.millis(1));
+          const later = yield* records.create({ name: "c", slug: "c" });
+          return {
+            groups: [[tiedFirst.id, tiedSecond.id], [later.id]],
+            listed: Effect.map(
+              records.listByIds(grant, [
+                later.id,
+                tiedSecond.id,
+                later.id,
+                "does-not-exist",
+                tiedFirst.id,
+              ]),
+              (rows) => rows.map((row) => row.id),
+            ),
+          };
+        }),
+        cases: [
+          {
+            name: "listByIds returns only the matching records, ignoring unknown ids",
+            run: Effect.gen(function* () {
+              const records = yield* OrganizationRecords.OrganizationRecords;
+              const a = yield* records.create({ name: "Acme", slug: "acme" });
+              const b = yield* records.create({ name: "Globex", slug: "globex" });
+              const found = yield* records.listByIds(grant, [a.id, "does-not-exist", b.id]);
+              assert.strictEqual(found.length, 2);
+              assert.sameMembers(
+                found.map((r) => r.id),
+                [a.id, b.id],
+              );
+              const empty = yield* records.listByIds(grant, []);
+              assert.strictEqual(empty.length, 0);
+            }),
+          },
+        ],
+      },
     },
   },
   tenancy: {

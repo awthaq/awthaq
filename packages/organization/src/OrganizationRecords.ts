@@ -273,7 +273,13 @@ export const layerMemory = Layer.effect(
 
     const listByIds: OrganizationRecordsShape["listByIds"] = (_grant, ids) =>
       Ref.get(state).pipe(
-        Effect.map((s) => ids.flatMap((id) => Option.toArray(HashMap.get(s, id)))),
+        Effect.map((s) => {
+          const wanted = new Set(ids);
+          return Keyset.sorted(
+            pageOrder,
+            Array.from(HashMap.values(s)).filter((row) => wanted.has(row.id)),
+          );
+        }),
       );
 
     return {
@@ -370,7 +376,8 @@ export const layerSql = Layer.effect(
     const listByIdsBase = SqlSchema.findAll({
       Request: Schema.Array(Schema.String),
       Result: OrganizationRow,
-      execute: (r) => sql`SELECT * FROM organization_org WHERE id IN ${sql.in(r)}`,
+      execute: (r) =>
+        sql`SELECT * FROM organization_org WHERE id IN ${sql.in(r)} ORDER BY ${KeysetSql.orderBy(pageOrder)(sql)}`,
     });
 
     const listByIdsQuery = (ids: ReadonlyArray<string>) =>
