@@ -5,17 +5,17 @@ milestone_name: Architecture Deepening, batch 4
 current_phase: 14
 current_phase_name: Credentials one-call resolution (droppable)
 status: executing
-stopped_at: Phase 13 complete, ready to plan Phase 14
-last_updated: "2026-12-03T05:45:54.554Z"
+stopped_at: Completed 14-01-PLAN.md
+last_updated: "2026-12-03T06:07:47.337Z"
 last_activity: 2026-12-03
-last_activity_desc: Phase 13 complete, transitioned to Phase 14
-state_head: 7acf0e6146eb5f370725bb9a33af678dd9f321a2
+last_activity_desc: Phase 14 execution resumed (wave continue)
+state_head: e5aa3c5c6dfeda65f74c7bf4f640823fb3ff659e
 progress:
   total_phases: 7
   completed_phases: 6
   total_plans: 53
-  completed_plans: 45
-  percent: 85
+  completed_plans: 46
+  percent: 86
 ---
 
 # Project State
@@ -29,12 +29,12 @@ See: .planning/PROJECT.md (updated 2026-12-03)
 
 ## Current Position
 
-Phase: 14 (Credentials one-call resolution (droppable)) — READY TO EXECUTE
-Plan: Not started
+Phase: 14 (Credentials one-call resolution (droppable)) — EXECUTING
+Plan: 2 of 8
 Status: Ready to execute
-Last activity: 2026-12-03 — Phase 13 complete, transitioned to Phase 14
+Last activity: 2026-12-03 — Phase 14 execution resumed (wave continue)
 
-Progress: [█████████░] 85%
+Progress: [█████████░] 86%
 
 ## Performance Metrics
 
@@ -108,6 +108,7 @@ Progress: [█████████░] 85%
 | Phase 13 P10 | 11 min | 3 tasks | 10 files |
 | Phase 13 P11 | 25 min | 2 tasks | 9 files |
 | Phase 13 P12 | 35 min | 2 tasks | 2 files |
+| Phase 14 P01 | 20 min | 3 tasks | 7 files |
 
 ## Accumulated Context
 
@@ -184,6 +185,7 @@ Recent decisions affecting current work:
 - [Phase 13]: 13-11: BEH-EA-036 rev 1.16 lists every adopted order; the kid follow-up is closed as accepted (self-consistent) with 13-08's observed per-backend order; COLLATE C stays unused
 - [Phase 13]: 13-12: the close gates ran twice; the first pass stopped on a knip unused export (Listings.ts entryId) that the plan's filter could not see, fixed outside the plan (42673bfb) plus a whitespace follow-up (1af30cb4); knip check now matches ^Unused and paths anywhere in the line
 - [Phase 13]: code review 3 iterations, 0 critical / 0 warning at close: the generated `list` case refuses an arrangement an id-only or name-only order would pass (canonical and collation keys, both directions), minted-id suites create the later group first then rewind the TestClock, and each `pages` walk is bounded at 3 s; verification 5/5, full Postgres 7074 / BDD 1588 at close
+- [Phase 14]: RES-01: getSession's concurrent Users read catches only UserNotFound (to none); StoreUnavailable propagates and rejects; BASE-03 case flipped to a plain it in the fix commit
 
 ### Pending Todos
 
@@ -211,8 +213,8 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-12-03T03:33:27.745Z
-Stopped at: Phase 13 complete, ready to plan Phase 14
+Last session: 2026-12-03T06:07:46.899Z
+Stopped at: Completed 14-01-PLAN.md
 Resume file: None
 
 ## Operator Next Steps
