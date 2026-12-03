@@ -53,7 +53,7 @@ export interface OrganizationCursor {
 }
 
 /** The one order `listPage` answers in on every adapter: `(createdAt, id)` ascending, `id` by code unit. */
-const pageOrder: Keyset.Declaration<OrganizationRecord, OrganizationCursor> = {
+export const pageOrder: Keyset.Declaration<OrganizationRecord, OrganizationCursor> = {
   keys: [
     Keyset.key({
       column: "createdAt",

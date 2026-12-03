@@ -291,103 +291,131 @@ export const organizationRecords = RecordsContract.suite(OrganizationRecords.Org
       ],
     },
     listPage: {
-      read: [
-        {
-          name: "EP-003: listPage keysets every organization by (createdAt, id)",
-          run: Effect.gen(function* () {
-            const records = yield* OrganizationRecords.OrganizationRecords;
-            const created = yield* Effect.forEach(["a", "b", "c", "d", "e"], (slug) =>
-              records.create({ name: slug, slug }),
-            );
-            const first = yield* records.listPage(grant, { after: Option.none(), limit: 2 });
-            assert.strictEqual(first.items.length, 2);
-            assert.isTrue(Option.isSome(first.nextCursor));
-            const second = yield* records.listPage(grant, {
-              after: first.nextCursor,
-              limit: 10,
-            });
-            assert.strictEqual(second.items.length, 3);
-            assert.isTrue(Option.isNone(second.nextCursor));
-            const expected = created
-              .map((row) => ({ id: row.id, at: DateTime.toEpochMillis(row.createdAt) }))
-              .sort((a, b) => a.at - b.at || codeUnit(a.id, b.id))
-              .map((row) => row.id);
-            assert.deepStrictEqual(
-              [...first.items, ...second.items].map((row) => row.id),
-              expected,
-            );
-          }),
-        },
-        {
-          name: "KEY-05: an exactly-full final page answers no cursor; one more row answers one",
-          run: Effect.gen(function* () {
-            const records = yield* OrganizationRecords.OrganizationRecords;
-            for (const slug of ["a", "b", "c", "d", "e"])
-              yield* records.create({ name: slug, slug });
-            const full = yield* records.listPage(grant, { after: Option.none(), limit: 5 });
-            assert.strictEqual(full.items.length, 5);
-            assert.isTrue(Option.isNone(full.nextCursor));
-            const first = yield* records.listPage(grant, { after: Option.none(), limit: 4 });
-            assert.strictEqual(first.items.length, 4);
-            assert.isTrue(Option.isSome(first.nextCursor));
-            const last = yield* records.listPage(grant, { after: first.nextCursor, limit: 4 });
-            assert.strictEqual(last.items.length, 1);
-            assert.isTrue(Option.isNone(last.nextCursor));
-          }),
-        },
-        {
-          name: "KEY-05: a requested limit is normalised (0, -3, 2.5, NaN, 10_000)",
-          run: Effect.gen(function* () {
-            const records = yield* OrganizationRecords.OrganizationRecords;
-            for (const slug of ["a", "b", "c"]) yield* records.create({ name: slug, slug });
-            const seen: Array<readonly [number, boolean]> = [];
-            for (const limit of [0, -3, 2.5, Number.NaN, 10_000]) {
-              const page = yield* records.listPage(grant, { after: Option.none(), limit });
-              seen.push([page.items.length, Option.isSome(page.nextCursor)]);
-            }
-            assert.deepStrictEqual(seen, [
-              [1, true],
-              [1, true],
-              [2, true],
-              [3, false],
-              [3, false],
-            ]);
-          }),
-        },
-        {
-          name: "ESS-006/EP-003: every page size traverses the exact declared order across ties",
-          run: Effect.gen(function* () {
-            const records = yield* OrganizationRecords.OrganizationRecords;
-            // Three rows at T0, one at T1, three at T2: only the id tiebreak orders a group.
-            const created: Array<OrganizationRecords.OrganizationRecord> = [];
-            for (const [group, slugs] of [["a", "b", "c"], ["d"], ["e", "f", "g"]].entries()) {
-              if (group > 0) yield* TestClock.adjust(Duration.millis(1));
-              for (const slug of slugs) created.push(yield* records.create({ name: slug, slug }));
-            }
-            const expected = created
-              .map((row) => ({ id: row.id, at: DateTime.toEpochMillis(row.createdAt) }))
-              .sort((a, b) => a.at - b.at || codeUnit(a.id, b.id))
-              .map((row) => row.id);
-            for (const limit of [1, 2, 3, 4, 5, 6, 7, 8]) {
-              const seen: Array<string> = [];
-              let after: Option.Option<OrganizationRecords.OrganizationCursor> = Option.none();
-              let pages = 0;
-              for (;;) {
-                const page = yield* records.listPage(grant, { after, limit });
-                pages++;
-                seen.push(...page.items.map((row) => row.id));
-                if (Option.isNone(page.nextCursor)) break;
-                // Only the last page may be short: the store answers a cursor while more follow.
-                assert.strictEqual(page.items.length, limit, `limit ${limit}`);
-                after = page.nextCursor;
+      list: {
+        order: OrganizationRecords.pageOrder,
+        arrange: Effect.gen(function* () {
+          const records = yield* OrganizationRecords.OrganizationRecords;
+          const tiedFirst = yield* records.create({ name: "a", slug: "a" });
+          const tiedSecond = yield* records.create({ name: "b", slug: "b" });
+          yield* TestClock.adjust(Duration.millis(1));
+          const later = yield* records.create({ name: "c", slug: "c" });
+          return {
+            groups: [[tiedFirst.id, tiedSecond.id], [later.id]],
+            listed: Effect.map(
+              records.listPage(grant, { after: Option.none(), limit: 200 }),
+              (page) => page.items.map((row) => row.id),
+            ),
+            pages: (limit: number) =>
+              Effect.gen(function* () {
+                const seen: Array<string> = [];
+                let after: Option.Option<OrganizationRecords.OrganizationCursor> = Option.none();
+                for (;;) {
+                  const page = yield* records.listPage(grant, { after, limit });
+                  seen.push(...page.items.map((row) => row.id));
+                  if (Option.isNone(page.nextCursor)) return seen;
+                  after = page.nextCursor;
+                }
+              }),
+          };
+        }),
+        cases: [
+          {
+            name: "EP-003: listPage keysets every organization by (createdAt, id)",
+            run: Effect.gen(function* () {
+              const records = yield* OrganizationRecords.OrganizationRecords;
+              const created = yield* Effect.forEach(["a", "b", "c", "d", "e"], (slug) =>
+                records.create({ name: slug, slug }),
+              );
+              const first = yield* records.listPage(grant, { after: Option.none(), limit: 2 });
+              assert.strictEqual(first.items.length, 2);
+              assert.isTrue(Option.isSome(first.nextCursor));
+              const second = yield* records.listPage(grant, {
+                after: first.nextCursor,
+                limit: 10,
+              });
+              assert.strictEqual(second.items.length, 3);
+              assert.isTrue(Option.isNone(second.nextCursor));
+              const expected = created
+                .map((row) => ({ id: row.id, at: DateTime.toEpochMillis(row.createdAt) }))
+                .sort((a, b) => a.at - b.at || codeUnit(a.id, b.id))
+                .map((row) => row.id);
+              assert.deepStrictEqual(
+                [...first.items, ...second.items].map((row) => row.id),
+                expected,
+              );
+            }),
+          },
+          {
+            name: "KEY-05: an exactly-full final page answers no cursor; one more row answers one",
+            run: Effect.gen(function* () {
+              const records = yield* OrganizationRecords.OrganizationRecords;
+              for (const slug of ["a", "b", "c", "d", "e"])
+                yield* records.create({ name: slug, slug });
+              const full = yield* records.listPage(grant, { after: Option.none(), limit: 5 });
+              assert.strictEqual(full.items.length, 5);
+              assert.isTrue(Option.isNone(full.nextCursor));
+              const first = yield* records.listPage(grant, { after: Option.none(), limit: 4 });
+              assert.strictEqual(first.items.length, 4);
+              assert.isTrue(Option.isSome(first.nextCursor));
+              const last = yield* records.listPage(grant, { after: first.nextCursor, limit: 4 });
+              assert.strictEqual(last.items.length, 1);
+              assert.isTrue(Option.isNone(last.nextCursor));
+            }),
+          },
+          {
+            name: "KEY-05: a requested limit is normalised (0, -3, 2.5, NaN, 10_000)",
+            run: Effect.gen(function* () {
+              const records = yield* OrganizationRecords.OrganizationRecords;
+              for (const slug of ["a", "b", "c"]) yield* records.create({ name: slug, slug });
+              const seen: Array<readonly [number, boolean]> = [];
+              for (const limit of [0, -3, 2.5, Number.NaN, 10_000]) {
+                const page = yield* records.listPage(grant, { after: Option.none(), limit });
+                seen.push([page.items.length, Option.isSome(page.nextCursor)]);
               }
-              assert.deepStrictEqual(seen, expected, `limit ${limit}`);
-              // An exactly-full final page answers no cursor, so the walk takes ceil(7 / limit) pages.
-              assert.strictEqual(pages, Math.ceil(7 / limit), `limit ${limit}`);
-            }
-          }),
-        },
-      ],
+              assert.deepStrictEqual(seen, [
+                [1, true],
+                [1, true],
+                [2, true],
+                [3, false],
+                [3, false],
+              ]);
+            }),
+          },
+          {
+            name: "ESS-006/EP-003: every page size traverses the exact declared order across ties",
+            run: Effect.gen(function* () {
+              const records = yield* OrganizationRecords.OrganizationRecords;
+              // Three rows at T0, one at T1, three at T2: only the id tiebreak orders a group.
+              const created: Array<OrganizationRecords.OrganizationRecord> = [];
+              for (const [group, slugs] of [["a", "b", "c"], ["d"], ["e", "f", "g"]].entries()) {
+                if (group > 0) yield* TestClock.adjust(Duration.millis(1));
+                for (const slug of slugs) created.push(yield* records.create({ name: slug, slug }));
+              }
+              const expected = created
+                .map((row) => ({ id: row.id, at: DateTime.toEpochMillis(row.createdAt) }))
+                .sort((a, b) => a.at - b.at || codeUnit(a.id, b.id))
+                .map((row) => row.id);
+              for (const limit of [1, 2, 3, 4, 5, 6, 7, 8]) {
+                const seen: Array<string> = [];
+                let after: Option.Option<OrganizationRecords.OrganizationCursor> = Option.none();
+                let pages = 0;
+                for (;;) {
+                  const page = yield* records.listPage(grant, { after, limit });
+                  pages++;
+                  seen.push(...page.items.map((row) => row.id));
+                  if (Option.isNone(page.nextCursor)) break;
+                  // Only the last page may be short: the store answers a cursor while more follow.
+                  assert.strictEqual(page.items.length, limit, `limit ${limit}`);
+                  after = page.nextCursor;
+                }
+                assert.deepStrictEqual(seen, expected, `limit ${limit}`);
+                // An exactly-full final page answers no cursor, so the walk takes ceil(7 / limit) pages.
+                assert.strictEqual(pages, Math.ceil(7 / limit), `limit ${limit}`);
+              }
+            }),
+          },
+        ],
+      },
     },
     delete: {
       write: [
