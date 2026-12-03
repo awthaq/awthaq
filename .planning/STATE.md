@@ -5,16 +5,16 @@ milestone_name: Architecture Deepening, batch 4
 current_phase: 14
 current_phase_name: Credentials one-call resolution (droppable)
 status: executing
-stopped_at: Completed 14-06-PLAN.md
-last_updated: "2026-12-03T07:05:22.947Z"
+stopped_at: Completed 14-07-PLAN.md
+last_updated: "2026-12-03T07:18:44.386Z"
 last_activity: 2026-12-03
 last_activity_desc: Phase 14 execution resumed (wave continue)
-state_head: 19bf06ca74d4933ad9bca512b0ccf8e1d3feb73d
+state_head: bfee5d66946f5cc3de4ec150efef7508e4e43619
 progress:
   total_phases: 7
   completed_phases: 6
   total_plans: 53
-  completed_plans: 51
+  completed_plans: 52
   percent: 86
 ---
 
@@ -30,7 +30,7 @@ See: .planning/PROJECT.md (updated 2026-12-03)
 ## Current Position
 
 Phase: 14 (Credentials one-call resolution (droppable)) — EXECUTING
-Plan: 7 of 8
+Plan: 8 of 8
 Status: Ready to execute
 Last activity: 2026-12-03 — Phase 14 execution resumed (wave continue)
 
@@ -114,6 +114,7 @@ Progress: [█████████░] 86%
 | Phase 14 P04 | 10 min | 3 tasks | 4 files |
 | Phase 14 P05 | 12 min | 2 tasks | 7 files |
 | Phase 14 P06 | 15 min | 2 tasks | 3 files |
+| Phase 14 P07 | 11 min | 3 tasks | 8 files |
 
 ## Accumulated Context
 
@@ -197,6 +198,7 @@ Recent decisions affecting current work:
 - [Phase 14]: 14-05: resolve overloads ({ user: true } to ResolvedWithUser, only that overload needs Users) compiled as function declarations inside make's generator; one lazy single-flight user read shared via PrincipalFacts/userMemo; facade now 14 type names
 - [Phase 14]: 14-06: layerWithUsers merges the users layer by name (layerFor's output cannot carry Users: Layer<in ROut> reduces the ?? Layer.empty union)
 - [Phase 14]: 14-06: U7 races a real timer, not Effect.timeout under TestClock.withLive (the live clock expires TestClock-issued sessions)
+- [Phase 14]: 14-07: the HTTP user-read limit is recorded in ADR-EA-042 decision 10(d), no follow-up item; spec/overview.md left unchanged (no Credentials entry)
 
 ### Pending Todos
 
@@ -224,8 +226,8 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-12-03T07:05:22.702Z
-Stopped at: Completed 14-06-PLAN.md
+Last session: 2026-12-03T07:18:43.939Z
+Stopped at: Completed 14-07-PLAN.md
 Resume file: None
 
 ## Operator Next Steps
