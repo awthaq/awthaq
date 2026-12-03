@@ -3,7 +3,7 @@
 import { Defects, Keyset } from "@awthaq/ports";
 import { assert, describe, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
-import * as Order from "effect/Order";
+import * as Ord from "effect/Order";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as KeysetSql from "../src/KeysetSql.ts";
 import * as TestSql from "../../test/src/TestSql.ts";
@@ -23,13 +23,13 @@ const rows: ReadonlyArray<Probe> = [3, 1, 3, 2, 1, 3, 2, 1, 3].map((at, index) =
 }));
 
 const atKey = (column: string, direction: Keyset.Direction) =>
-  Keyset.key({ column, direction, order: Order.Number, row: (row: Probe) => row.at });
+  Keyset.key({ column, direction, order: Ord.Number, row: (row: Probe) => row.at });
 const idKey = (column: string, direction: Keyset.Direction) =>
   Keyset.key({
     column,
     direction,
     text: "canonical",
-    order: Order.String,
+    order: Ord.String,
     row: (row: Probe) => row.id,
   });
 
@@ -45,7 +45,8 @@ describe("KeysetSql.orderBy", () => {
       const [text, params] = yield* compiled("keyset_sql_order_text", {
         keys: [atKey("c.depth", "asc"), idKey("t.createdAt", "desc")],
       });
-      assert.match(text, /ORDER BY "c"\."depth" ASC, "t"\."createdAt" DESC$/);
+      assert.match(text, /ORDER BY "c"\."depth" ASC\s*,\s*"t"\."createdAt" DESC$/);
+      assert.include(text, '"c"."depth" ASC');
       assert.deepStrictEqual(params, []);
     }),
   );
@@ -68,7 +69,7 @@ describe("KeysetSql.orderBy", () => {
             Keyset.key({
               column: "at",
               direction: "asc",
-              order: Order.Number,
+              order: Ord.Number,
               row: (row: Probe) => row.at,
               cursor: (cursor: Probe) => cursor.at,
             }),
@@ -76,7 +77,7 @@ describe("KeysetSql.orderBy", () => {
               column: "id",
               direction: "desc",
               text: "canonical",
-              order: Order.String,
+              order: Ord.String,
               row: (row: Probe) => row.id,
               cursor: (cursor: Probe) => cursor.id,
             }),

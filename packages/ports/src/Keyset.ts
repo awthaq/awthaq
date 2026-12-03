@@ -129,6 +129,19 @@ export interface Declaration<Row, Cursor> extends Order<Row> {
 export const sorted = <Row>(order: Order<Row>, rows: Iterable<Row>): ReadonlyArray<Row> =>
   Array.from(rows).sort(Ord.combineAll(order.keys.map((k) => k.rows)));
 
+const flipped = <Row>(k: OrderKey<Row>): OrderKey<Row> => ({
+  column: k.column,
+  direction: k.direction === "asc" ? "desc" : "asc",
+  text: k.text,
+  rows: Ord.flip(k.rows),
+});
+
+/** The same order read the other way: every key's direction and comparator flipped, keys only (a `Declaration`'s cursor side is dropped). */
+export const reverse = <Row>(order: Order<Row>): Order<Row> => {
+  const [first, ...rest] = order.keys;
+  return { keys: [flipped(first), ...rest.map(flipped)] };
+};
+
 /** The memory twin of the SQL page: sorts by the declared keys, keeps rows strictly after `fetch.after`, slices to `fetch.take`. */
 export const window = <Row, Cursor>(
   declaration: Declaration<Row, Cursor>,

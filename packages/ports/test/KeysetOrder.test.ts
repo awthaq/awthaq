@@ -1,7 +1,7 @@
 // ORD-01: `Keyset.sorted` and `Keyset.reverse` over an order-only declaration (no cursor).
 import { assert, describe, it } from "@effect/vitest";
 import * as DateTime from "effect/DateTime";
-import * as Order from "effect/Order";
+import * as Ord from "effect/Order";
 import * as Keyset from "../src/Keyset.ts";
 
 interface Row {
@@ -12,7 +12,7 @@ interface Row {
 const atKey = (direction: Keyset.Direction) =>
   Keyset.key({ column: "at", direction, order: DateTime.Order, row: (row: Row) => row.at });
 const idKey = (direction: Keyset.Direction, text: Keyset.Text = "canonical") =>
-  Keyset.key({ column: "id", direction, text, order: Order.String, row: (row: Row) => row.id });
+  Keyset.key({ column: "id", direction, text, order: Ord.String, row: (row: Row) => row.id });
 
 const order = (
   direction: Keyset.Direction,
@@ -66,7 +66,7 @@ describe("Keyset.sorted", () => {
             column: "name",
             direction: "asc",
             text,
-            order: Order.String,
+            order: Ord.String,
             row: (item: { readonly name: string }) => item.name,
           }),
         ],
@@ -102,8 +102,11 @@ describe("Keyset.reverse", () => {
         ["id", "asc", "canonical"],
       ],
     );
-    assert.strictEqual(flipped.keys[1].rows(row("a", 1), row("b", 1)), -1);
-    assert.strictEqual(flipped.keys[0].rows(row("a", 1), row("b", 2)), 1);
+    // `a` against `b`: the flipped `at` key puts the earlier row after, the flipped `id` key (now asc) before.
+    assert.deepStrictEqual(
+      flipped.keys.map((k) => k.rows(row("a", 1), row("b", 2))),
+      [1, -1],
+    );
   });
 
   it("is an involution: reverse(reverse(o)) sorts like o", () => {
@@ -137,7 +140,7 @@ describe("Keyset.reverse", () => {
             column: "id",
             direction: "asc",
             text: "canonical",
-            order: Order.String,
+            order: Ord.String,
             row: (r: Row) => r.id,
             cursor: (c: { readonly id: string }) => c.id,
           }),
