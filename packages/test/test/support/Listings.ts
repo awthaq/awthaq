@@ -327,11 +327,7 @@ export const searchCase: RecordsContract.Case<EntryRecords> = {
 };
 
 /** Every operation's verdict, so a test can swap one (`search`'s reason) and build the suite again. */
-export const listingOperations: {
-  readonly [
-    K in keyof RecordsContract.Operations<EntryRecordsShape>
-  ]: RecordsContract.Verdict<EntryRecords>;
-} = {
+export const listingOperations = {
   add: {
     write: [
       {
@@ -359,6 +355,10 @@ export const listingOperations: {
   byName: { list: { order: nameOrder, arrange: byNameArrangement } },
   page: { list: { order: entryPage, arrange: pageArrangement } },
   search: { list: { unordered: "the answer is a set and a count", cases: [searchCase] } },
+} satisfies {
+  readonly [
+    K in keyof RecordsContract.Operations<EntryRecordsShape>
+  ]: RecordsContract.Verdict<EntryRecords>;
 };
 
 export const entryRecords = RecordsContract.suite(EntryRecords, { operations: listingOperations });
