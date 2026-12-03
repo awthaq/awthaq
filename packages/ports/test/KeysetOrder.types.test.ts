@@ -39,11 +39,11 @@ export const unpagedAt = Keyset.key({
 });
 
 // A string key without `text` is refused.
+// @ts-expect-error a string key must state its text
 export const missingText = Keyset.key({
   column: "id",
   direction: "asc",
   order: Ord.String,
-  // @ts-expect-error a string key must state its text
   row: (row: Row) => row.id,
 });
 

@@ -192,6 +192,7 @@ const pageOrder: Keyset.Declaration<ImpersonationRecord, ImpersonationCursor> = 
     Keyset.key({
       column: "id",
       direction: "desc",
+      text: "canonical",
       order: Order.String,
       row: (record) => record.id,
       cursor: (cursor) => cursor.id,

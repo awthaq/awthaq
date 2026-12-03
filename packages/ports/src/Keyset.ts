@@ -75,12 +75,14 @@ export interface Key<Row, Cursor> extends OrderKey<Row> {
   readonly against: (row: Row, cursor: Cursor) => Ordering.Ordering;
 }
 
+/** `text` is required exactly when the value type is a string, and refused otherwise. */
+export type TextOf<V> = [V] extends [string] ? { readonly text: Text } : { readonly text?: never };
+
 interface Spec<Row, V> {
   readonly column: string;
   readonly direction: Direction;
   readonly order: Ord.Order<V>;
   readonly row: (row: Row) => V;
-  readonly text?: Text;
 }
 
 /**
@@ -88,11 +90,16 @@ interface Spec<Row, V> {
  * not compile. With `cursor` it is a `Key` (paged), without it an `OrderKey` (unpaged).
  */
 export function key<Row, Cursor, V>(
-  spec: Spec<Row, V> & { readonly cursor: (cursor: Cursor) => V },
+  spec: Spec<Row, V> & { readonly cursor: (cursor: Cursor) => V } & TextOf<V>,
 ): Key<Row, Cursor>;
-export function key<Row, V>(spec: Spec<Row, V> & { readonly cursor?: undefined }): OrderKey<Row>;
+export function key<Row, V>(
+  spec: Spec<Row, V> & { readonly cursor?: undefined } & TextOf<V>,
+): OrderKey<Row>;
 export function key<Row, Cursor, V>(
-  spec: Spec<Row, V> & { readonly cursor?: ((cursor: Cursor) => V) | undefined },
+  spec: Spec<Row, V> & {
+    readonly cursor?: ((cursor: Cursor) => V) | undefined;
+    readonly text?: Text | undefined;
+  },
 ): OrderKey<Row> | Key<Row, Cursor> {
   const order = spec.direction === "desc" ? Ord.flip(spec.order) : spec.order;
   const base = {

@@ -65,6 +65,7 @@ const pageOrder: Keyset.Declaration<OrganizationRecord, OrganizationCursor> = {
     Keyset.key({
       column: "id",
       direction: "asc",
+      text: "canonical",
       order: Order.String,
       row: (organization) => organization.id,
       cursor: (cursor) => cursor.id,
