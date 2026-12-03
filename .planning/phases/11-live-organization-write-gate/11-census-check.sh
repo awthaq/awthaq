@@ -2,7 +2,7 @@
 # LIVE-04 cross-check of 11-CENSUS.md against the tree. Read-only; run from anywhere inside the repo.
 #   (a) every non-comment SqlStore.atomically( / SqlStore.atomicallyShared( / pg_advisory / liveGate.child( /
 #       liveGate.deletion( site in packages/*/src is a `file:line` in the census;
-#   (b) each gated id G1..G13 is exactly one table row;
+#   (b) each gated id G1..G16 is exactly one table row;
 #   (c) no exempt row (X<n>) repeats its id or its operation name;
 #   (d) the gate key `organization_live:` appears in no packages/*/src line outside OrganizationRecords.ts
 #       (comment lines skipped), so the key text is built in one place;
@@ -38,7 +38,7 @@ while IFS= read -r hit; do
 done < <(grep -rnE "SqlStore\.atomically(Shared)?\(|pg_advisory|liveGate\.(child|deletion)\(" packages/*/src --include='*.ts' | LC_ALL=C sort || true)
 
 # (b)
-for n in 1 2 3 4 5 6 7 8 9 10 11 12 13; do
+for n in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16; do
   count=$(grep -cE "^\| *G${n} *\|" "$DOC" || true)
   if [ "$count" -eq 1 ]; then
     gated=$((gated + 1))
