@@ -5,16 +5,16 @@ milestone_name: Architecture Deepening, batch 4
 current_phase: "14.1"
 current_phase_name: "Address tech debt: live-gate census F1-F7"
 status: executing
-stopped_at: Completed 14.1-01-PLAN.md
-last_updated: "2026-12-03T09:34:11.278Z"
+stopped_at: Completed 14.1-02-PLAN.md
+last_updated: "2026-12-03T09:51:03.193Z"
 last_activity: 2026-12-03
 last_activity_desc: Phase 14.1 execution started
-state_head: 5cf130b4d7611ee39aa8f712d0693ef13ebe7ac2
+state_head: c5dc447a1d2344897f712730a0303cdeff75cf5b
 progress:
   total_phases: 8
   completed_phases: 7
   total_plans: 61
-  completed_plans: 54
+  completed_plans: 55
   percent: 88
 ---
 
@@ -30,7 +30,7 @@ See: .planning/PROJECT.md (updated 2026-12-03)
 ## Current Position
 
 Phase: 14.1 (Address tech debt: live-gate census F1-F7) — EXECUTING
-Plan: 2 of 8
+Plan: 3 of 8
 Status: Ready to execute
 Last activity: 2026-12-03 — Phase 14.1 execution started
 
@@ -118,6 +118,7 @@ Progress: [█████████░] 88%
 | Phase 14 P07 | 11 min | 3 tasks | 8 files |
 | Phase 14 P08 | 40 min | 2 tasks | 2 files |
 | Phase 14.1 P01 | 23 min | 3 tasks | 7 files |
+| Phase 14.1 P02 | 16 min | 2 tasks | 5 files |
 
 ## Accumulated Context
 
@@ -204,6 +205,8 @@ Recent decisions affecting current work:
 - [Phase 14]: 14-07: the HTTP user-read limit is recorded in ADR-EA-042 decision 10(d), no follow-up item; spec/overview.md left unchanged (no Credentials entry)
 - [Phase 14]: Phase 14 closed with every gate at the baseline plus the named +26 movement (unit 7027 / 1 / 54, Postgres vitest 7100 / 1 / 2); CI confirmation open (no git remote)
 - [Phase 14.1]: D-07 applied: organization deletion runs its team deletes under forest(organizationId); R1 (F2, deadlock) and R2 (F3, defect) red then green on Postgres
+- [Phase 14.1]: 14.1-02: organization erasure removes organization memberships before team memberships (D-08); R3 raced inside the erasure transaction, as eraseAccount runs it
+- [Phase 14.1]: 14.1-02: setOrganization writes the session pointer under OrganizationLiveGate.child; a gone or suspended organization answers MembershipNotFound (D-01 F1c)
 
 ### Pending Todos
 
@@ -235,8 +238,8 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-12-03T09:34:10.806Z
-Stopped at: Completed 14.1-01-PLAN.md
+Last session: 2026-12-03T09:51:02.978Z
+Stopped at: Completed 14.1-02-PLAN.md
 Resume file: None
 
 ## Operator Next Steps
