@@ -1,6 +1,8 @@
 // The advisory-lock probes of `Rendezvous` against a real Postgres (skipped without AWTHAQ_POSTGRES_URL): a waiting
 // shared request reads `ShareLock` and a waiting exclusive one `ExclusiveLock`, so a race test can tell the two
-// apart (research assumption A5, phase 11), and `holdsAdvisoryLock` sees the lock from inside its own unit.
+// apart (research assumption A5, phase 11), `holdsAdvisoryLock` sees the lock from inside its own unit, and (phase
+// 14.1) `waitForRowLockWaiter` sees a session waiting on a row while an `UPDATE` latch parks a statement.
+import { randomInt } from "node:crypto";
 import { SqlTransaction } from "@awthaq/ports";
 import { assert, describe, it } from "@effect/vitest";
 import * as Deferred from "effect/Deferred";
@@ -96,6 +98,73 @@ describe.skipIf(process.env["AWTHAQ_POSTGRES_URL"] === undefined)(
           yield* first.release;
           yield* second.release;
         }).pipe(Effect.provide(TestSql.layer("test_Rendezvous_advisory"))),
+      { timeout: 30_000 },
+    );
+
+    it.live(
+      "waitForRowLockWaiter resolves once another session waits on a row of the table, and an UPDATE latch parks the statement",
+      () =>
+        Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient;
+          const value = sql<{ readonly v: number }>`SELECT v FROM rv_rowlock WHERE id = 1`.pipe(
+            Effect.map((rows) => rows[0]?.v),
+            Effect.orDie,
+          );
+          yield* sql
+            .unsafe("CREATE TABLE rv_rowlock (id int PRIMARY KEY, v int NOT NULL)")
+            .pipe(Effect.andThen(sql.unsafe("INSERT INTO rv_rowlock VALUES (1, 0)")), Effect.orDie);
+          // An UPDATE latch parks the statement before it writes: the row still reads 0 while it waits.
+          const key = randomInt(1, 2 ** 31);
+          const latch = yield* Rendezvous.holdAdvisoryLatch(key);
+          const parkedValue = yield* Rendezvous.withLatchTrigger({
+            name: "rv_rowlock_update_latch",
+            table: "rv_rowlock",
+            event: "UPDATE",
+            key,
+          })(
+            Effect.gen(function* () {
+              const parked = yield* Effect.forkChild(
+                sql`UPDATE rv_rowlock SET v = 1 WHERE id = 1`.pipe(Effect.orDie),
+              );
+              yield* Rendezvous.waitForAdvisoryWaiter(key);
+              const during = yield* value;
+              yield* latch.release;
+              yield* Fiber.join(parked);
+              return during;
+            }).pipe(Effect.ensuring(latch.release)),
+          );
+          // One session holds the row, a second one waits on it: that wait is what the probe sees.
+          const holding = yield* Deferred.make<void>();
+          const letGo = yield* Deferred.make<void>();
+          const holder = yield* Effect.forkChild(
+            SqlTransaction.transactional(sql)(
+              sql`UPDATE rv_rowlock SET v = 2 WHERE id = 1`.pipe(
+                Effect.andThen(Deferred.succeed(holding, undefined)),
+                Effect.andThen(Deferred.await(letGo)),
+              ),
+            ).pipe(Effect.orDie),
+          );
+          yield* Deferred.await(holding);
+          const beforeWaiter = yield* Rendezvous.waitForRowLockWaiter("rv_rowlock").pipe(
+            Effect.timeout("300 millis"),
+            Effect.exit,
+          );
+          const waiter = yield* Effect.forkChild(
+            sql`UPDATE rv_rowlock SET v = v + 1 WHERE id = 1`.pipe(Effect.orDie),
+          );
+          yield* Rendezvous.waitForRowLockWaiter("rv_rowlock");
+          yield* Deferred.succeed(letGo, undefined);
+          yield* Fiber.join(holder);
+          yield* Fiber.join(waiter);
+          assert.deepStrictEqual(
+            {
+              parkedValue,
+              probeSeesNoWaiterYet: Exit.isFailure(beforeWaiter),
+              final: yield* value,
+            },
+            { parkedValue: 0, probeSeesNoWaiterYet: true, final: 3 },
+          );
+        }).pipe(Effect.provide(TestSql.layer("test_Rendezvous_rowlock"))),
       { timeout: 30_000 },
     );
 
