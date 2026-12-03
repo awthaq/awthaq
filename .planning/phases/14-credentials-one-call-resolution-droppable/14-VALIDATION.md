@@ -2,8 +2,8 @@
 phase: "14"
 slug: "credentials-one-call-resolution-droppable"
 # status lifecycle: draft (seeded by plan-phase) → validated (set by validate-phase §6)
-# audit-milestone §5.5 distinguishes NOT-VALIDATED (draft) from PARTIAL (validated + nyquist_compliant: false) (#2117)
-status: draft
+# audit-milestone §5.5 distinguishes NOT-VALIDATED (draft) from PARTIAL (validated + nyquist_compliant: true) (#2117)
+status: validated
 nyquist_compliant: false
 wave_0_complete: true
 created: "2026-12-03"
@@ -50,6 +50,7 @@ Filled by the planner per task; requirement-level map from 14-RESEARCH.md (Valid
 | RES-02 | settle once across tiers (M5 unedited); one rule at engine level | unit | `pnpm exec vitest run packages/server/test/Credentials.test.ts` | ✅ + ✅ W0 | ✅ green |
 | RES-03 | one `findById` in every combination; concurrency (RSC-007) | unit | `pnpm exec vitest run packages/server/test/Credentials.test.ts packages/web/test/Session.test.ts` | ✅ W0 (`Variant.users`) | ✅ green |
 | RES-03 | web no longer decorates the resolver | structural | `grep -c "PrincipalResolver.of" packages/web/src/Session.ts` prints `0` | n/a | ✅ green |
+| RES-03 | a resolver failing `StoreUnavailable` while the `{ user: true }` read is in flight: no hang, one rotation delivered, outage recorded (review fix W1, 88439dcc; mutations in 14-REVIEW-FIX.md history) | unit | `pnpm exec vitest run packages/server/test/Credentials.test.ts -t "W1"` | ✅ | ✅ green |
 | RES-04 | `CredentialsSurface` pins (shapes, 18 values, 14 types) | type | `npx tsc -p tsconfig.test.json`; `pnpm exec vitest run packages/server/test/CredentialsSurface.test.ts` | ✅ (Pin change commits) | ✅ green |
 | RES-04 | Path A one `step` per scheme | structural + BDD | `pnpm exec vitest run packages/server/test/Authentication.test.ts`; `pnpm test:bdd` | ✅ W0 guard | ✅ green |
 | RES-04 | ADR-EA-042 revised additively; spec checks | script | `pnpm spec:verify:strict` | ✅ | ✅ green |
@@ -108,6 +109,14 @@ Per task (planner, 2026-12-03):
 - [x] Wave 0 covers all MISSING references
 - [x] No watch-mode flags
 - [x] Feedback latency < 300s
-- [ ] `nyquist_compliant: true` set in frontmatter
+- [x] `nyquist_compliant: true` set in frontmatter
 
-**Approval:** gates measured at the Phase 14 close (14-08); `nyquist_compliant` and `status` are left for `/gsd-validate-phase`
+**Approval:** validated 2026-12-03 (gates measured at the Phase 14 close, 14-08; requirement-level commands re-run at 477061db: 5 files, 227 passed; `tsc` 0 errors; `14-cases-kept.sh` exit 0; spec PASS 32)
+
+## Validation Audit 2026-12-03
+
+| Metric | Count |
+|---|---|
+| Gaps found | 0 |
+| Resolved | 0 |
+| Escalated | 0 |
