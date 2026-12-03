@@ -56,6 +56,17 @@ export type Verdict<R> =
         readonly cases?: ReadonlyArray<Case<R>>;
       };
     }
+  /**
+   * An operation that returns rows but promises no order: its reason is shown as an exemption
+   * (`declares no order: <reason>`), no order case is generated, and its cases still run. A blank reason is
+   * refused when the suite is built.
+   */
+  | {
+      readonly list: {
+        readonly unordered: string;
+        readonly cases: NonEmpty<Case<R>>;
+      };
+    }
   /** One row, one statement or one `Ref.update`, no condition anyone relies on (last writer wins). */
   | { readonly write: NonEmpty<Case<R>> }
   /** A read-modify-write the domain relies on: atomic by contract, and at least one `race` case proves it. */
@@ -215,8 +226,20 @@ export const classify = <R>(operations: Readonly<Record<string, Verdict<R>>>) =>
       add(operation, "atomic", verdict.atomic);
       add(operation, "race", verdict.race);
     } else if ("list" in verdict) {
-      const { order, arrange, cases = [] } = verdict.list;
-      add(operation, "list", [orderCase(operation, order, arrange), ...cases]);
+      const list = verdict.list;
+      if ("unordered" in list) {
+        if (list.unordered.trim() === "")
+          throw new Error(
+            `${operation}: an unordered list says why it declares no order, so its reason is required`,
+          );
+        add(operation, "list", list.cases);
+        exempt.push({ operation, reason: `declares no order: ${list.unordered}` });
+      } else {
+        add(operation, "list", [
+          orderCase(operation, list.order, list.arrange),
+          ...(list.cases ?? []),
+        ]);
+      }
     } else if ("read" in verdict) add(operation, "read", verdict.read);
     else add(operation, "write", verdict.write);
   }
