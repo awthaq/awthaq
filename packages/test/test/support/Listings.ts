@@ -94,6 +94,11 @@ export interface EntryRecordsShape {
   readonly page: (
     request: Keyset.Request<EntryCursor>,
   ) => Effect.Effect<Keyset.Page<EntryRecord, EntryCursor>>;
+  /** A set and a count: the owner's entries in no promised order, and how many there are. */
+  readonly search: (owner: string) => Effect.Effect<{
+    readonly items: ReadonlyArray<EntryRecord>;
+    readonly total: number;
+  }>;
 }
 
 /** The faults of `BrokenListings`' memory adapter. */
@@ -117,6 +122,11 @@ const memory = (broken: boolean): Effect.Effect<EntryRecordsShape> =>
       byName: Effect.map(all, (entries) =>
         broken ? entries.sort(localeNames) : Keyset.sorted(nameOrder, entries),
       ),
+      search: (owner) =>
+        Effect.map(all, (entries) => {
+          const items = entries.filter((entry) => entry.owner === owner);
+          return { items, total: items.length };
+        }),
       page: (request) =>
         Keyset.paginate(entryPage, request, (fetch) =>
           Effect.map(all, (entries) => {
@@ -169,6 +179,11 @@ const sqlAdapter: Effect.Effect<EntryRecordsShape, never, SqlClient.SqlClient> =
       byName:
         sql<EntryRow>`SELECT * FROM listings_entry ORDER BY ${KeysetSql.orderBy(nameOrder)(sql)}`.pipe(
           Effect.map((rows) => rows.map(toRecord)),
+          Effect.orDie,
+        ),
+      search: (owner) =>
+        sql<EntryRow>`SELECT * FROM listings_entry WHERE owner = ${owner}`.pipe(
+          Effect.map((rows) => ({ items: rows.map(toRecord), total: rows.length })),
           Effect.orDie,
         ),
       page: (request) =>
@@ -300,36 +315,50 @@ const pageArrangement = Effect.gen(function* () {
   return arranged;
 });
 
-export const entryRecords = RecordsContract.suite(EntryRecords, {
-  operations: {
-    add: {
-      write: [
-        {
-          name: "an entry added is found by id",
-          run: Effect.gen(function* () {
-            const records = yield* EntryRecords;
-            yield* records.add(entry(1, 1000));
-            assert.deepStrictEqual(
-              yield* records.findById(entryId(1)),
-              Option.some(entry(1, 1000)),
-            );
-          }),
-        },
-      ],
-    },
-    findById: {
-      read: [
-        {
-          name: "an unknown id is absent",
-          run: Effect.gen(function* () {
-            const records = yield* EntryRecords;
-            assert.isTrue(Option.isNone(yield* records.findById(entryId(9))));
-          }),
-        },
-      ],
-    },
-    byOwner: { list: { order: entryOrder, arrange: byOwnerArrangement } },
-    byName: { list: { order: nameOrder, arrange: byNameArrangement } },
-    page: { list: { order: entryPage, arrange: pageArrangement } },
+export const searchCase: RecordsContract.Case<EntryRecords> = {
+  name: "the owner's entries and their count",
+  run: Effect.gen(function* () {
+    const records = yield* EntryRecords;
+    yield* arrangeTied(records, true);
+    const found = yield* records.search("o");
+    assert.deepStrictEqual(ids(found.items).sort(), [1, 2, 3, 4].map(entryId));
+    assert.strictEqual(found.total, 4);
+  }),
+};
+
+/** Every operation's verdict, so a test can swap one (`search`'s reason) and build the suite again. */
+export const listingOperations: {
+  readonly [
+    K in keyof RecordsContract.Operations<EntryRecordsShape>
+  ]: RecordsContract.Verdict<EntryRecords>;
+} = {
+  add: {
+    write: [
+      {
+        name: "an entry added is found by id",
+        run: Effect.gen(function* () {
+          const records = yield* EntryRecords;
+          yield* records.add(entry(1, 1000));
+          assert.deepStrictEqual(yield* records.findById(entryId(1)), Option.some(entry(1, 1000)));
+        }),
+      },
+    ],
   },
-});
+  findById: {
+    read: [
+      {
+        name: "an unknown id is absent",
+        run: Effect.gen(function* () {
+          const records = yield* EntryRecords;
+          assert.isTrue(Option.isNone(yield* records.findById(entryId(9))));
+        }),
+      },
+    ],
+  },
+  byOwner: { list: { order: entryOrder, arrange: byOwnerArrangement } },
+  byName: { list: { order: nameOrder, arrange: byNameArrangement } },
+  page: { list: { order: entryPage, arrange: pageArrangement } },
+  search: { list: { unordered: "the answer is a set and a count", cases: [searchCase] } },
+};
+
+export const entryRecords = RecordsContract.suite(EntryRecords, { operations: listingOperations });

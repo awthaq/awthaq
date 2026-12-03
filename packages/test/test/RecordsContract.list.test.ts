@@ -14,7 +14,14 @@ import { type ListArrangement, orderCase } from "../src/internal/contract.ts";
 import * as RecordsContract from "../src/RecordsContract.ts";
 import * as TestAuth from "../src/TestAuth.ts";
 import * as TestSql from "../src/TestSql.ts";
-import { BrokenListings, entryRecords, Listings } from "./support/Listings.ts";
+import {
+  BrokenListings,
+  EntryRecords,
+  entryRecords,
+  Listings,
+  listingOperations,
+  searchCase,
+} from "./support/Listings.ts";
 
 class Recorder {
   readonly passed: Array<string> = [];
@@ -65,9 +72,10 @@ describe("the generated list case", () => {
     });
     await sink.settled();
     assert.deepStrictEqual(sink.failed, []);
-    // 5 cases (add, findById and the three generated) on two modes, plus the coverage check. byOwner and
-    // page arrange rows with the same ids, which a shared adapter would refuse as a duplicate id.
-    assert.strictEqual(sink.passed.length, 5 * 2 + 1);
+    // 6 cases (add, findById, the three generated and search's own) on two modes, plus the coverage check and
+    // search's exemption note. byOwner, page and search arrange rows with the same ids, which a shared adapter
+    // would refuse as a duplicate id.
+    assert.strictEqual(sink.passed.length, 6 * 2 + 2);
     for (const title of generated) {
       assert.strictEqual(sink.passed.filter((name) => name === title).length, 2, title);
     }
@@ -93,6 +101,42 @@ describe("the generated list case", () => {
     assert.include(byTitle(generated[0] ?? ""), "the listing is not in the declared order");
     assert.include(byTitle(generated[1] ?? ""), "the backend does not order");
     assert.include(byTitle(generated[2] ?? ""), "pages of 1 do not add up to the listing");
+  });
+});
+
+describe("an unordered list", () => {
+  const reason = "the answer is a set and a count";
+
+  it("keeps its cases, registers no generated order case, and shows its reason as an exemption", async () => {
+    const sink = new Recorder();
+    RecordsContract.run(recordingFramework(sink), Listings, [], {
+      suite: "records_list_unordered",
+      suites,
+    });
+    await sink.settled();
+    assert.deepStrictEqual(sink.failed, []);
+    const search = "search [list]: the owner's entries and their count";
+    assert.strictEqual(sink.passed.filter((name) => name === search).length, 2);
+    assert.isFalse(
+      sink.passed.some((name) => name.startsWith("search [list]: the declared order")),
+    );
+    assert.include(
+      sink.passed,
+      `listings/records/EntryRecords.search is exempt: declares no order: ${reason}`,
+    );
+  });
+
+  it("refuses an empty or blank reason when the suite is built, naming the operation", () => {
+    for (const blank of ["", "   "]) {
+      const build = () =>
+        RecordsContract.suite(EntryRecords, {
+          operations: {
+            ...listingOperations,
+            search: { list: { unordered: blank, cases: [searchCase] } },
+          },
+        });
+      assert.throws(build, /search.*reason/);
+    }
   });
 });
 
