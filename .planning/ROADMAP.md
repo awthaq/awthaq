@@ -254,7 +254,7 @@ Plans:
   2. (Droppable) Only the rotation of the resolved session is delivered, by one rule in shared code, on both the HTTP path and web, pinned by a test per path, with rotations still delivered at verify time when a later step fails.
   3. (Droppable) Credentials resolves a request in one call returning principal, session, optional user facts and the rotation to deliver, with one user read concurrent with principal resolution, and `@awthaq/web` no longer decorates `PrincipalResolver`.
   4. (Droppable) Path A keeps one `step` per declared scheme, the `CredentialsSurface` type pins pass under `tsc -b` (and the test tsconfig) in every plan, and ADR-EA-042 is revised additively, not reopened.
-**Plans**: 3/8 plans executed
+**Plans**: 4/8 plans executed
 
 Plans:
 **Wave 1**
@@ -267,7 +267,7 @@ Plans:
 - [x] 14-03-PLAN.md — tracer: settle-then-deliver in `Resolution.ts` with the eight pins flipped; web id filter removed; PIL-005 1.13 and every delivery-timing comment (wave 3)
 
 **Wave 4** *(blocked on Wave 3 completion)*
-- [ ] 14-04-PLAN.md — RES-03 types and pins first: `Pin change:` commits for `Resolved.rotation` and `facts?`; held web one-read pin (wave 4)
+- [x] 14-04-PLAN.md — RES-03 types and pins first: `Pin change:` commits for `Resolved.rotation` and `facts?`; held web one-read pin (wave 4)
 
 **Wave 5** *(blocked on Wave 4 completion)*
 - [ ] 14-05-PLAN.md — tracer: `resolve(..., { user: true })` with lazy `PrincipalFacts`; web one call, one user read; facade exports 14 type names (wave 5)
@@ -295,4 +295,4 @@ Phases execute in numeric order: 8 → 9 → 10 → 11 → 12 → 13 → 14
 | 11. Live-organization write gate | v1.1 | 8/8 | Complete    | 2026-12-02 |
 | 12. Tenancy catalogue | v1.1 | 4/4 | Complete    | 2026-12-02 |
 | 13. One declared order per Records listing | v1.1 | 12/12 | Complete    | 2026-12-03 |
-| 14. Credentials one-call resolution (droppable) | v1.1 | 3/8 | In Progress | - |
+| 14. Credentials one-call resolution (droppable) | v1.1 | 4/8 | In Progress | - |
