@@ -400,7 +400,7 @@ describe.skipIf(process.env["AWTHAQ_POSTGRES_URL"] === undefined)(
       { timeout: 30_000 },
     );
 
-    it.live.fails(
+    it.live(
       "R4 P9: roster apply parked at its member-count update while the team is removed answers TeamNotFound, no orphan membership",
       () => {
         const { layer, arrange } = world("organization_DeletionRaces_r4");
@@ -463,7 +463,7 @@ describe.skipIf(process.env["AWTHAQ_POSTGRES_URL"] === undefined)(
       { timeout: 30_000 },
     );
 
-    it.live.fails(
+    it.live(
       "R5 P9: addMember parked at its member-count update while the team is removed answers TeamNotFound, no orphan membership",
       () => {
         const { layer, arrange } = world("organization_DeletionRaces_r5");

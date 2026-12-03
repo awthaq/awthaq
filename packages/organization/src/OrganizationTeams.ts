@@ -501,7 +501,11 @@ export class OrganizationTeams extends Context.Service<OrganizationTeams, Organi
         );
         const updated = yield* teams
           .updateTeam(organizationId, teamId, vetoed.name)
-          .pipe(Effect.catchTag("TeamRecordNotFound", () => vanished("team")));
+          .pipe(
+            Effect.catchTag("TeamRecordNotFound", () =>
+              Effect.fail(new OrganizationErrors.TeamNotFound()),
+            ),
+          );
         yield* events.emit(OrganizationEvents.OrganizationTeamUpdatedEvent, {
           actorUserId: OrganizationActor.userIdOf(actor),
           organizationId,
@@ -614,7 +618,18 @@ export class OrganizationTeams extends Context.Service<OrganizationTeams, Organi
           // answers what the early check answers.
           const inGate = liveGate.child(organizationId);
           const record = yield* inGate(
-            teams.addTeamMember({ teamId, userId, role }, { within: maximumMembersPerTeam }),
+            Effect.gen(function* () {
+              const written = yield* teams.addTeamMember(
+                { teamId, userId, role },
+                { within: maximumMembersPerTeam },
+              );
+              // P9: the member-count update locks the team row when it exists, so after the add the team was either
+              // already gone or cannot vanish before this unit commits.
+              if (Option.isNone(yield* teams.findTeamById(organizationId, teamId))) {
+                return yield* new OrganizationErrors.TeamNotFound();
+              }
+              return written;
+            }),
           ).pipe(
             Effect.catchTags({
               TeamMembershipRecordAlreadyExists: () =>
@@ -741,33 +756,50 @@ export class OrganizationTeams extends Context.Service<OrganizationTeams, Organi
           // LIVE-01: the writes run under the organization's live gate in place of their own transaction, even
           // when there is nothing to change (a roster that went away after the early check is refused).
           const inGate = liveGate.child(organizationId);
-          yield* inGate(
+          const { added, removed } = yield* inGate(
             Effect.gen(function* () {
+              // D-09, D-10: a membership a concurrent call already removed or added is skipped, and the result lists
+              // (and the events below) name exactly the rows this call wrote.
+              const removed: Array<Users.UserId> = [];
+              const added: Array<Users.UserId> = [];
               for (const userId of toRemove) {
-                yield* teams
-                  .removeTeamMember(teamId, userId)
-                  .pipe(
-                    Effect.catchTag("TeamMembershipRecordNotFound", () =>
-                      vanished("team membership"),
-                    ),
-                  );
+                const wrote = yield* teams.removeTeamMember(teamId, userId).pipe(
+                  Effect.as(true),
+                  Effect.catchTag("TeamMembershipRecordNotFound", () => Effect.succeed(false)),
+                );
+                if (wrote) removed.push(userId);
               }
               for (const userId of toAdd) {
-                yield* teams
+                const wrote = yield* teams
                   .addTeamMember({ teamId, userId, role }, { within: maximumMembersPerTeam })
                   .pipe(
+                    Effect.as(true),
                     Effect.catchTags({
-                      TeamMembershipRecordAlreadyExists: () => vanished("team roster"),
+                      TeamMembershipRecordAlreadyExists: () => Effect.succeed(false),
                       "TeamRecords/MemberLimitReached": () =>
                         Effect.fail(new OrganizationErrors.TeamMemberLimitReached()),
                     }),
                   );
+                if (wrote) added.push(userId);
+              }
+              // P9: the member-count update locks the team row when it exists, so after the adds the team was either
+              // already gone or cannot vanish before this unit commits.
+              if (
+                toAdd.length > 0 &&
+                Option.isNone(yield* teams.findTeamById(organizationId, teamId))
+              ) {
+                return yield* new OrganizationErrors.TeamNotFound();
               }
               if (renamed !== undefined) {
                 yield* teams
                   .updateTeam(organizationId, teamId, renamed.name)
-                  .pipe(Effect.catchTag("TeamRecordNotFound", () => vanished("team")));
+                  .pipe(
+                    Effect.catchTag("TeamRecordNotFound", () =>
+                      Effect.fail(new OrganizationErrors.TeamNotFound()),
+                    ),
+                  );
               }
+              return { added, removed };
             }),
           ).pipe(
             Effect.catchTag("OrganizationLiveGate/Gone", () =>
@@ -775,7 +807,7 @@ export class OrganizationTeams extends Context.Service<OrganizationTeams, Organi
             ),
             Effect.catchTag("SqlError", Effect.die),
           );
-          for (const userId of toRemove) {
+          for (const userId of removed) {
             yield* events.emit(OrganizationEvents.OrganizationTeamMemberRemovedEvent, {
               actorUserId: OrganizationActor.userIdOf(actor),
               organizationId,
@@ -784,7 +816,7 @@ export class OrganizationTeams extends Context.Service<OrganizationTeams, Organi
             });
             yield* afterRemoveTeamMember.run({ actor, organizationId, teamId, userId });
           }
-          for (const userId of toAdd) {
+          for (const userId of added) {
             yield* events.emit(OrganizationEvents.OrganizationTeamMemberAddedEvent, {
               actorUserId: OrganizationActor.userIdOf(actor),
               organizationId,
@@ -801,7 +833,7 @@ export class OrganizationTeams extends Context.Service<OrganizationTeams, Organi
             });
             yield* afterUpdateTeam.run({ actor, organizationId, teamId, name: renamed.name });
           }
-          return { added: toAdd, removed: toRemove };
+          return { added, removed };
         },
       );
 

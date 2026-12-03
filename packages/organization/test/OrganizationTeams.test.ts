@@ -1232,7 +1232,7 @@ for (const mode of TestAuth.recordModes) {
         : {};
     });
 
-    it.effect.fails(
+    it.effect(
       "U1 (D-09): a roster removal of a member a concurrent call just removed is skipped, not a defect",
       () => {
         const other = concurrently();
@@ -1275,7 +1275,7 @@ for (const mode of TestAuth.recordModes) {
       },
     );
 
-    it.effect.fails(
+    it.effect(
       "U2 (D-09): a roster add of a member a concurrent call just added is skipped, not a defect",
       () => {
         const other = concurrently();
@@ -1319,7 +1319,7 @@ for (const mode of TestAuth.recordModes) {
       },
     );
 
-    it.effect.fails(
+    it.effect(
       "U3 (D-09): a roster add while the team is removed answers TeamNotFound and writes nothing",
       () => {
         const other = concurrently();
@@ -1357,7 +1357,7 @@ for (const mode of TestAuth.recordModes) {
       },
     );
 
-    it.effect.fails(
+    it.effect(
       "U4 (D-12): addMember while the team is removed answers TeamNotFound and writes nothing",
       () => {
         const other = concurrently();
@@ -1394,7 +1394,7 @@ for (const mode of TestAuth.recordModes) {
       },
     );
 
-    it.effect.fails(
+    it.effect(
       "U5 (D-09): rename while the team is removed answers TeamNotFound, not a defect",
       () => {
         const other = concurrently();
@@ -1412,7 +1412,7 @@ for (const mode of TestAuth.recordModes) {
       },
     );
 
-    it.effect.fails(
+    it.effect(
       "U6 (D-09): a roster rename while the team is removed answers TeamNotFound, not a defect",
       () => {
         const other = concurrently();
