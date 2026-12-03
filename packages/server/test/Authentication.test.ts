@@ -1004,3 +1004,133 @@ describe("Path A parity with the credential table (group A)", () => {
     ),
   );
 });
+
+// RES-02: settle, then deliver. The rotation a response carries is the one of the session that resolves, on the
+// carrier it resolved under, and a resolver outage still carries it (PIL-005). The same real serving path as above,
+// over a resolver of the case's choosing.
+const rotationLayerResolvedBy = (resolver: Layer.Layer<Credentials.PrincipalResolver>) =>
+  HttpApiBuilder.layer(RotationApi).pipe(
+    Layer.provide(RotationHandlers),
+    Layer.provide(SessionLifecycleLive.EndsLive),
+    Layer.provideMerge(Authentication.AuthenticationLive),
+    Layer.provide(resolver),
+    Layer.provideMerge(Wiring.requestContextLive),
+    Layer.provideMerge(Sessions.layer.pipe(Layer.provide(Persistence.memory))),
+    Layer.provideMerge(AuthEvents.layer),
+    Layer.provideMerge(AuditLog.layer.pipe(Layer.provide(Persistence.memory))),
+    Layer.provide(NodeCrypto.layer),
+    Layer.provideMerge(TestServices),
+    Layer.provideMerge(HttpRouter.layer),
+  );
+
+const otherUserId = Users.UserId("44444444-4444-4444-4444-444444444444");
+
+const cookieNamesOf = (response: HttpServerResponse.HttpServerResponse) =>
+  Object.keys(response.cookies.cookies);
+
+/** `userId` resolves to a service principal (the user tier refuses it); every other session resolves as live. */
+const ServiceForOwnUser = Layer.effect(
+  Credentials.PrincipalResolver,
+  Effect.gen(function* () {
+    const live = yield* Credentials.PrincipalResolver;
+    return {
+      resolve: (session: Sessions.SessionView) =>
+        session.userId === userId
+          ? Effect.succeed(
+              new Api.ServicePrincipal({
+                ref: new Api.PrincipalRef({ type: "service", id: "svc" }),
+                scopes: [],
+              }),
+            )
+          : live.resolve(session),
+    };
+  }).pipe(Effect.provide(Credentials.PrincipalResolverLive)),
+);
+
+const ResolverDown = Layer.succeed(Credentials.PrincipalResolver, {
+  resolve: () =>
+    Effect.fail(new Errors.StoreUnavailable({ operation: "PrincipalResolver.resolve" })),
+});
+
+describe("PIL-005: settle, then deliver (RES-02)", () => {
+  it.effect.fails("P1 a planted session in the impersonation cookie is not delivered", () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const sessions = yield* Sessions.Sessions;
+        const own = yield* sessions.issue({ userId });
+        const planted = yield* sessions.issue({ userId: otherUserId });
+        yield* TestClock.adjust(Duration.hours(2));
+        const response = yield* serve("/ok", {
+          cookie: `${Api.ImpersonationCookie.key}=${Redacted.value(planted.token)}; ${Api.SessionCookie.key}=${Redacted.value(own.token)}`,
+        });
+        assert.strictEqual(response.status, 200);
+        assert.deepStrictEqual(cookieNamesOf(response), [Api.SessionCookie.key]);
+        const rotated = cookieOf(response);
+        assert.isTrue(Option.isSome(rotated));
+        if (Option.isNone(rotated)) return;
+        assert.notStrictEqual(rotated.value, Redacted.value(own.token));
+      }),
+    ).pipe(
+      Effect.provideService(Api.AuthRequestContext, Api.AuthRequestContext.noRequest),
+      Effect.provide(rotationLayerResolvedBy(Credentials.PrincipalResolverLive)),
+    ),
+  );
+
+  it.effect.fails("P2 one rotating token in both cookies is delivered on the session cookie", () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const sessions = yield* Sessions.Sessions;
+        const own = yield* sessions.issue({ userId });
+        yield* TestClock.adjust(Duration.hours(2));
+        const token = Redacted.value(own.token);
+        const response = yield* serve("/ok", {
+          cookie: `${Api.ImpersonationCookie.key}=${token}; ${Api.SessionCookie.key}=${token}`,
+        });
+        assert.strictEqual(response.status, 200);
+        assert.deepStrictEqual(cookieNamesOf(response), [Api.SessionCookie.key]);
+      }),
+    ).pipe(
+      Effect.provideService(Api.AuthRequestContext, Api.AuthRequestContext.noRequest),
+      Effect.provide(rotationLayerResolvedBy(Credentials.PrincipalResolverLive)),
+    ),
+  );
+
+  it.effect.fails("P4 a session the user tier refuses is not delivered; the bearer's is", () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const sessions = yield* Sessions.Sessions;
+        const refused = yield* sessions.issue({ userId });
+        const bearer = yield* sessions.issue({ userId: otherUserId });
+        yield* TestClock.adjust(Duration.hours(2));
+        const response = yield* serve("/ok", {
+          cookie: `${Api.SessionCookie.key}=${Redacted.value(refused.token)}`,
+          authorization: `Bearer ${Redacted.value(bearer.token)}`,
+        });
+        assert.strictEqual(response.status, 200);
+        assert.deepStrictEqual(cookieNamesOf(response), []);
+        assert.isDefined(response.headers[Api.ROTATED_TOKEN_HEADER]);
+      }),
+    ).pipe(
+      Effect.provideService(Api.AuthRequestContext, Api.AuthRequestContext.noRequest),
+      Effect.provide(rotationLayerResolvedBy(ServiceForOwnUser)),
+    ),
+  );
+
+  it.effect("P5 a resolver outage still delivers the rotation: 503 with the new cookie", () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const sessions = yield* Sessions.Sessions;
+        const own = yield* sessions.issue({ userId });
+        yield* TestClock.adjust(Duration.hours(2));
+        const response = yield* serve("/ok", {
+          cookie: `${Api.SessionCookie.key}=${Redacted.value(own.token)}`,
+        });
+        assert.strictEqual(response.status, 503);
+        assert.isTrue(Option.isSome(cookieOf(response)));
+      }),
+    ).pipe(
+      Effect.provideService(Api.AuthRequestContext, Api.AuthRequestContext.noRequest),
+      Effect.provide(rotationLayerResolvedBy(ResolverDown)),
+    ),
+  );
+});
