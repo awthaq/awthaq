@@ -7,7 +7,7 @@
 // pinned at `Api.UserPrincipal`.
 import { readFileSync } from "node:fs";
 import type { Api } from "@awthaq/api";
-import type { Sessions } from "@awthaq/core";
+import type { Sessions, Users } from "@awthaq/core";
 import { assert, it } from "@effect/vitest";
 import type * as Effect from "effect/Effect";
 import type * as Option from "effect/Option";
@@ -124,6 +124,9 @@ export type PrincipalResolverShapeShape = Expect<
     {
       readonly resolve: (
         session: Sessions.SessionView,
+        facts?: {
+          readonly user: Effect.Effect<Option.Option<Users.UserRecord>, Api.StoreUnavailable>;
+        },
       ) => Effect.Effect<Api.Principal, Api.StoreUnavailable>;
     }
   >

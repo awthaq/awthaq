@@ -13,14 +13,25 @@ import * as Option from "effect/Option";
 // ---- the principal resolver (moved from Authentication.ts) ----------------------------------------------
 
 /**
+ * RES-03: the lazy, single-flight user read of the request, shared with the caller that asked for the user;
+ * awaiting it does not read twice. Module-local until the engine and the facade import it.
+ */
+interface PrincipalFacts {
+  readonly user: Effect.Effect<Option.Option<Users.UserRecord>, Api.StoreUnavailable>;
+}
+
+/**
  * BEH-EA-069: derives a `Principal` from a resolved `Session` alone, with no
  * authorization decision (that is qadi's `SubjectResolver`'s job, downstream)
  * — its own service so a deployment may override how a session maps to a
- * principal without touching `Authentication` itself.
+ * principal without touching `Authentication` itself. RES-03: the optional
+ * `facts` carry the request's shared user read; a resolver that ignores them
+ * (one argument) stays valid.
  */
 export interface PrincipalResolverShape {
   readonly resolve: (
     session: Sessions.SessionView,
+    facts?: PrincipalFacts,
   ) => Effect.Effect<Api.Principal, Api.StoreUnavailable>;
 }
 
