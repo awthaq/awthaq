@@ -1,5 +1,7 @@
 # Draft: ADR-EA-041 Revision 1.8, lock order for the live-organization gate (BASE-07)
 
+> **Superseded (phase 14.1, D-02):** the lock inventory and order are maintained in .planning/phases/11-live-organization-write-gate/11-CENSUS.md section 3 and ADR-EA-041 decision 10; this closed Phase 8 draft is kept as written.
+
 **Status:** draft. Phase 11 applies it once to `spec/decisions/041-domain-store-ports.md`, bumping Revision (1.7 to 1.8) and the Change History row together (LIVE-04 adds its census and the per-backend guarantee table there). `spec/` is untouched by Phase 8. Reversibility: costly, because Phase 11 builds the gate and its Postgres race proofs on this order.
 
 ## Decision 10 (paste-ready)

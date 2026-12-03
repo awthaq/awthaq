@@ -1,8 +1,11 @@
 #!/usr/bin/env bash
 # BASE-07 cross-check: every SqlStore.atomically( / pg_advisory site in packages/*/src is a file:line in the draft's
 # lock inventory, the draft names the gate key and its modes, and the gate key is unused in src today.
+# Superseded (phase 14.1, D-02): see .planning/phases/11-live-organization-write-gate/11-CENSUS.md section 3; the lines below the exit stay as written.
 set -euo pipefail
 cd "$(git rev-parse --show-toplevel)"
+echo "superseded: see .planning/phases/11-live-organization-write-gate/11-CENSUS.md section 3 (phase 14.1, D-02)"
+exit 0
 DOC="${DRAFT_DOC:-.planning/phases/08-baseline-and-go-no-go-measurements/08-ADR-EA-041-DRAFT.md}"
 sites=0
 missing=0
