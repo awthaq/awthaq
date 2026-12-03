@@ -6,6 +6,7 @@
 import { Keyset } from "@awthaq/ports";
 import { assert, describe, it } from "@effect/vitest";
 import * as Cause from "effect/Cause";
+import type * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Ord from "effect/Order";
@@ -172,9 +173,13 @@ const arrangement = (...groups: ListArrangement<never>["groups"]): ListArrangeme
   listed: Effect.succeed([]),
 });
 
-const refusal = async (order: Keyset.Order<Probe>, arranged: ListArrangement<never>) => {
+const refusal = async (
+  order: Keyset.Order<Probe>,
+  arranged: ListArrangement<never>,
+  pagesBound?: Duration.Input,
+) => {
   const exit = await Effect.runPromise(
-    Effect.exit(orderCase("probe", order, Effect.succeed(arranged)).run),
+    Effect.exit(orderCase("probe", order, Effect.succeed(arranged), pagesBound).run),
   );
   return Exit.isFailure(exit) ? Cause.pretty(exit.cause) : "";
 };
@@ -222,6 +227,20 @@ describe("orderCase refuses a weak arrangement, naming the operation", () => {
     );
     assert.include(message, "probe [list]");
     assert.include(message, "do not share one direction");
+  });
+
+  it("a pages walk that never terminates fails the case instead of hanging it", async () => {
+    const message = await refusal(
+      timeThenId,
+      {
+        groups: [["b", "c"], ["a"]],
+        listed: Effect.succeed(["b", "c", "a"]),
+        pages: () => Effect.forever(Effect.yieldNow),
+      },
+      "20 millis",
+    );
+    assert.include(message, "probe [list]");
+    assert.include(message, "pages of 1 did not terminate within 20 ms");
   });
 });
 

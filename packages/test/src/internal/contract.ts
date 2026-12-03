@@ -6,6 +6,7 @@
 // `classify` turns a suite's verdicts into the registered entries. Neither contract owns a copy.
 import type { Keyset } from "@awthaq/ports";
 import assert from "node:assert/strict";
+import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Ord from "effect/Order";
@@ -115,6 +116,16 @@ const backendBefore = Effect.gen(function* () {
     );
 });
 
+/** How long one `pages(limit)` walk may take before the case fails: a cursor that never advances loops for ever. */
+const PAGES_BOUND: Duration.Input = "10 seconds";
+
+/** A real-clock timer (cases run under `TestClock`, so `Effect.timeout` would never fire); interruption clears it. */
+const realTimer = (duration: Duration.Input) =>
+  Effect.callback<void>((resume) => {
+    const handle = setTimeout(() => resume(Effect.void), Duration.toMillis(duration));
+    return Effect.sync(() => clearTimeout(handle));
+  });
+
 /**
  * The case every `list` verdict generates: arranges tied rows, derives the order the declaration predicts
  * from the arranged groups (not from any adapter's comparator), and reads the listing twice. A collation-defined
@@ -125,6 +136,7 @@ export const orderCase = <R>(
   operation: string,
   order: Keyset.Order<never>,
   arrange: Effect.Effect<ListArrangement<R>, unknown, R>,
+  pagesBound: Duration.Input = PAGES_BOUND,
 ): Case<R> => ({
   name: `the declared order (${describe(order)}) on tied rows`,
   run: Effect.gen(function* () {
@@ -196,7 +208,16 @@ export const orderCase = <R>(
       return yield* refuse("two reads of the listing differ", once, twice);
     if (pages !== undefined) {
       for (let limit = 1; limit <= names.length; limit++) {
-        const walked = yield* pages(limit);
+        const walked = yield* Effect.raceFirst(
+          pages(limit),
+          Effect.andThen(realTimer(pagesBound), () =>
+            refuse(
+              `pages of ${limit} did not terminate within ${Duration.toMillis(pagesBound)} ms`,
+              once,
+              [],
+            ),
+          ),
+        );
         if (walked.join("\n") !== once.join("\n"))
           return yield* refuse(`pages of ${limit} do not add up to the listing`, once, walked);
       }
