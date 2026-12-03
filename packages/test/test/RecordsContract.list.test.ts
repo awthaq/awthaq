@@ -1,0 +1,208 @@
+// Phase 13 plan 03 (ORD-03): the `list` verdict's generated case, driven through a recording `TestFramework`
+// like `RecordsContract.test.ts`. A correct `Listings` passes its three generated cases on memory and SQL
+// (SQLite here, a Postgres schema under `pnpm test:pg`); `BrokenListings`, whose memory adapter has one fault per
+// listing, fails exactly those three cases, on memory only; `orderCase` refuses each weak arrangement, naming the
+// operation; and the SQLite probe checks that its `<` agrees with code-unit order for the BASE-06 strings.
+import { Keyset } from "@awthaq/ports";
+import { assert, describe, it } from "@effect/vitest";
+import * as Cause from "effect/Cause";
+import * as Effect from "effect/Effect";
+import * as Exit from "effect/Exit";
+import * as Ord from "effect/Order";
+import * as SqlClient from "effect/sql/SqlClient";
+import { type ListArrangement, orderCase } from "../src/internal/contract.ts";
+import * as RecordsContract from "../src/RecordsContract.ts";
+import * as TestAuth from "../src/TestAuth.ts";
+import * as TestSql from "../src/TestSql.ts";
+import { BrokenListings, entryRecords, Listings } from "./support/Listings.ts";
+
+class Recorder {
+  readonly passed: Array<string> = [];
+  readonly failed: Array<string> = [];
+  readonly pending: Array<Promise<void>> = [];
+  settled() {
+    return Promise.all(this.pending).then(() => undefined);
+  }
+}
+
+const recordingFramework = (sink: Recorder): TestAuth.TestFramework => ({
+  describe: (_name, body) => body(),
+  it: (name, body) => {
+    sink.pending.push(
+      Promise.resolve()
+        .then(body)
+        .then(
+          () => {
+            sink.passed.push(name);
+          },
+          (error: unknown) => {
+            sink.failed.push(
+              `${name} :: ${error instanceof Error ? error.message : String(error)}`,
+            );
+          },
+        ),
+    );
+  },
+  fail: (message) => {
+    throw new Error(message);
+  },
+});
+
+const suites = { "listings/records/EntryRecords": entryRecords };
+
+const generated = [
+  "byOwner [list]: the declared order (createdAt asc, id asc) on tied rows",
+  "byName [list]: the declared order (createdAt asc, name asc) on tied rows",
+  "page [list]: the declared order (createdAt asc, id asc) on tied rows",
+];
+
+describe("the generated list case", () => {
+  it("a correct plugin passes every case on memory and on SQL, each on a fresh adapter", async () => {
+    const sink = new Recorder();
+    RecordsContract.run(recordingFramework(sink), Listings, [], {
+      suite: "records_list_ok",
+      suites,
+    });
+    await sink.settled();
+    assert.deepStrictEqual(sink.failed, []);
+    // 5 cases (add, findById and the three generated) on two modes, plus the coverage check. byOwner and
+    // page arrange rows with the same ids, which a shared adapter would refuse as a duplicate id.
+    assert.strictEqual(sink.passed.length, 5 * 2 + 1);
+    for (const title of generated) {
+      assert.strictEqual(sink.passed.filter((name) => name === title).length, 2, title);
+    }
+  });
+
+  it("a wrong memory adapter fails exactly its three generated cases, in memory and not in SQL", async () => {
+    const sink = new Recorder();
+    RecordsContract.run(recordingFramework(sink), BrokenListings, [], {
+      suite: "records_list_broken",
+      suites,
+    });
+    await sink.settled();
+    assert.strictEqual(sink.failed.length, 3, sink.failed.join("\n"));
+    for (const title of generated) {
+      const failure = sink.failed.find((line) => line.startsWith(`${title} ::`));
+      assert.isDefined(failure, `no failure for ${title}`);
+      assert.include(failure, "listings/records/EntryRecords (memory)");
+    }
+    assert.isFalse(sink.failed.some((line) => line.includes("(sql)")));
+    // The failures say what was wrong: the order, the collation, the page walk.
+    const byTitle = (title: string) =>
+      sink.failed.find((line) => line.startsWith(`${title} ::`)) ?? "";
+    assert.include(byTitle(generated[0] ?? ""), "the listing is not in the declared order");
+    assert.include(byTitle(generated[1] ?? ""), "byName [list]:");
+    assert.include(byTitle(generated[2] ?? ""), "page [list]:");
+  });
+});
+
+// ---- orderCase guards --------------------------------------------------------------------------------
+
+interface Probe {
+  readonly at: number;
+  readonly bt: number;
+  readonly id: string;
+  readonly name: string;
+}
+
+const numberKey = (column: "at" | "bt", direction: Keyset.Direction) =>
+  Keyset.key({ column, direction, order: Ord.Number, row: (row: Probe) => row[column] });
+const idKey = Keyset.key({
+  column: "id",
+  direction: "asc",
+  text: "canonical",
+  order: Ord.String,
+  row: (row: Probe) => row.id,
+});
+const nameKey = (direction: Keyset.Direction) =>
+  Keyset.key({
+    column: "name",
+    direction,
+    text: "collation",
+    order: Ord.String,
+    row: (row: Probe) => row.name,
+  });
+
+const arrangement = (...groups: ListArrangement<never>["groups"]): ListArrangement<never> => ({
+  groups,
+  listed: Effect.succeed([]),
+});
+
+const refusal = async (order: Keyset.Order<Probe>, arranged: ListArrangement<never>) => {
+  const exit = await Effect.runPromise(
+    Effect.exit(orderCase("probe", order, Effect.succeed(arranged)).run),
+  );
+  return Exit.isFailure(exit) ? Cause.pretty(exit.cause) : "";
+};
+
+describe("orderCase refuses a weak arrangement, naming the operation", () => {
+  const timeThenId: Keyset.Order<Probe> = { keys: [numberKey("at", "asc"), idKey] };
+
+  it("one name", async () => {
+    const message = await refusal(timeThenId, arrangement(["a"]));
+    assert.include(message, "probe [list]");
+    assert.include(message, "at least two unique names");
+  });
+
+  it("a duplicate name", async () => {
+    const message = await refusal(timeThenId, arrangement(["a"], ["a"]));
+    assert.include(message, "probe [list]");
+    assert.include(message, "at least two unique names");
+  });
+
+  it("a two-key order with a single group", async () => {
+    const message = await refusal(timeThenId, arrangement(["a", "b"]));
+    assert.include(message, "probe [list]");
+    assert.include(message, "two groups, one of them tied");
+  });
+
+  it("a two-key order with no group of two", async () => {
+    const message = await refusal(timeThenId, arrangement(["a"], ["b"]));
+    assert.include(message, "probe [list]");
+    assert.include(message, "two groups, one of them tied");
+  });
+
+  it("a collation-defined key that is not last", async () => {
+    const message = await refusal(
+      { keys: [nameKey("asc"), idKey] },
+      arrangement(["a", "b"], ["c"]),
+    );
+    assert.include(message, "probe [list]");
+    assert.include(message, "collation-defined key must be the last key");
+  });
+
+  it("grouping keys of mixed direction", async () => {
+    const message = await refusal(
+      { keys: [numberKey("at", "asc"), numberKey("bt", "desc"), idKey] },
+      arrangement(["a", "b"], ["c"]),
+    );
+    assert.include(message, "probe [list]");
+    assert.include(message, "do not share one direction");
+  });
+});
+
+// ---- the backend's `<` -------------------------------------------------------------------------------
+
+describe.skipIf(process.env["AWTHAQ_POSTGRES_URL"] !== undefined)(
+  "SQLite's default collation (research A3)",
+  () => {
+    it.effect(
+      "orders the BASE-06 strings by code unit, pair by pair, as the generated case assumes",
+      () =>
+        Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient;
+          const codeUnit = ["KEY1", "Key-1", "key-1", "key10", "key2", "key_1"];
+          assert.deepStrictEqual(
+            ["key-1", "Key-1", "key_1", "KEY1", "key10", "key2"].sort(Ord.String),
+            codeUnit,
+          );
+          for (const [a, b] of codeUnit.slice(1).map((next, index) => [codeUnit[index], next])) {
+            const rows = yield* sql<{
+              readonly lt: number;
+            }>`SELECT CASE WHEN CAST(${a ?? ""} AS TEXT) < CAST(${b ?? ""} AS TEXT) THEN 1 ELSE 0 END AS lt`;
+            assert.strictEqual(Number(rows[0]?.lt), 1, `${a} < ${b}`);
+          }
+        }).pipe(Effect.provide(TestSql.layer("records_list_probe"))),
+    );
+  },
+);
