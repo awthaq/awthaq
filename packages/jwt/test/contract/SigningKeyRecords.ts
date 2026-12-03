@@ -20,6 +20,9 @@ const at = (millis: number) => DateTime.makeUnsafe(millis);
 
 const EdDSA: Algorithm = "EdDSA";
 
+/** The BASE-06 kids: one instant, ordered among themselves by each backend's own comparison. */
+const tied = ["key-1", "Key-1", "key_1", "KEY1", "key10"] as const;
+
 const publicJwk = (x: string): SigningKeyRecords.Jwk => ({ kty: "OKP", crv: "Ed25519", x });
 
 /** A locally minted key: a public JWK and a sealed private half. */
@@ -298,38 +301,56 @@ export const signingKeyRecords = RecordsContract.suite(SigningKeyRecords.Signing
       ],
     },
     listVerifiable: {
-      read: [
-        {
-          name: "every key not past its retiresAt, newest first; a key retiring exactly now is out",
-          run: Effect.gen(function* () {
-            const records = yield* SigningKeyRecords.SigningKeyRecords;
-            yield* records.create({ ...publicKey("a"), ...rotated(0, 2_000) });
-            yield* TestClock.adjust("1 second");
-            yield* records.create({ ...publicKey("b"), ...rotated(0, 3_000) });
-            yield* TestClock.adjust("1 second");
-            yield* records.create(localKey("c"));
-            const kids = (now: number) =>
-              Effect.map(records.listVerifiable(at(now)), (rows) => rows.map((r) => r.kid));
-            assert.deepStrictEqual(yield* kids(1_999), ["c", "b", "a"]);
-            assert.deepStrictEqual(yield* kids(2_000), ["c", "b"]);
-            assert.deepStrictEqual(yield* kids(10_000), ["c"]);
-          }),
-        },
-        {
-          name: "keys created at one instant come back by kid, descending, on every adapter",
-          run: Effect.gen(function* () {
-            const records = yield* SigningKeyRecords.SigningKeyRecords;
-            const kids = [4, 1, 6, 3, 5, 2].map((n) => `019a8f00-0000-7000-8000-00000000000${n}`);
-            for (const kid of kids) {
-              yield* records.create({ ...publicKey(kid), ...rotated(0, 2_000) });
-            }
-            assert.deepStrictEqual(
-              (yield* records.listVerifiable(at(0))).map((r) => r.kid),
-              kids.toSorted().toReversed(),
-            );
-          }),
-        },
-      ],
+      list: {
+        order: SigningKeyRecords.signingKeyOrder,
+        // The five tied kids come back together, the same way twice; `key2` is newer, so it comes first. Every
+        // key is rotated (one key may be current) and verifies until 100 seconds; `gone` retired at 5 ms.
+        arrange: Effect.gen(function* () {
+          const records = yield* SigningKeyRecords.SigningKeyRecords;
+          for (const kid of tied) {
+            yield* records.create({ ...publicKey(kid), ...rotated(0, 100_000) });
+          }
+          yield* records.create({ ...publicKey("gone"), ...rotated(0, 5) });
+          yield* TestClock.adjust("1 millis");
+          yield* records.create({ ...publicKey("key2"), ...rotated(0, 100_000) });
+          return {
+            groups: [[...tied], ["key2"]],
+            listed: Effect.map(records.listVerifiable(at(10)), (rows) => rows.map((r) => r.kid)),
+          };
+        }),
+        cases: [
+          {
+            name: "every key not past its retiresAt, newest first; a key retiring exactly now is out",
+            run: Effect.gen(function* () {
+              const records = yield* SigningKeyRecords.SigningKeyRecords;
+              yield* records.create({ ...publicKey("a"), ...rotated(0, 2_000) });
+              yield* TestClock.adjust("1 second");
+              yield* records.create({ ...publicKey("b"), ...rotated(0, 3_000) });
+              yield* TestClock.adjust("1 second");
+              yield* records.create(localKey("c"));
+              const kids = (now: number) =>
+                Effect.map(records.listVerifiable(at(now)), (rows) => rows.map((r) => r.kid));
+              assert.deepStrictEqual(yield* kids(1_999), ["c", "b", "a"]);
+              assert.deepStrictEqual(yield* kids(2_000), ["c", "b"]);
+              assert.deepStrictEqual(yield* kids(10_000), ["c"]);
+            }),
+          },
+          {
+            name: "keys created at one instant come back by kid, descending, on every adapter",
+            run: Effect.gen(function* () {
+              const records = yield* SigningKeyRecords.SigningKeyRecords;
+              const kids = [4, 1, 6, 3, 5, 2].map((n) => `019a8f00-0000-7000-8000-00000000000${n}`);
+              for (const kid of kids) {
+                yield* records.create({ ...publicKey(kid), ...rotated(0, 2_000) });
+              }
+              assert.deepStrictEqual(
+                (yield* records.listVerifiable(at(0))).map((r) => r.kid),
+                kids.toSorted().toReversed(),
+              );
+            }),
+          },
+        ],
+      },
     },
     markRotated: {
       atomic: [

@@ -56,6 +56,7 @@ import * as Effect from "effect/Effect";
 import * as HashMap from "effect/HashMap";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
+import * as Ord from "effect/Order";
 import * as Ref from "effect/Ref";
 import * as Result from "effect/Result";
 import * as Redacted from "effect/Redacted";
@@ -164,6 +165,29 @@ export interface SigningKeyRecordsShape {
 export class SigningKeyRecords extends Context.Service<SigningKeyRecords, SigningKeyRecordsShape>()(
   "awthaq/jwt/records/SigningKeyRecords",
 ) {}
+
+/**
+ * The one order both adapters answer `listVerifiable` in, and `findCurrent` takes its first row from: newest
+ * first, equal times by `kid` descending. A `kid` is caller-supplied text (an imported key keeps its own), so
+ * equal-time ties follow each backend's own comparison of it.
+ */
+export const signingKeyOrder: Keyset.Order<SigningKeyRecord> = {
+  keys: [
+    Keyset.key({
+      column: "createdAt",
+      direction: "desc",
+      order: DateTime.Order,
+      row: (record: SigningKeyRecord) => record.createdAt,
+    }),
+    Keyset.key({
+      column: "kid",
+      direction: "desc",
+      text: "collation",
+      order: Ord.String,
+      row: (record: SigningKeyRecord) => record.kid,
+    }),
+  ],
+};
 
 const newestFirst = <A extends { readonly createdAt: DateTime.Utc; readonly kid: string }>(
   records: ReadonlyArray<A>,
