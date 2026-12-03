@@ -17,7 +17,7 @@
 // to a connection, they do not authenticate anyone — the connection's IdP still has to.
 
 import { Defects, type Encryption, Keyset } from "@awthaq/ports";
-import { Models as SqlModels, SealedColumn, StoreFailure } from "@awthaq/sql";
+import { KeysetSql, Models as SqlModels, SealedColumn, StoreFailure } from "@awthaq/sql";
 import * as Context from "effect/Context";
 import * as Data from "effect/Data";
 import * as DateTime from "effect/DateTime";
@@ -300,16 +300,12 @@ export const layerMemory: Layer.Layer<
     const listByOrganization: ConnectionRecordsShape["listByOrganization"] = (organizationId) =>
       Ref.get(state).pipe(
         Effect.map((s) =>
-          Array.from(HashMap.values(s))
-            .filter((row) => row.organizationId === organizationId)
-            .sort(
-              Keyset.chronological({
-                createdAt: (row: StoredConnection) => row.createdAt,
-                id: (row) => row.id,
-                direction: "asc",
-              }),
-            )
-            .map(toRecord),
+          Keyset.sorted(
+            connectionOrder,
+            Array.from(HashMap.values(s))
+              .filter((row) => row.organizationId === organizationId)
+              .map(toRecord),
+          ),
         ),
       );
 
@@ -527,7 +523,7 @@ export const layerSql: Layer.Layer<
       Request: Schema.String,
       Result: ConnectionRow,
       execute: (organizationId) =>
-        sql`SELECT * FROM organization_oauth_connection WHERE "organizationId" = ${organizationId} ORDER BY "createdAt", id`,
+        sql`SELECT * FROM organization_oauth_connection WHERE "organizationId" = ${organizationId} ORDER BY ${KeysetSql.orderBy(connectionOrder)(sql)}`,
     });
 
     /** One connection of `organizationId`, as stored. */
