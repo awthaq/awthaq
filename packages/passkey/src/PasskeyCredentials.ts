@@ -26,13 +26,15 @@ import * as Effect from "effect/Effect";
 import * as HashMap from "effect/HashMap";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
+import * as Ord from "effect/Order";
 import * as Ref from "effect/Ref";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as SqlSchema from "effect/sql/SqlSchema";
 import { Users } from "@awthaq/core";
-import { Models as SqlModels, StoreFailure } from "@awthaq/sql";
+import { Keyset } from "@awthaq/ports";
+import { KeysetSql, Models as SqlModels, StoreFailure } from "@awthaq/sql";
 
 type UserId = Users.UserId;
 
@@ -133,6 +135,28 @@ export class PasskeyCredentials extends Context.Service<
   PasskeyCredentialsShape
 >()("awthaq/passkey/records/PasskeyCredentials") {}
 
+/**
+ * The one order both adapters answer `listByUser` in: oldest first, equal times by credential id. An
+ * authenticator's credential id is not canonical text, so equal-time ties follow each backend's own comparison.
+ */
+export const credentialOrder: Keyset.Order<PasskeyCredentialRecord> = {
+  keys: [
+    Keyset.key({
+      column: "createdAt",
+      direction: "asc",
+      order: DateTime.Order,
+      row: (record: PasskeyCredentialRecord) => record.createdAt,
+    }),
+    Keyset.key({
+      column: "id",
+      direction: "asc",
+      text: "collation",
+      order: Ord.String,
+      row: (record: PasskeyCredentialRecord) => record.id,
+    }),
+  ],
+};
+
 // ---- layerMemory ----------------------------------------------------------
 
 type CredentialsState = HashMap.HashMap<string, PasskeyCredentialRecord>;
@@ -174,7 +198,12 @@ export const layerMemory: Layer.Layer<PasskeyCredentials> = Layer.effect(
 
     const listByUser: PasskeyCredentialsShape["listByUser"] = (userId) =>
       Ref.get(state).pipe(
-        Effect.map((s) => Array.from(HashMap.values(s)).filter((row) => row.userId === userId)),
+        Effect.map((s) =>
+          Keyset.sorted(
+            credentialOrder,
+            Array.from(HashMap.values(s)).filter((row) => row.userId === userId),
+          ),
+        ),
       );
 
     const notFound = (): PasskeyCredentialNotFound =>
@@ -378,7 +407,10 @@ export const layerSql: Layer.Layer<PasskeyCredentials, never, SqlClient.SqlClien
     const listByUserQuery = SqlSchema.findAll({
       Request: Schema.String,
       Result: PasskeyCredentialRow,
-      execute: (userId) => sql`SELECT * FROM passkey_credential WHERE "userId" = ${userId}`,
+      execute: (userId) => sql`
+        SELECT * FROM passkey_credential WHERE "userId" = ${userId}
+        ORDER BY ${KeysetSql.orderBy(credentialOrder)(sql)}
+      `,
     });
 
     /**
