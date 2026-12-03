@@ -254,14 +254,14 @@ Plans:
   2. (Droppable) Only the rotation of the resolved session is delivered, by one rule in shared code, on both the HTTP path and web, pinned by a test per path, with rotations still delivered at verify time when a later step fails.
   3. (Droppable) Credentials resolves a request in one call returning principal, session, optional user facts and the rotation to deliver, with one user read concurrent with principal resolution, and `@awthaq/web` no longer decorates `PrincipalResolver`.
   4. (Droppable) Path A keeps one `step` per declared scheme, the `CredentialsSurface` type pins pass under `tsc -b` (and the test tsconfig) in every plan, and ADR-EA-042 is revised additively, not reopened.
-**Plans**: 1/8 plans executed
+**Plans**: 2/8 plans executed
 
 Plans:
 **Wave 1**
 - [x] 14-01-PLAN.md — baseline, then RES-01 alone (fix + flipped BASE-03, `@awthaq/web` patch changeset, BEH-EA-185 1.4), kept-cases and pin-neutral checks (pin and declaration sides) (wave 1)
 
 **Wave 2** *(blocked on Wave 1 completion)*
-- [ ] 14-02-PLAN.md — RES-02 pins first: held P1/P2/P4 (HTTP), E1/E2/E3/E5 (engine), W2 (web), passing P5 and E4, each shown red unwrapped (wave 2)
+- [x] 14-02-PLAN.md — RES-02 pins first: held P1/P2/P4 (HTTP), E1/E2/E3/E5 (engine), W2 (web), passing P5 and E4, each shown red unwrapped (wave 2)
 
 **Wave 3** *(blocked on Wave 2 completion)*
 - [ ] 14-03-PLAN.md — tracer: settle-then-deliver in `Resolution.ts` with the eight pins flipped; web id filter removed; PIL-005 1.13 and every delivery-timing comment (wave 3)
@@ -295,4 +295,4 @@ Phases execute in numeric order: 8 → 9 → 10 → 11 → 12 → 13 → 14
 | 11. Live-organization write gate | v1.1 | 8/8 | Complete    | 2026-12-02 |
 | 12. Tenancy catalogue | v1.1 | 4/4 | Complete    | 2026-12-02 |
 | 13. One declared order per Records listing | v1.1 | 12/12 | Complete    | 2026-12-03 |
-| 14. Credentials one-call resolution (droppable) | v1.1 | 1/8 | In Progress | - |
+| 14. Credentials one-call resolution (droppable) | v1.1 | 2/8 | In Progress | - |

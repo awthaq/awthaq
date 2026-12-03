@@ -123,7 +123,7 @@ Pin titles were shortened after these runs (oxfmt otherwise breaks the title ont
 - BDD `pnpm test:bdd`: `1587 passed | 45 skipped`, unchanged.
 - Postgres, `env -u AWTHAQ_POSTGRES_URL AWTHAQ_TEST_PG_PORT=55435 pnpm test:pg packages/server/test/Authentication.test.ts packages/server/test/Credentials.test.ts`: `Tests  185 passed | 7 expected fail (192)` (3 + 4 held pins); `docker ps -a | grep -c awthaq-test-pg` prints 0.
 - `vitest run` on Credentials, CredentialsSurface, Authentication, `packages/web/test`, `packages/next/test`: 14 files, `268 passed | 8 expected fail`. `CredentialsSurface.test.ts` equals the phase base (`git diff --quiet 48b284ba -- ...` exit 0).
-- `pnpm circular` clean; `check:error-tags` 165 / 137; `check:contract-tests` 21; `pnpm spec:verify:strict` `PASS: 32   FAIL: 0   SKIP: 0`; `pnpm lint` the same 2 errors and 7 warnings in tracked code as the baseline (saml, organization, `RequestContextSteps.ts` x 7... 2 errors + 7 warnings); the knip filter prints nothing.
+- `pnpm circular` clean; `check:error-tags` 165 / 137; `check:contract-tests` 21; `pnpm spec:verify:strict` `PASS: 32   FAIL: 0   SKIP: 0`; `pnpm lint` the same 2 errors and 7 warnings in tracked code as the baseline (2 errors in `packages/saml` and `packages/organization`, 7 warnings in `RequestContextSteps.ts`); the knip filter prints nothing.
 - `14-cases-kept.sh` exit 0 after each commit: Session.test.ts 16 cases, Credentials.test.ts 20, Authentication.test.ts 27 kept; `CredentialTable.ts` additions-only.
 
 ## Decisions Made
