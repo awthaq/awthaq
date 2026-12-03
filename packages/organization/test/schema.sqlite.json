@@ -20,7 +20,9 @@
     "organization_org_home_region",
     "organization_oauth_connection",
     "organization_org_suspended_at",
-    "create_organization_domain_claim"
+    "create_organization_domain_claim",
+    "organization_domain_claim_unique_domain_protocol",
+    "drop_organization_oauth_connection_domain"
   ],
   "schema": {
     "tables": {
@@ -323,29 +325,6 @@
           "primaryKey": false
         }
       ],
-      "organization_oauth_connection_domain": [
-        {
-          "name": "domain",
-          "type": "text",
-          "notNull": true,
-          "hasDefault": false,
-          "primaryKey": false
-        },
-        {
-          "name": "connectionId",
-          "type": "text",
-          "notNull": true,
-          "hasDefault": false,
-          "primaryKey": false
-        },
-        {
-          "name": "organizationId",
-          "type": "text",
-          "notNull": true,
-          "hasDefault": false,
-          "primaryKey": false
-        }
-      ],
       "organization_org": [
         {
           "name": "id",
@@ -580,6 +559,16 @@
         "partial": false
       },
       {
+        "name": "organization_domain_claim_domain_protocol",
+        "table": "organization_domain_claim",
+        "columns": [
+          "domain",
+          "protocol"
+        ],
+        "unique": true,
+        "partial": false
+      },
+      {
         "name": "organization_domain_claim_organization_id",
         "table": "organization_domain_claim",
         "columns": [
@@ -659,15 +648,6 @@
           "organizationId"
         ],
         "unique": true,
-        "partial": false
-      },
-      {
-        "name": "organization_oauth_connection_domain_connection_id",
-        "table": "organization_oauth_connection_domain",
-        "columns": [
-          "connectionId"
-        ],
-        "unique": false,
         "partial": false
       },
       {

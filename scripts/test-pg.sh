@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
 # TS-001/ESR-009/PV-010: run every vitest project and then the BDD suite against a throwaway
-# postgres:16 container: the set CI's `pnpm check` runs with AWTHAQ_POSTGRES_URL set (see
-# `.github/workflows/check.yml`). This is the local equivalent.
+# postgres:16 container (the image and glibc `en_US.utf8` collation match CI's `postgres:16` service;
+# `--shm-size=1g` is a local choice, CI's service container keeps Docker's default /dev/shm): the set
+# CI's `pnpm check` runs with AWTHAQ_POSTGRES_URL set (see `.github/workflows/check.yml`). This is the
+# local equivalent.
 #
 #   pnpm run test:pg                                       # starts a container, runs, removes it
 #   AWTHAQ_POSTGRES_URL=postgres://... pnpm run test:pg    # use an existing server
@@ -19,8 +21,8 @@ if [[ -z "${AWTHAQ_POSTGRES_URL:-}" ]]; then
   name="awthaq-test-pg-$$"
   port="${AWTHAQ_TEST_PG_PORT:-55432}"
   trap 'docker rm -f "$name" >/dev/null 2>&1 || true' EXIT
-  docker run -d --name "$name" -e POSTGRES_PASSWORD=pw -e POSTGRES_DB=awthaq \
-    -p "$port:5432" postgres:16-alpine >/dev/null
+  docker run -d --name "$name" --shm-size=1g -e POSTGRES_PASSWORD=pw -e POSTGRES_DB=awthaq \
+    -p "$port:5432" postgres:16 >/dev/null
   for _ in $(seq 1 30); do
     docker exec "$name" pg_isready -U postgres >/dev/null 2>&1 && break
     sleep 1

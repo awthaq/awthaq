@@ -14,7 +14,7 @@ import {
 } from "@awthaq/core";
 import { SqlTransaction } from "@awthaq/ports";
 import { Roles, RolesEvents } from "@awthaq/roles";
-import { TestAuth } from "@awthaq/test";
+import { TestAuth, TestEvents } from "@awthaq/test";
 import { role } from "@qadi/core";
 import { defineSteps } from "@effect-cucumber/vitest";
 import assert from "node:assert/strict";
@@ -535,19 +535,16 @@ export const eventsSteps = defineSteps<World>(({ Given, When, Then }) => {
     const target = Users.UserId("00000000-0000-4000-8000-0000000000a1");
     const operator = Users.UserId("00000000-0000-4000-8000-0000000000a2");
     const run = Effect.gen(function* () {
-      const events = yield* AuthEvents.AuthEvents;
-      const stream = yield* events.subscribe;
-      const seen = yield* stream.pipe(
-        Stream.filter(AuthEvents.is(RolesEvents.RolesAssignedEvent)),
-        Stream.take(1),
-        Stream.runCollect,
-        Effect.forkScoped({ startImmediately: true }),
-      );
+      const recording = yield* TestEvents.record(AuthEvents.is(RolesEvents.RolesAssignedEvent));
       const roles = yield* Roles.Roles;
       yield* roles.assign(target, "member", { actorId: operator });
-      const delivered = yield* Fiber.join(seen);
-      assert.equal(delivered.length, 1, "the assignment was not delivered on the stream");
-      assert.equal(delivered[0]?.userId, target);
+      const delivered = yield* recording.waitFor(() => true);
+      assert.equal(
+        (yield* recording.events).length,
+        1,
+        "the assignment was not delivered on the stream",
+      );
+      assert.equal(delivered.userId, target);
       return yield* Effect.flatMap(AuditLog.AuditLog, (log) => log.list());
     }).pipe(TestAuth.withoutRequest, Effect.scoped, Effect.provide(rolesApp), Effect.orDie);
     yield* composedRows.set(yield* run);

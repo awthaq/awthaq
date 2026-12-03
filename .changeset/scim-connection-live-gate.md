@@ -1,0 +1,8 @@
+---
+"@awthaq/scim": minor
+"@awthaq/organization": minor
+---
+
+SCIM connection create takes the organization's live gate (`OrganizationLiveGate`) directly instead of borrowing the connection lifecycle with a domain-claim descriptor it never used: an unknown or suspended organization is still refused alike with `InvalidScimConnection` before a token is generated, the token and its hash are prepared outside the lock, and only the insert runs under the gate, so an organization deletion that commits meanwhile cannot leave a connection behind. In `@awthaq/organization`, the connection lifecycle's create and domain-claiming update now run their claim-and-write unit through the same gate, taken before the claim lock: a gone or suspended organization is refused with the protocol's own not-found refusal, the post-claim liveness re-read in create is gone, an update that names no domains, a refresh and a removal stay ungated (a suspended organization's connection can still be removed), and an update racing an organization deletion now answers the protocol's refusal instead of a not-found from the write.
+
+Migration: `ScimConnections.layerStore` now requires the exposed `OrganizationDirectory` and `OrganizationLiveGate` instead of the connection lifecycle (compose with `Organization.Organization`; a host built with `Auth.make` changes nothing), and `Scim`'s exported type alias `ConnectionLifecycle` is now `ConnectionLiveGate`. A composition that provides `OrganizationConnectionLifecycle.layer` by hand also provides `OrganizationLiveGate.OrganizationLiveGate.layer`; the lifecycle layer now requires it.

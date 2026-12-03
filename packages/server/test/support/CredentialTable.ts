@@ -74,6 +74,7 @@ const sessionStack = (decorate?: (base: Sessions.SessionsShape) => Sessions.Sess
 
 export interface Variant {
   readonly resolver?: Layer.Layer<Credentials.PrincipalResolver>;
+  readonly users?: Layer.Layer<Users.Users>;
   readonly cookie?: Layer.Layer<never>;
   readonly decorate?: (base: Sessions.SessionsShape) => Sessions.SessionsShape;
   readonly sessionConfig?: Layer.Layer<never>;
@@ -84,6 +85,7 @@ export const layerFor = (variant: Variant = {}) =>
     Layer.empty,
     variant.resolver ?? Credentials.PrincipalResolverLive,
     variant.cookie ?? Layer.empty,
+    variant.users ?? Layer.empty,
   ).pipe(
     Layer.provideMerge(contributions.pipe(Layer.provideMerge(Credentials.CredentialResolversLive))),
     Layer.provideMerge(sessionStack(variant.decorate)),
@@ -95,6 +97,14 @@ export const layerFor = (variant: Variant = {}) =>
     ),
     Layer.provide(NodeCrypto.layer),
   );
+
+/**
+ * `layerFor` with a `Users` layer the test body can read. `layerFor` builds `variant.users` too, but its inferred output
+ * cannot name `Users` (`Layer<in ROut>` reduces the `?? Layer.empty` union to `Layer<never>`), so it is merged by name;
+ * one layer value, so the build shares one instance.
+ */
+export const layerWithUsers = (users: Layer.Layer<Users.Users>, variant: Variant = {}) =>
+  Layer.merge(layerFor({ ...variant, users }), users);
 
 export const secureDomain = SessionCookie.config({
   mode: SessionCookie.SecureDomain({ domain: "example.com", sameSite: "lax" }),

@@ -10,15 +10,14 @@
 // plaintext it is given under `organization_oauth_connection:<id>:clientSecret` and hands out
 // a `Sealed` value, so a database dump discloses no provider secret and no caller sees an
 // envelope or an AAD (envelopes sealed under the old `organization-oauth-connection:` AAD still
-// open, and re-seal on read). `emailDomains` live in their own table so a domain is unique
-// across *all* organizations (one domain routes to exactly one connection) and
-// home-realm discovery is one indexed lookup. Domains are asserted by the
-// organization, not verified (there is no DNS-proof step): they route a sign-in
-// to a connection, they do not authenticate anyone — the connection's IdP still
-// has to.
+// open, and re-seal on read). A connection's email domains are not records: they are
+// claims (`DomainClaims`, written through `OrganizationConnectionLifecycle`), where a domain is
+// unique across *all* organizations and home-realm discovery is one indexed lookup. Domains are
+// asserted by the organization, not verified (there is no DNS-proof step): they route a sign-in
+// to a connection, they do not authenticate anyone — the connection's IdP still has to.
 
-import { Defects, type Encryption, Keyset, SqlTransaction } from "@awthaq/ports";
-import { Models as SqlModels, SealedColumn, StoreFailure, TenantScoped } from "@awthaq/sql";
+import { Defects, type Encryption, Keyset } from "@awthaq/ports";
+import { KeysetSql, Models as SqlModels, SealedColumn, StoreFailure } from "@awthaq/sql";
 import * as Context from "effect/Context";
 import * as Data from "effect/Data";
 import * as DateTime from "effect/DateTime";
@@ -26,6 +25,7 @@ import * as Effect from "effect/Effect";
 import * as HashMap from "effect/HashMap";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
+import * as Ord from "effect/Order";
 import * as Redacted from "effect/Redacted";
 import * as Ref from "effect/Ref";
 import * as Result from "effect/Result";
@@ -55,10 +55,28 @@ export interface ConnectionRecord {
    */
   readonly secretRevision: Option.Option<string>;
   readonly scopes: ReadonlyArray<string>;
-  readonly emailDomains: ReadonlyArray<string>;
   readonly createdAt: DateTime.Utc;
   readonly updatedAt: DateTime.Utc;
 }
+
+/** The one order `listByOrganization` answers in on every adapter: `(createdAt, id)` ascending, `id` by code unit. */
+export const connectionOrder: Keyset.Order<ConnectionRecord> = {
+  keys: [
+    Keyset.key({
+      column: "createdAt",
+      direction: "asc",
+      order: DateTime.Order,
+      row: (record) => record.createdAt,
+    }),
+    Keyset.key({
+      column: "id",
+      direction: "asc",
+      text: "canonical",
+      order: Ord.String,
+      row: (record) => record.id,
+    }),
+  ],
+};
 
 /**
  * A client secret already sealed for one connection (`ConnectionRecordsShape.sealSecret`). The store seals before it
@@ -91,7 +109,6 @@ export interface ConnectionInput {
   /** The plaintext (sealed inside `create`), or one `sealSecret` sealed earlier for this id. */
   readonly clientSecret?: Redacted.Redacted<string> | PreparedSecret | undefined;
   readonly scopes: ReadonlyArray<string>;
-  readonly emailDomains: ReadonlyArray<string>;
 }
 
 /** A partial update: `undefined` leaves a field alone, `null` clears a nullable one. */
@@ -107,14 +124,13 @@ export interface ConnectionPatch {
   /** The plaintext (sealed inside `update`), or one `sealSecret` sealed earlier for this id; `null` clears it. */
   readonly clientSecret?: Redacted.Redacted<string> | PreparedSecret | null | undefined;
   readonly scopes?: ReadonlyArray<string> | undefined;
-  readonly emailDomains?: ReadonlyArray<string> | undefined;
 }
 
 export class ConnectionRecordNotFound extends Data.TaggedError("ConnectionRecordNotFound")<{
   readonly id: string;
 }> {}
 
-/** Another connection (in any organization) already routes this email domain. */
+/** Another connection (in any organization) already routes this email domain. Built by the lifecycle's `taken`, not by the records. */
 export class ConnectionDomainTaken extends Data.TaggedError("ConnectionDomainTaken")<{
   readonly domain: string;
 }> {}
@@ -130,15 +146,10 @@ export interface ConnectionRecordsShape {
   ) => Effect.Effect<PreparedSecret>;
   readonly create: (
     input: ConnectionInput,
-  ) => Effect.Effect<ConnectionRecord, ConnectionDomainTaken | StoreFailure.StoreUnavailable>;
+  ) => Effect.Effect<ConnectionRecord, StoreFailure.StoreUnavailable>;
   readonly findById: (
     organizationId: string,
     id: string,
-  ) => Effect.Effect<Option.Option<ConnectionRecord>, StoreFailure.StoreUnavailable>;
-  /** Home-realm discovery: the one connection that routes `domain`, across every organization. */
-  readonly findByEmailDomain: (
-    grant: TenantScoped.CrossTenant,
-    domain: string,
   ) => Effect.Effect<Option.Option<ConnectionRecord>, StoreFailure.StoreUnavailable>;
   readonly listByOrganization: (
     organizationId: string,
@@ -147,10 +158,7 @@ export interface ConnectionRecordsShape {
     organizationId: string,
     id: string,
     patch: ConnectionPatch,
-  ) => Effect.Effect<
-    ConnectionRecord,
-    ConnectionRecordNotFound | ConnectionDomainTaken | StoreFailure.StoreUnavailable
-  >;
+  ) => Effect.Effect<ConnectionRecord, ConnectionRecordNotFound | StoreFailure.StoreUnavailable>;
   readonly remove: (
     organizationId: string,
     id: string,
@@ -165,8 +173,6 @@ export class ConnectionRecords extends Context.Service<ConnectionRecords, Connec
 ) {}
 
 const notFound = (id: string): ConnectionRecordNotFound => new ConnectionRecordNotFound({ id });
-const domainTaken = (domain: string): ConnectionDomainTaken =>
-  new ConnectionDomainTaken({ domain });
 
 /** The sealed `clientSecret` column. */
 export const clientSecretColumn = SealedColumn.column({
@@ -181,10 +187,6 @@ interface StoredConnection extends Omit<ConnectionRecord, "clientSecret" | "secr
 }
 
 /** `patch` applied over `stored`; `updatedAt` is stamped by the caller and `secret` is the already-sealed new value (`undefined` leaves it, `null` clears it). */
-/** Plan 24 R4 (Q2 default): a connection's `emailDomains` are answered sorted ascending, by both adapters, everywhere. */
-const sortedDomains = (domains: ReadonlyArray<string>): ReadonlyArray<string> =>
-  [...domains].sort();
-
 const applyPatch = (
   stored: StoredConnection,
   patch: ConnectionPatch,
@@ -207,8 +209,6 @@ const applyPatch = (
     clientId: patch.clientId ?? stored.clientId,
     clientSecret: nullable(stored.clientSecret, secret),
     scopes: patch.scopes ?? stored.scopes,
-    emailDomains:
-      patch.emailDomains === undefined ? stored.emailDomains : sortedDomains(patch.emailDomains),
     updatedAt,
   };
 };
@@ -260,53 +260,31 @@ export const layerMemory: Layer.Layer<
       secretRevision: row.clientSecret,
     });
 
-    /** The first of `domains` another connection already routes. */
-    const firstTakenDomain = (
-      s: State,
-      domains: ReadonlyArray<string>,
-      exceptId: string,
-    ): Option.Option<string> =>
-      Option.fromNullishOr(
-        domains.find((domain) =>
-          Array.from(HashMap.values(s)).some(
-            (row) => row.id !== exceptId && row.emailDomains.includes(domain),
-          ),
-        ),
-      );
-
     const create: ConnectionRecordsShape["create"] = Effect.fnUntraced(function* (input) {
       const now = yield* DateTime.now;
       const secret =
         input.clientSecret === undefined
           ? Option.none<string>()
           : Option.some(yield* envelopeOf(secrets, input.id, input.clientSecret));
-      const outcome = yield* Ref.modify(
-        state,
-        (s): readonly [Result.Result<StoredConnection, ConnectionDomainTaken>, State] => {
-          const taken = firstTakenDomain(s, input.emailDomains, input.id);
-          if (Option.isSome(taken)) return [Result.fail(domainTaken(taken.value)), s] as const;
-          const record: StoredConnection = {
-            id: input.id,
-            organizationId: input.organizationId,
-            kind: input.kind,
-            name: input.name,
-            issuer: Option.fromNullishOr(input.issuer),
-            discoveryUrl: Option.fromNullishOr(input.discoveryUrl),
-            authorizationEndpoint: Option.fromNullishOr(input.authorizationEndpoint),
-            tokenEndpoint: Option.fromNullishOr(input.tokenEndpoint),
-            jwksUri: Option.fromNullishOr(input.jwksUri),
-            userinfoEndpoint: Option.fromNullishOr(input.userinfoEndpoint),
-            clientId: input.clientId,
-            clientSecret: secret,
-            scopes: input.scopes,
-            emailDomains: sortedDomains(input.emailDomains),
-            createdAt: now,
-            updatedAt: now,
-          };
-          return [Result.succeed(record), HashMap.set(s, record.id, record)] as const;
-        },
-      );
-      return toRecord(yield* Effect.fromResult(outcome));
+      const record: StoredConnection = {
+        id: input.id,
+        organizationId: input.organizationId,
+        kind: input.kind,
+        name: input.name,
+        issuer: Option.fromNullishOr(input.issuer),
+        discoveryUrl: Option.fromNullishOr(input.discoveryUrl),
+        authorizationEndpoint: Option.fromNullishOr(input.authorizationEndpoint),
+        tokenEndpoint: Option.fromNullishOr(input.tokenEndpoint),
+        jwksUri: Option.fromNullishOr(input.jwksUri),
+        userinfoEndpoint: Option.fromNullishOr(input.userinfoEndpoint),
+        clientId: input.clientId,
+        clientSecret: secret,
+        scopes: input.scopes,
+        createdAt: now,
+        updatedAt: now,
+      };
+      yield* Ref.update(state, (s) => HashMap.set(s, record.id, record));
+      return toRecord(record);
     });
 
     const findById: ConnectionRecordsShape["findById"] = (organizationId, id) =>
@@ -319,31 +297,15 @@ export const layerMemory: Layer.Layer<
         ),
       );
 
-    const findByEmailDomain: ConnectionRecordsShape["findByEmailDomain"] = (_grant, domain) =>
-      Ref.get(state).pipe(
-        Effect.map((s) =>
-          Option.map(
-            Option.fromNullishOr(
-              Array.from(HashMap.values(s)).find((row) => row.emailDomains.includes(domain)),
-            ),
-            toRecord,
-          ),
-        ),
-      );
-
     const listByOrganization: ConnectionRecordsShape["listByOrganization"] = (organizationId) =>
       Ref.get(state).pipe(
         Effect.map((s) =>
-          Array.from(HashMap.values(s))
-            .filter((row) => row.organizationId === organizationId)
-            .sort(
-              Keyset.chronological({
-                createdAt: (row: StoredConnection) => row.createdAt,
-                id: (row) => row.id,
-                direction: "asc",
-              }),
-            )
-            .map(toRecord),
+          Keyset.sorted(
+            connectionOrder,
+            Array.from(HashMap.values(s))
+              .filter((row) => row.organizationId === organizationId)
+              .map(toRecord),
+          ),
         ),
       );
 
@@ -353,20 +315,13 @@ export const layerMemory: Layer.Layer<
         const secret = yield* patchSecret(secrets, id, patch);
         const outcome = yield* Ref.modify(
           state,
-          (
-            s,
-          ): readonly [
-            Result.Result<StoredConnection, ConnectionRecordNotFound | ConnectionDomainTaken>,
-            State,
-          ] => {
+          (s): readonly [Result.Result<StoredConnection, ConnectionRecordNotFound>, State] => {
             const existing = Option.filter(
               HashMap.get(s, id),
               (row) => row.organizationId === organizationId,
             );
             if (Option.isNone(existing)) return [Result.fail(notFound(id)), s] as const;
             const updated = applyPatch(existing.value, patch, now, secret);
-            const taken = firstTakenDomain(s, updated.emailDomains, id);
-            if (Option.isSome(taken)) return [Result.fail(domainTaken(taken.value)), s] as const;
             return [Result.succeed(updated), HashMap.set(s, id, updated)] as const;
           },
         );
@@ -396,7 +351,6 @@ export const layerMemory: Layer.Layer<
       sealSecret,
       create,
       findById,
-      findByEmailDomain,
       listByOrganization,
       update,
       remove,
@@ -477,7 +431,7 @@ const makeConnectionRow = (wire: SqlModels.DialectWire) =>
 
 type ConnectionRow = ReturnType<typeof makeConnectionRow>["Type"];
 
-const toStored = (row: ConnectionRow, emailDomains: ReadonlyArray<string>): StoredConnection => ({
+const toStored = (row: ConnectionRow): StoredConnection => ({
   id: row.id,
   organizationId: row.organizationId,
   kind: row.kind,
@@ -491,7 +445,6 @@ const toStored = (row: ConnectionRow, emailDomains: ReadonlyArray<string>): Stor
   clientId: row.clientId,
   clientSecret: Option.fromNullOr(row.clientSecret),
   scopes: row.scopes,
-  emailDomains,
   createdAt: row.createdAt,
   updatedAt: row.updatedAt,
 });
@@ -566,82 +519,16 @@ export const layerSql: Layer.Layer<
         sql`SELECT * FROM organization_oauth_connection WHERE id = ${r.id} AND "organizationId" = ${r.organizationId}`,
     });
 
-    const findByDomainQuery = SqlSchema.findOneOption({
-      Request: Schema.String,
-      Result: ConnectionRow,
-      execute: (domain) => sql`
-          SELECT c.* FROM organization_oauth_connection c
-          JOIN organization_oauth_connection_domain d ON d."connectionId" = c.id
-          WHERE d.domain = ${domain}
-        `,
-    });
-
     const listQuery = SqlSchema.findAll({
       Request: Schema.String,
       Result: ConnectionRow,
       execute: (organizationId) =>
-        sql`SELECT * FROM organization_oauth_connection WHERE "organizationId" = ${organizationId} ORDER BY "createdAt", id`,
+        sql`SELECT * FROM organization_oauth_connection WHERE "organizationId" = ${organizationId} ORDER BY ${KeysetSql.orderBy(connectionOrder)(sql)}`,
     });
 
-    const domainsOf = (connectionIds: ReadonlyArray<string>) =>
-      connectionIds.length === 0
-        ? Effect.succeed(new Map<string, Array<string>>())
-        : SqlSchema.findAll({
-            Request: Schema.Array(Schema.String),
-            Result: Schema.Struct({ domain: Schema.String, connectionId: Schema.String }),
-            execute: (ids) =>
-              sql`SELECT domain, "connectionId" FROM organization_oauth_connection_domain WHERE "connectionId" IN ${sql.in(ids)} ORDER BY domain`,
-          })(connectionIds).pipe(
-            Effect.map((rows) => {
-              const byConnection = new Map<string, Array<string>>();
-              for (const row of rows) {
-                byConnection.set(row.connectionId, [
-                  ...(byConnection.get(row.connectionId) ?? []),
-                  row.domain,
-                ]);
-              }
-              return byConnection;
-            }),
-          );
-
-    const withDomains = (rows: ReadonlyArray<ConnectionRow>) =>
-      domainsOf(rows.map((row) => row.id)).pipe(
-        Effect.map((byConnection) =>
-          rows.map((row) => toStored(row, byConnection.get(row.id) ?? [])),
-        ),
-      );
-
-    /** One connection of `organizationId`, with its domains, as stored. */
+    /** One connection of `organizationId`, as stored. */
     const findStored = (organizationId: string, id: string) =>
-      findByIdQuery({ organizationId, id }).pipe(
-        Effect.flatMap(
-          Option.match({
-            onNone: () => Effect.succeedNone,
-            onSome: (row) =>
-              Effect.map(withDomains([row]), (stored) => Option.fromNullishOr(stored[0])),
-          }),
-        ),
-      );
-
-    /** Replaces a connection's domain set inside the caller's transaction; a taken domain is a `ConnectionDomainTaken`. */
-    const replaceDomains = (
-      organizationId: string,
-      connectionId: string,
-      domains: ReadonlyArray<string>,
-    ) =>
-      Effect.gen(function* () {
-        yield* sql`DELETE FROM organization_oauth_connection_domain WHERE "connectionId" = ${connectionId} AND "organizationId" = ${organizationId}`;
-        for (const domain of domains) {
-          yield* sql`INSERT INTO organization_oauth_connection_domain (domain, "connectionId", "organizationId") VALUES (${domain}, ${connectionId}, ${organizationId})`.pipe(
-            // A plain predicate, not the refinement itself: the refinement would narrow every
-            // `SqlError` out of the error channel, though only a unique violation becomes the domain error.
-            Effect.catchIf(
-              (error) => StoreFailure.isUniqueViolation(error),
-              () => Effect.fail(domainTaken(domain)),
-            ),
-          );
-        }
-      });
+      Effect.map(findByIdQuery({ organizationId, id }), Option.map(toStored));
 
     const rowOf = (record: StoredConnection) => ({
       id: record.id,
@@ -661,44 +548,18 @@ export const layerSql: Layer.Layer<
       updatedAt: record.updatedAt,
     });
 
-    /** C6: the row and its domains in one transaction; a connection removed meanwhile is `ConnectionRecordNotFound`. */
+    /** C6: an update of a connection removed meanwhile is `ConnectionRecordNotFound`. */
     const rewrite = (record: StoredConnection) =>
-      SqlTransaction.transactional(sql)(
-        Effect.gen(function* () {
-          const row = yield* updateRow(rowOf(record)).pipe(unavailable("update"));
-          if (Option.isNone(row)) return yield* Effect.fail(notFound(record.id));
-          yield* replaceDomains(record.organizationId, record.id, record.emailDomains);
-          return toRecord(toStored(row.value, sortedDomains(record.emailDomains)));
-        }),
-      ).pipe(
-        Effect.catchTag("SqlError", StoreFailure.storeUnavailable("ConnectionRecords.update")),
-      );
+      Effect.gen(function* () {
+        const row = yield* updateRow(rowOf(record)).pipe(unavailable("update"));
+        if (Option.isNone(row)) return yield* Effect.fail(notFound(record.id));
+        return toRecord(toStored(row.value));
+      });
 
     const write = (record: StoredConnection) =>
-      SqlTransaction.transactional(sql)(
-        Effect.gen(function* () {
-          const row = yield* upsertRow({
-            id: record.id,
-            organizationId: record.organizationId,
-            kind: record.kind,
-            name: record.name,
-            issuer: Option.getOrNull(record.issuer),
-            discoveryUrl: Option.getOrNull(record.discoveryUrl),
-            authorizationEndpoint: Option.getOrNull(record.authorizationEndpoint),
-            tokenEndpoint: Option.getOrNull(record.tokenEndpoint),
-            jwksUri: Option.getOrNull(record.jwksUri),
-            userinfoEndpoint: Option.getOrNull(record.userinfoEndpoint),
-            clientId: record.clientId,
-            clientSecret: Option.getOrNull(record.clientSecret),
-            scopes: record.scopes,
-            createdAt: record.createdAt,
-            updatedAt: record.updatedAt,
-          }).pipe(unavailable("write"));
-          yield* replaceDomains(record.organizationId, record.id, record.emailDomains);
-          return toRecord(toStored(row, sortedDomains(record.emailDomains)));
-        }),
-      ).pipe(
-        Effect.catchTag("SqlError", StoreFailure.storeUnavailable("ConnectionRecords.create")),
+      upsertRow(rowOf(record)).pipe(
+        Effect.map((row) => toRecord(toStored(row))),
+        unavailable("create"),
       );
 
     const create: ConnectionRecordsShape["create"] = Effect.fnUntraced(function* (input) {
@@ -721,7 +582,6 @@ export const layerSql: Layer.Layer<
         clientId: input.clientId,
         clientSecret: secret,
         scopes: input.scopes,
-        emailDomains: input.emailDomains,
         createdAt: now,
         updatedAt: now,
       });
@@ -733,24 +593,9 @@ export const layerSql: Layer.Layer<
         unavailable("findById"),
       );
 
-    const findByEmailDomain: ConnectionRecordsShape["findByEmailDomain"] = (grant, domain) =>
-      findByDomainQuery(domain).pipe(
-        Effect.flatMap(
-          Option.match({
-            onNone: () => Effect.succeedNone,
-            onSome: (row) =>
-              Effect.map(withDomains([row]), (stored) => Option.fromNullishOr(stored[0])),
-          }),
-        ),
-        Effect.map(Option.map(toRecord)),
-        TenantScoped.liftOn(sql, grant),
-        unavailable("findByEmailDomain"),
-      );
-
     const listByOrganization: ConnectionRecordsShape["listByOrganization"] = (organizationId) =>
       listQuery(organizationId).pipe(
-        Effect.flatMap(withDomains),
-        Effect.map((rows) => rows.map(toRecord)),
+        Effect.map((rows) => rows.map((row) => toRecord(toStored(row)))),
         unavailable("listByOrganization"),
       );
 
@@ -768,15 +613,8 @@ export const layerSql: Layer.Layer<
       function* (organizationId, id) {
         const existing = yield* findStored(organizationId, id).pipe(unavailable("remove"));
         if (Option.isNone(existing)) return yield* Effect.fail(notFound(id));
-        // C6: the connection row first, then its domains, the order `rewrite` locks them in; the opposite
-        // order deadlocks an update racing this removal on Postgres.
-        yield* SqlTransaction.transactional(sql)(
-          Effect.gen(function* () {
-            yield* sql`DELETE FROM organization_oauth_connection WHERE id = ${id} AND "organizationId" = ${organizationId}`;
-            yield* sql`DELETE FROM organization_oauth_connection_domain WHERE "connectionId" = ${id} AND "organizationId" = ${organizationId}`;
-          }),
-        ).pipe(
-          Effect.catchTag("SqlError", StoreFailure.storeUnavailable("ConnectionRecords.remove")),
+        yield* sql`DELETE FROM organization_oauth_connection WHERE id = ${id} AND "organizationId" = ${organizationId}`.pipe(
+          unavailable("remove"),
         );
       },
     );
@@ -784,24 +622,15 @@ export const layerSql: Layer.Layer<
     const removeAllForOrganization: ConnectionRecordsShape["removeAllForOrganization"] = (
       organizationId,
     ) =>
-      SqlTransaction.transactional(sql)(
-        Effect.gen(function* () {
-          // Rows before domains, as `remove` and `rewrite` lock them.
-          yield* sql`DELETE FROM organization_oauth_connection WHERE "organizationId" = ${organizationId}`;
-          yield* sql`DELETE FROM organization_oauth_connection_domain WHERE "organizationId" = ${organizationId}`;
-        }),
-      ).pipe(
-        Effect.catchTag(
-          "SqlError",
-          StoreFailure.storeUnavailable("ConnectionRecords.removeAllForOrganization"),
-        ),
+      sql`DELETE FROM organization_oauth_connection WHERE "organizationId" = ${organizationId}`.pipe(
+        Effect.asVoid,
+        unavailable("removeAllForOrganization"),
       );
 
     return {
       sealSecret: (id, secret) => prepareSecret(secrets, id, secret),
       create,
       findById,
-      findByEmailDomain,
       listByOrganization,
       update,
       remove,

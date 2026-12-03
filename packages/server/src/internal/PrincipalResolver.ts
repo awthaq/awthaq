@@ -13,20 +13,41 @@ import * as Option from "effect/Option";
 // ---- the principal resolver (moved from Authentication.ts) ----------------------------------------------
 
 /**
+ * RES-03: the lazy, single-flight user read of the request, shared with the caller that asked for the user;
+ * awaiting it does not read twice.
+ */
+export interface PrincipalFacts {
+  readonly user: Effect.Effect<Option.Option<Users.UserRecord>, Api.StoreUnavailable>;
+}
+
+/**
  * BEH-EA-069: derives a `Principal` from a resolved `Session` alone, with no
  * authorization decision (that is qadi's `SubjectResolver`'s job, downstream)
  * — its own service so a deployment may override how a session maps to a
- * principal without touching `Authentication` itself.
+ * principal without touching `Authentication` itself. RES-03: the optional
+ * `facts` carry the request's shared user read; a resolver that ignores them
+ * (one argument) stays valid.
  */
 export interface PrincipalResolverShape {
   readonly resolve: (
     session: Sessions.SessionView,
+    facts?: PrincipalFacts,
   ) => Effect.Effect<Api.Principal, Api.StoreUnavailable>;
 }
 
 export class PrincipalResolver extends Context.Service<PrincipalResolver, PrincipalResolverShape>()(
   "awthaq/server/PrincipalResolver",
 ) {}
+
+/**
+ * RES-03/RES-01: the one user read. Only a missing user is `None` (an ordinary answer); `StoreUnavailable` stays in
+ * the error channel, never read as "signed out".
+ */
+export const readUser = (users: Users.UsersShape, id: Users.UserId) =>
+  users.findById(id).pipe(
+    Effect.map(Option.some),
+    Effect.catchTag("UserNotFound", () => Effect.succeed(Option.none<Users.UserRecord>())),
+  );
 
 /**
  * The ordinary case: a session resolves to the `UserPrincipal` it belongs to.
@@ -72,13 +93,15 @@ export const PrincipalResolverWithUserFactsLive = Layer.effect(
   Effect.gen(function* () {
     const users = yield* Users.Users;
     return {
-      resolve: (session: Sessions.SessionView) =>
-        users.findById(session.userId).pipe(
-          Effect.map(Users.isEmailVerified),
-          Effect.catchTag("UserNotFound", () => Effect.succeed(false)),
+      resolve: (session: Sessions.SessionView, facts?: PrincipalFacts) =>
+        (facts === undefined ? readUser(users, session.userId) : facts.user).pipe(
+          // A missing user (None) resolves as unverified: fail-closed.
           Effect.map(
-            (emailVerified) =>
-              new Api.UserPrincipal({ ...userPrincipalOf(session), emailVerified }),
+            (user) =>
+              new Api.UserPrincipal({
+                ...userPrincipalOf(session),
+                emailVerified: Option.isSome(user) && Users.isEmailVerified(user.value),
+              }),
           ),
         ),
     };

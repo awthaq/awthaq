@@ -28,6 +28,7 @@ import * as OrganizationDeletion from "./OrganizationDeletion.ts";
 import * as OrganizationErrors from "./OrganizationErrors.ts";
 import * as OrganizationEvents from "./OrganizationEvents.ts";
 import * as OrganizationHooks from "./OrganizationHooks.ts";
+import * as OrganizationLiveGate from "./OrganizationLiveGate.ts";
 import * as OrganizationRecords from "./OrganizationRecords.ts";
 import * as OrgRoleRecords from "./OrgRoleRecords.ts";
 import * as TeamRecords from "./TeamRecords.ts";
@@ -164,6 +165,7 @@ export class OrganizationDirectory extends Context.Service<
       const teams = yield* TeamRecords.TeamRecords;
       const sqlTransaction = yield* SqlTransaction.SqlTransaction;
       const deletion = yield* OrganizationDeletion.OrganizationDeletion;
+      const liveGate = yield* OrganizationLiveGate.OrganizationLiveGate;
       const configNow = yield* Tenant.inForce(OrganizationConfigScoped);
       const beforeCreate = yield* OrganizationHooks.BeforeCreateOrganization;
       const afterCreate = yield* OrganizationHooks.AfterCreateOrganization;
@@ -349,27 +351,28 @@ export class OrganizationDirectory extends Context.Service<
           const contributions = yield* deletion.contributions;
           // OHS-002: the five-table cascade is one transaction: a failure at any step leaves every
           // organization_* row untouched. Events and hooks only run once the delete has committed.
-          yield* sqlTransaction
-            .withTransaction(
-              Effect.gen(function* () {
-                yield* members.removeAllForOrganization(organizationId);
-                yield* invitations.removeAllForOrganization(organizationId);
-                yield* teams.removeAllTeamsForOrganization(organizationId);
-                yield* orgRoles.removeAllForOrganization(organizationId);
-                // CWM-003: no session may keep pointing at the deleted organization.
-                yield* activeContext.clearOrganization(organizationId);
-                for (const contribution of contributions) {
-                  yield* contribution.handler.inTransaction(organizationId);
-                }
-                yield* orgs.delete(organizationId).pipe(
-                  // A concurrent deletion won: the sequential answer, not a defect (plan 25, F9).
-                  Effect.catchTag("OrganizationRecordNotFound", () =>
-                    Effect.fail(new OrganizationErrors.OrganizationNotFound()),
-                  ),
-                );
-              }),
-            )
-            .pipe(Effect.catchTag("SqlError", Effect.die));
+          // LIVE-01: the transaction is the live gate's exclusive unit, so it waits for every child write
+          // already past its liveness check and every later one sees the row gone.
+          const inGate = liveGate.deletion(organizationId);
+          yield* inGate(
+            Effect.gen(function* () {
+              yield* members.removeAllForOrganization(organizationId);
+              yield* invitations.removeAllForOrganization(organizationId);
+              yield* teams.removeAllTeamsForOrganization(organizationId);
+              yield* orgRoles.removeAllForOrganization(organizationId);
+              // CWM-003: no session may keep pointing at the deleted organization.
+              yield* activeContext.clearOrganization(organizationId);
+              for (const contribution of contributions) {
+                yield* contribution.handler.inTransaction(organizationId);
+              }
+              yield* orgs.delete(organizationId).pipe(
+                // A concurrent deletion won: the sequential answer, not a defect (plan 25, F9).
+                Effect.catchTag("OrganizationRecordNotFound", () =>
+                  Effect.fail(new OrganizationErrors.OrganizationNotFound()),
+                ),
+              );
+            }),
+          ).pipe(Effect.catchTag("SqlError", Effect.die));
           yield* events.emit(OrganizationEvents.OrganizationDeletedEvent, {
             actorUserId: OrganizationActor.userIdOf(actor),
             organizationId,

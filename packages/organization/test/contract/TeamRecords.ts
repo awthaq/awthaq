@@ -6,6 +6,7 @@
 import { Users } from "@awthaq/core";
 import { RecordsContract, type TestAuth, TestSql } from "@awthaq/test";
 import { assert } from "@effect/vitest";
+import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Option from "effect/Option";
@@ -299,6 +300,21 @@ const team = (name: string, parentId?: string) =>
     records.createTeam({ organizationId: orgId, name, parentId }),
   );
 
+/**
+ * A root with two children created at one instant, a grandchild under the first child at that same instant, and a
+ * third child a millisecond later: depth, not creation time, puts the grandchild last.
+ */
+const arrangeForest = Effect.gen(function* () {
+  const records = yield* TeamRecords.TeamRecords;
+  const root = yield* team("root");
+  const tiedFirst = yield* team("child-a", root.id);
+  const tiedSecond = yield* team("child-b", root.id);
+  const grandchild = yield* team("grandchild", tiedFirst.id);
+  yield* TestClock.adjust("1 millis");
+  const later = yield* team("child-c", root.id);
+  return { records, root, tiedFirst, tiedSecond, grandchild, later };
+});
+
 export const teamRecords = RecordsContract.suite(TeamRecords.TeamRecords, {
   operations: {
     createTeam: {
@@ -311,6 +327,18 @@ export const teamRecords = RecordsContract.suite(TeamRecords.TeamRecords, {
             assert.strictEqual(team.memberCount, 0);
             const found = yield* records.findTeamById(orgId, team.id);
             assert.isTrue(Option.isSome(found));
+          }),
+        },
+        {
+          name: "a team created with a given id is stored under it",
+          run: Effect.gen(function* () {
+            const records = yield* TeamRecords.TeamRecords;
+            const id = "team-with-a-given-id";
+            const created = yield* records.createTeam({ id, organizationId: orgId, name: "Given" });
+            assert.strictEqual(created.id, id);
+            const found = yield* records.findTeamById(orgId, id);
+            assert.isTrue(Option.isSome(found));
+            assert.strictEqual(Option.isSome(found) ? found.value.name : undefined, "Given");
           }),
         },
         {
@@ -417,30 +445,51 @@ export const teamRecords = RecordsContract.suite(TeamRecords.TeamRecords, {
       ],
     },
     listTeamsByOrganization: {
-      read: [
-        {
-          name: "listTeamsByOrganization only returns that organization's teams",
-          run: Effect.gen(function* () {
-            const records = yield* TeamRecords.TeamRecords;
-            yield* records.createTeam({ organizationId: "org-a", name: "A" });
-            yield* records.createTeam({ organizationId: "org-b", name: "B" });
-            const listed = yield* records.listTeamsByOrganization("org-a");
-            assert.strictEqual(listed.length, 1);
-            assert.strictEqual(yield* records.countTeamsByOrganization("org-a"), 1);
-          }),
-        },
-        {
-          name: "orders by (createdAt, id) (plan 24 R3)",
-          run: Effect.gen(function* () {
-            const records = yield* TeamRecords.TeamRecords;
-            const first = yield* team("first");
-            yield* TestClock.adjust("1 millis");
-            const tied = [yield* team("tied-a"), yield* team("tied-b")];
-            const listed = (yield* records.listTeamsByOrganization(orgId)).map((row) => row.id);
-            assert.deepStrictEqual(listed, [first.id, ...tied.map((row) => row.id).sort()]);
-          }),
-        },
-      ],
+      list: {
+        order: TeamRecords.teamOrder,
+        arrange: Effect.gen(function* () {
+          const records = yield* TeamRecords.TeamRecords;
+          // The later row goes in first and the tied rows after it, with the clock set back: the minted ids still rise with
+          // insertion, so the tied ids sit above the later row's and the insertion order is not the declared one.
+          const start = yield* Clock.currentTimeMillis;
+          yield* TestClock.adjust("1 millis");
+          const later = yield* team("later");
+          yield* TestClock.setTime(start);
+          const tiedFirst = yield* team("tied-a");
+          const tiedSecond = yield* team("tied-b");
+          yield* records.createTeam({ organizationId: "another-organization", name: "other" });
+          return {
+            groups: [[tiedFirst.id, tiedSecond.id], [later.id]],
+            listed: Effect.map(records.listTeamsByOrganization(orgId), (rows) =>
+              rows.map((row) => row.id),
+            ),
+          };
+        }),
+        cases: [
+          {
+            name: "listTeamsByOrganization only returns that organization's teams",
+            run: Effect.gen(function* () {
+              const records = yield* TeamRecords.TeamRecords;
+              yield* records.createTeam({ organizationId: "org-a", name: "A" });
+              yield* records.createTeam({ organizationId: "org-b", name: "B" });
+              const listed = yield* records.listTeamsByOrganization("org-a");
+              assert.strictEqual(listed.length, 1);
+              assert.strictEqual(yield* records.countTeamsByOrganization("org-a"), 1);
+            }),
+          },
+          {
+            name: "orders by (createdAt, id) (plan 24 R3)",
+            run: Effect.gen(function* () {
+              const records = yield* TeamRecords.TeamRecords;
+              const first = yield* team("first");
+              yield* TestClock.adjust("1 millis");
+              const tied = [yield* team("tied-a"), yield* team("tied-b")];
+              const listed = (yield* records.listTeamsByOrganization(orgId)).map((row) => row.id);
+              assert.deepStrictEqual(listed, [first.id, ...tied.map((row) => row.id).sort()]);
+            }),
+          },
+        ],
+      },
     },
     countTeamsByOrganization: {
       read: [
@@ -561,52 +610,91 @@ export const teamRecords = RecordsContract.suite(TeamRecords.TeamRecords, {
       ],
     },
     getAncestors: {
-      read: [
-        {
-          name: "nested creates expose parentId and single-lookup ancestor/descendant/subtree reads",
-          run: Effect.gen(function* () {
-            const { records, a, b, c } = yield* seedTree;
-            assert.deepStrictEqual(a.parentId, Option.none());
-            assert.deepStrictEqual(b.parentId, Option.some(a.id));
-            // Ancestors and descendants are nearest-first; neither includes the team itself.
-            assert.deepStrictEqual(names(yield* records.getAncestors(orgId, c.id)), ["B", "A"]);
-            assert.deepStrictEqual(names(yield* records.getDescendants(orgId, a.id)), ["B", "C"]);
-            assert.deepStrictEqual(names(yield* records.getAncestors(orgId, a.id)), []);
-            assert.deepStrictEqual(names(yield* records.getDescendants(orgId, c.id)), []);
-            // A subtree is the team itself, then its descendants.
-            assert.deepStrictEqual(names(yield* records.getSubtree(orgId, b.id)), ["B", "C"]);
-          }),
-        },
-      ],
+      list: {
+        order: TeamRecords.ancestorOrder,
+        arrange: Effect.gen(function* () {
+          const records = yield* TeamRecords.TeamRecords;
+          const root = yield* team("root");
+          const child = yield* team("child", root.id);
+          const grandchild = yield* team("grandchild", child.id);
+          return {
+            groups: [[child.id], [root.id]],
+            listed: Effect.map(records.getAncestors(orgId, grandchild.id), (rows) =>
+              rows.map((row) => row.id),
+            ),
+          };
+        }),
+        cases: [
+          {
+            name: "nested creates expose parentId and single-lookup ancestor/descendant/subtree reads",
+            run: Effect.gen(function* () {
+              const { records, a, b, c } = yield* seedTree;
+              assert.deepStrictEqual(a.parentId, Option.none());
+              assert.deepStrictEqual(b.parentId, Option.some(a.id));
+              // Ancestors and descendants are nearest-first; neither includes the team itself.
+              assert.deepStrictEqual(names(yield* records.getAncestors(orgId, c.id)), ["B", "A"]);
+              assert.deepStrictEqual(names(yield* records.getDescendants(orgId, a.id)), ["B", "C"]);
+              assert.deepStrictEqual(names(yield* records.getAncestors(orgId, a.id)), []);
+              assert.deepStrictEqual(names(yield* records.getDescendants(orgId, c.id)), []);
+              // A subtree is the team itself, then its descendants.
+              assert.deepStrictEqual(names(yield* records.getSubtree(orgId, b.id)), ["B", "C"]);
+            }),
+          },
+        ],
+      },
     },
     getDescendants: {
-      read: [
-        {
-          name: "every team below, nearest first, excluding the team",
-          run: Effect.gen(function* () {
-            const records = yield* TeamRecords.TeamRecords;
-            const a = yield* team("A");
-            const b = yield* team("B", a.id);
-            const c = yield* team("C", b.id);
-            const below = (yield* records.getDescendants(orgId, a.id)).map((row) => row.id);
-            assert.deepStrictEqual(below, [b.id, c.id]);
-          }),
-        },
-      ],
+      list: {
+        order: TeamRecords.descendantOrder,
+        arrange: Effect.gen(function* () {
+          const { records, root, tiedFirst, tiedSecond, grandchild, later } = yield* arrangeForest;
+          return {
+            groups: [[tiedFirst.id, tiedSecond.id], [later.id], [grandchild.id]],
+            listed: Effect.map(records.getDescendants(orgId, root.id), (rows) =>
+              rows.map((row) => row.id),
+            ),
+          };
+        }),
+        cases: [
+          {
+            name: "every team below, nearest first, excluding the team",
+            run: Effect.gen(function* () {
+              const records = yield* TeamRecords.TeamRecords;
+              const a = yield* team("A");
+              const b = yield* team("B", a.id);
+              const c = yield* team("C", b.id);
+              const below = (yield* records.getDescendants(orgId, a.id)).map((row) => row.id);
+              assert.deepStrictEqual(below, [b.id, c.id]);
+            }),
+          },
+        ],
+      },
     },
     getSubtree: {
-      read: [
-        {
-          name: "the team followed by its descendants",
-          run: Effect.gen(function* () {
-            const records = yield* TeamRecords.TeamRecords;
-            const a = yield* team("A");
-            const b = yield* team("B", a.id);
-            const subtree = (yield* records.getSubtree(orgId, a.id)).map((row) => row.id);
-            assert.deepStrictEqual(subtree, [a.id, b.id]);
-          }),
-        },
-      ],
+      list: {
+        order: TeamRecords.descendantOrder,
+        arrange: Effect.gen(function* () {
+          const { records, root, tiedFirst, tiedSecond, grandchild, later } = yield* arrangeForest;
+          return {
+            groups: [[root.id], [tiedFirst.id, tiedSecond.id], [later.id], [grandchild.id]],
+            listed: Effect.map(records.getSubtree(orgId, root.id), (rows) =>
+              rows.map((row) => row.id),
+            ),
+          };
+        }),
+        cases: [
+          {
+            name: "the team followed by its descendants",
+            run: Effect.gen(function* () {
+              const records = yield* TeamRecords.TeamRecords;
+              const a = yield* team("A");
+              const b = yield* team("B", a.id);
+              const subtree = (yield* records.getSubtree(orgId, a.id)).map((row) => row.id);
+              assert.deepStrictEqual(subtree, [a.id, b.id]);
+            }),
+          },
+        ],
+      },
     },
     removeTeam: {
       atomic: [
@@ -969,38 +1057,94 @@ export const teamRecords = RecordsContract.suite(TeamRecords.TeamRecords, {
       ],
     },
     listTeamMembers: {
-      read: [
-        {
-          name: "lists the team's members",
-          run: Effect.gen(function* () {
-            const records = yield* TeamRecords.TeamRecords;
-            const t = yield* team("T");
-            for (const id of ["u1", "u2"])
-              yield* records.addTeamMember({ teamId: t.id, userId: Users.UserId(id) });
-            const members = (yield* records.listTeamMembers(t.id)).map((row) => row.userId);
-            assert.deepStrictEqual([...members].sort(), ["u1", "u2"]);
-          }),
-        },
-      ],
+      list: {
+        order: TeamRecords.teamMemberOrder,
+        arrange: Effect.gen(function* () {
+          const records = yield* TeamRecords.TeamRecords;
+          const t = yield* team("T");
+          const other = yield* team("Other");
+          // The later row goes in first and the tied rows after it, with the clock set back: the minted ids still rise with
+          // insertion, so the tied ids sit above the later row's and the insertion order is not the declared one.
+          const start = yield* Clock.currentTimeMillis;
+          yield* TestClock.adjust("1 millis");
+          const later = yield* records.addTeamMember({ teamId: t.id, userId: Users.UserId("u3") });
+          yield* TestClock.setTime(start);
+          const tiedFirst = yield* records.addTeamMember({
+            teamId: t.id,
+            userId: Users.UserId("u1"),
+          });
+          const tiedSecond = yield* records.addTeamMember({
+            teamId: t.id,
+            userId: Users.UserId("u2"),
+          });
+          yield* records.addTeamMember({ teamId: other.id, userId: Users.UserId("u4") });
+          return {
+            groups: [[tiedFirst.id, tiedSecond.id], [later.id]],
+            listed: Effect.map(records.listTeamMembers(t.id), (rows) => rows.map((row) => row.id)),
+          };
+        }),
+        cases: [
+          {
+            name: "lists the team's members",
+            run: Effect.gen(function* () {
+              const records = yield* TeamRecords.TeamRecords;
+              const t = yield* team("T");
+              for (const id of ["u1", "u2"])
+                yield* records.addTeamMember({ teamId: t.id, userId: Users.UserId(id) });
+              const members = (yield* records.listTeamMembers(t.id)).map((row) => row.userId);
+              assert.deepStrictEqual([...members].sort(), ["u1", "u2"]);
+            }),
+          },
+        ],
+      },
     },
     listTeamsByUser: {
-      read: [
-        {
-          name: "listTeamsByUser returns only teams, within one org, the user belongs to",
-          run: Effect.gen(function* () {
-            const records = yield* TeamRecords.TeamRecords;
-            const teamA = yield* records.createTeam({ organizationId: orgId, name: "A" });
-            yield* records.createTeam({ organizationId: orgId, name: "B" });
-            const teamC = yield* records.createTeam({ organizationId: "other-org", name: "C" });
-            yield* records.addTeamMember({ teamId: teamA.id, userId: Users.UserId("user-1") });
-            yield* records.addTeamMember({ teamId: teamC.id, userId: Users.UserId("user-1") });
+      list: {
+        order: TeamRecords.teamOrder,
+        arrange: Effect.gen(function* () {
+          const records = yield* TeamRecords.TeamRecords;
+          const user = Users.UserId("user-1");
+          // The later row goes in first and the tied rows after it, with the clock set back: the minted ids still rise with
+          // insertion, so the tied ids sit above the later row's and the insertion order is not the declared one.
+          const start = yield* Clock.currentTimeMillis;
+          yield* TestClock.adjust("1 millis");
+          const later = yield* team("later");
+          yield* TestClock.setTime(start);
+          const tiedFirst = yield* team("tied-a");
+          const tiedSecond = yield* team("tied-b");
+          const notJoined = yield* team("not-joined");
+          const elsewhere = yield* records.createTeam({
+            organizationId: "other-org",
+            name: "elsewhere",
+          });
+          for (const joined of [later, tiedSecond, tiedFirst, elsewhere])
+            yield* records.addTeamMember({ teamId: joined.id, userId: user });
+          yield* records.addTeamMember({ teamId: notJoined.id, userId: Users.UserId("user-2") });
+          return {
+            groups: [[tiedFirst.id, tiedSecond.id], [later.id]],
+            listed: Effect.map(records.listTeamsByUser(orgId, user), (rows) =>
+              rows.map((row) => row.id),
+            ),
+          };
+        }),
+        cases: [
+          {
+            name: "listTeamsByUser returns only teams, within one org, the user belongs to",
+            run: Effect.gen(function* () {
+              const records = yield* TeamRecords.TeamRecords;
+              const teamA = yield* records.createTeam({ organizationId: orgId, name: "A" });
+              yield* records.createTeam({ organizationId: orgId, name: "B" });
+              const teamC = yield* records.createTeam({ organizationId: "other-org", name: "C" });
+              yield* records.addTeamMember({ teamId: teamA.id, userId: Users.UserId("user-1") });
+              yield* records.addTeamMember({ teamId: teamC.id, userId: Users.UserId("user-1") });
 
-            const teams = yield* records.listTeamsByUser(orgId, Users.UserId("user-1"));
-            assert.strictEqual(teams.length, 1);
-            assert.strictEqual(teams[0]?.id, teamA.id);
-          }),
-        },
-      ],
+              const teams = yield* records.listTeamsByUser(orgId, Users.UserId("user-1"));
+              assert.strictEqual(teams.length, 1);
+              assert.strictEqual(teams[0]?.id, teamA.id);
+            }),
+          },
+        ],
+      },
     },
   },
   // OHS-002 and OHS-001: what the database holds after a mid-operation failure, and the closure table itself.

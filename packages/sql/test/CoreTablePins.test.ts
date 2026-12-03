@@ -8,10 +8,11 @@ import { assert, describe, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import * as Migrator from "effect/sql/Migrator";
 import * as CoreMigrations from "../src/CoreMigrations.ts";
+import * as CoreTables from "../src/CoreTables.ts";
 import * as CoreSealedColumns from "../src/CoreSealedColumns.ts";
 import * as RateLimiterStoreSql from "../src/RateLimiterStoreSql.ts";
 import * as SealedColumn from "../src/SealedColumn.ts";
-import * as TenantScope from "../src/TenantScope.ts";
+import * as TenancyCatalogue from "../src/TenancyCatalogue.ts";
 import * as TenantScoped from "../src/TenantScoped.ts";
 import * as TestSql from "../../test/src/TestSql.ts";
 
@@ -29,7 +30,7 @@ const derived = (table: string, parent: string, via: string) => ({
   parentKey: "id",
 });
 
-// Copied verbatim from `TenantScoped.test.ts` (the `TenantScope.coverage` describe).
+// Copied verbatim from `TenantScoped.test.ts` (the `TenancyCatalogue.coverage` describe).
 const declared = [
   { plugin: "webhooks", table: "webhooks_endpoint", tenancy: TenantScoped.partitioned() },
   {
@@ -66,32 +67,32 @@ const coreDirectory = [tenant("users"), tenant("accounts")];
 
 describe("CoreTablePins", () => {
   it("P1: the two TenantScope lists and their order", () => {
-    assert.deepStrictEqual(names(TenantScope.partitionedTables), [
+    assert.deepStrictEqual(names(CoreTables.partitionedTables), [
       "sessions",
       "verification_tokens",
       "verification_reservations",
       "auth_audit_log",
     ]);
-    assert.deepStrictEqual(names(TenantScope.directoryTables), ["users", "accounts"]);
+    assert.deepStrictEqual(names(CoreTables.directoryTables), ["users", "accounts"]);
   });
 
-  describe("P2: TenantScope.coverage output, frozen from a real run", () => {
+  describe("P2: TenancyCatalogue.coverage output, frozen from a real run", () => {
     it("default options: the four partitioned tables", () => {
-      assert.deepStrictEqual(TenantScope.coverage(undefined), {
+      assert.deepStrictEqual(TenancyCatalogue.coverage(undefined), {
         covered: corePartitioned,
         skipped: [],
       });
     });
 
     it("includeDirectory: the directory tables follow, in order", () => {
-      assert.deepStrictEqual(TenantScope.coverage({ includeDirectory: true }), {
+      assert.deepStrictEqual(TenancyCatalogue.coverage({ includeDirectory: true }), {
         covered: [...corePartitioned, ...coreDirectory],
         skipped: [],
       });
     });
 
     it("plugins: a Derived table under an uncovered Keyed parent is skipped, and says so", () => {
-      assert.deepStrictEqual(TenantScope.coverage({ plugins: declared }), {
+      assert.deepStrictEqual(TenancyCatalogue.coverage({ plugins: declared }), {
         covered: [
           ...corePartitioned,
           tenant("webhooks_endpoint"),
@@ -108,7 +109,7 @@ describe("CoreTablePins", () => {
     });
 
     it("plugins and includeKeyed: Keyed tables, then the Derived tables beneath them", () => {
-      assert.deepStrictEqual(TenantScope.coverage({ plugins: declared, includeKeyed: true }), {
+      assert.deepStrictEqual(TenancyCatalogue.coverage({ plugins: declared, includeKeyed: true }), {
         covered: [
           ...corePartitioned,
           tenant("webhooks_endpoint"),
@@ -124,7 +125,11 @@ describe("CoreTablePins", () => {
 
     it("includeDirectory, plugins and includeKeyed together", () => {
       assert.deepStrictEqual(
-        TenantScope.coverage({ includeDirectory: true, plugins: declared, includeKeyed: true }),
+        TenancyCatalogue.coverage({
+          includeDirectory: true,
+          plugins: declared,
+          includeKeyed: true,
+        }),
         {
           covered: [
             ...corePartitioned,

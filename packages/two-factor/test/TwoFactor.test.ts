@@ -1,20 +1,18 @@
 // THS-001, AOMS-003, ARF-005, THS-004/005/007, BCR-002/006 (BEH-EA-259 to BEH-EA-266): the plugin
 // end to end at the domain level — the real `Password` plugin as the first factor, the real
 // `TwoFactor` plugin and its two gates, real (in-memory) stores, the real `Encryption` port.
-import { TestAuth, TestMailbox } from "@awthaq/test";
+import { TestAuth, TestEvents, TestMailbox } from "@awthaq/test";
 import { AuditLog, AuthEvents, Hooks, SignIn, Users } from "@awthaq/core";
 import { SealedColumn } from "@awthaq/sql";
 import { Password } from "@awthaq/password";
 import { assert, describe, it } from "@effect/vitest";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
-import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Redacted from "effect/Redacted";
 import * as Ref from "effect/Ref";
 import * as Schema from "effect/Schema";
-import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
 import * as SecondFactor from "../src/SecondFactor.ts";
 import * as TwoFactor from "../src/TwoFactor.ts";
@@ -602,23 +600,15 @@ describe("TwoFactor: management is rate limited per account (plan 06)", () => {
   it.effect("a breach of manageByUser reports the real endpoint, not a catch-all, and no key", () =>
     Effect.gen(function* () {
       const twoFactor = yield* TwoFactor.TwoFactor;
-      const events = yield* AuthEvents.AuthEvents;
       const user = yield* enrolledUser("manage@example.com");
-      const collected = yield* Effect.forkChild(
-        events.stream.pipe(
-          Stream.filter(AuthEvents.is("auth.rateLimit.exceeded")),
-          Stream.take(1),
-          Stream.runCollect,
-        ),
-        { startImmediately: true },
-      );
+      const recording = yield* TestEvents.record(AuthEvents.is("auth.rateLimit.exceeded"));
       // `manageByUser` is 20 per 15 minutes; the spend happens before anything else is checked.
       for (let i = 0; i < 20; i += 1) {
         yield* Effect.exit(twoFactor.confirm(user.userId, secret("000000")));
       }
       const refused = yield* twoFactor.confirm(user.userId, secret("000000")).pipe(Effect.flip);
       assert.strictEqual(refused._tag, "RateLimited");
-      const [event] = yield* Fiber.join(collected);
+      const event = yield* recording.waitFor("auth.rateLimit.exceeded");
       assert.deepInclude(event, {
         _tag: "auth.rateLimit.exceeded",
         group: "two_factor.account",
@@ -700,23 +690,20 @@ describe("TwoFactor x Password.confirmReset (ARF-005, BEH-EA-259)", () => {
       Effect.scoped(
         Effect.gen(function* () {
           const password = yield* Password.Password;
-          const events = yield* AuthEvents.AuthEvents;
           const audit = yield* AuditLog.AuditLog;
           const user = yield* enrolledUser("reset-audit@example.com");
           const token = yield* requestResetToken(user.email);
-          const stream = yield* events.subscribe;
+          const recording = yield* TestEvents.record(
+            AuthEvents.is(TwoFactorEvents.TwoFactorChallengeFailedEvent),
+          );
           const wrong = yield* password
             .confirmReset({ token, password: newPassword, secondFactorCode: secret("000000") })
             .pipe(Effect.flip);
           assert.strictEqual(wrong._tag, "HookAborted");
           const rows = yield* audit.list({ eventTag: "auth.twoFactor.challengeFailed" });
           assert.strictEqual(rows.length, 1);
-          const seen = yield* stream.pipe(
-            Stream.filter(AuthEvents.is(TwoFactorEvents.TwoFactorChallengeFailedEvent)),
-            Stream.take(1),
-            Stream.runCollect,
-          );
-          assert.strictEqual(seen.length, 1);
+          yield* recording.waitFor(() => true);
+          assert.strictEqual((yield* recording.events).length, 1);
         }),
       ).pipe(TestAuth.withoutRequest, Effect.provide(buildDurableAuditLayer())),
   );

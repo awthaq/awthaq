@@ -45,6 +45,7 @@ const idKey = (direction: Keyset.Direction) =>
   Keyset.key<Probe, Probe, string>({
     column: "id",
     direction,
+    text: "canonical",
     order: Order.String,
     row: (row) => row.id,
     cursor: (cursor) => cursor.id,
@@ -212,6 +213,7 @@ describe("KeysetSql", () => {
           Keyset.key<Probe, Probe, string>({
             column: 'we"ird',
             direction: "asc",
+            text: "collation",
             order: Order.String,
             row: (row) => row.id,
             cursor: (cursor) => cursor.id,

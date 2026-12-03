@@ -99,24 +99,27 @@ export const twoFactorRecoveryCodes = RecordsContract.suite(TwoFactorStore.TwoFa
       ],
     },
     listUnused: {
-      read: [
-        {
-          name: "this user's unused codes only: never a spent one, never another user's",
-          run: Effect.gen(function* () {
-            const codes = yield* TwoFactorStore.TwoFactorRecoveryCodes;
-            assert.deepStrictEqual(yield* codes.listUnused(userA), []);
-            yield* codes.replaceAll(userA, [hash("1"), hash("2")]);
-            yield* codes.replaceAll(userB, [hash("b1")]);
-            const [first] = yield* codes.listUnused(userA);
-            if (first === undefined) return assert.fail("no codes");
-            yield* codes.markUsed(userA, first.id);
-            const left = yield* codes.listUnused(userA);
-            assert.strictEqual(left.length, 1);
-            assert.notStrictEqual(left[0]?.id, first.id);
-            assert.deepStrictEqual(yield* unusedHashes(userB), [hash("b1")]);
-          }),
-        },
-      ],
+      list: {
+        unordered: "order unobservable: SecondFactor verifies every unused hash with no early exit",
+        cases: [
+          {
+            name: "this user's unused codes only: never a spent one, never another user's",
+            run: Effect.gen(function* () {
+              const codes = yield* TwoFactorStore.TwoFactorRecoveryCodes;
+              assert.deepStrictEqual(yield* codes.listUnused(userA), []);
+              yield* codes.replaceAll(userA, [hash("1"), hash("2")]);
+              yield* codes.replaceAll(userB, [hash("b1")]);
+              const [first] = yield* codes.listUnused(userA);
+              if (first === undefined) return assert.fail("no codes");
+              yield* codes.markUsed(userA, first.id);
+              const left = yield* codes.listUnused(userA);
+              assert.strictEqual(left.length, 1);
+              assert.notStrictEqual(left[0]?.id, first.id);
+              assert.deepStrictEqual(yield* unusedHashes(userB), [hash("b1")]);
+            }),
+          },
+        ],
+      },
     },
     markUsed: {
       atomic: [

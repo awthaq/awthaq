@@ -11,15 +11,12 @@ import { assert, describe, it } from "@effect/vitest";
 import * as DateTime from "effect/DateTime";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
-import * as Fiber from "effect/Fiber";
 import * as Option from "effect/Option";
-import * as Ref from "effect/Ref";
-import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
 import * as Admin from "../src/Admin.ts";
 import * as AdminEvents from "../src/AdminEvents.ts";
 import * as ImpersonationRecords from "../src/ImpersonationRecords.ts";
-import { TestAuth } from "@awthaq/test";
+import { TestAuth, TestEvents } from "@awthaq/test";
 
 const buildLayerWith = (config: Partial<Admin.AdminConfigShape>) =>
   TestAuth.layer(Auth.make([Admin.Admin]), { services: Admin.config(config) });
@@ -104,16 +101,8 @@ describe("Admin", () => {
       Effect.gen(function* () {
         const { adminId } = yield* seedUsers;
         const admin = yield* Admin.Admin;
-        const events = yield* AuthEvents.AuthEvents;
 
-        const seen = yield* Effect.forkChild(
-          events.stream.pipe(
-            Stream.filter(AuthEvents.is("auth.admin.impersonationDenied")),
-            Stream.take(1),
-            Stream.runCollect,
-          ),
-          { startImmediately: true },
-        );
+        const recording = yield* TestEvents.record(AuthEvents.is("auth.admin.impersonationDenied"));
 
         const caller = asCaller({ id: adminId, sessionId: "admin-session" });
         const failure = yield* admin
@@ -124,9 +113,8 @@ describe("Admin", () => {
         // Prove the denied event genuinely never fires, rather than merely
         // asserting nothing was captured because the fiber never got a turn.
         yield* TestClock.adjust(Duration.millis(10));
-        assert.isUndefined(seen.pollUnsafe());
-        yield* Fiber.interrupt(seen);
-      }).pipe(TestAuth.withoutRequest, Effect.provide(buildLayer(deny))),
+        yield* recording.refute("auth.admin.impersonationDenied");
+      }).pipe(Effect.scoped, TestAuth.withoutRequest, Effect.provide(buildLayer(deny))),
   );
 
   it.effect(
@@ -282,16 +270,10 @@ describe("Admin", () => {
       Effect.gen(function* () {
         const { adminId } = yield* seedUsers;
         const admin = yield* Admin.Admin;
-        const events = yield* AuthEvents.AuthEvents;
         const sessions = yield* Sessions.Sessions;
         const records = yield* ImpersonationRecords.ImpersonationRecords;
-        const seen = yield* Effect.forkChild(
-          events.stream.pipe(
-            Stream.filter((event) => event._tag.startsWith("auth.admin.impersonation")),
-            Stream.take(1),
-            Stream.runCollect,
-          ),
-          { startImmediately: true },
+        const recording = yield* TestEvents.record((event) =>
+          event._tag.startsWith("auth.admin.impersonation"),
         );
         const caller = asCaller({ id: adminId, sessionId: "admin-session" });
         const ghost = Users.UserId("ghost-user");
@@ -303,39 +285,24 @@ describe("Admin", () => {
         assert.strictEqual((yield* sessions.list(ghost)).length, 0);
         assert.strictEqual((yield* records.list()).items.length, 0);
         yield* TestClock.adjust(Duration.millis(10));
-        assert.isUndefined(seen.pollUnsafe());
-        yield* Fiber.interrupt(seen);
-      }).pipe(TestAuth.withoutRequest, Effect.provide(buildLayer(allow))),
+        yield* recording.refute(() => true);
+      }).pipe(Effect.scoped, TestAuth.withoutRequest, Effect.provide(buildLayer(allow))),
   );
 
-  /** Collects every `impersonationStopped` event published from now on (the fork is registered before it returns). */
+  /** Records every `impersonationStopped` event published from now on (the recording registers before it returns). */
   const collectStopped = Effect.gen(function* () {
-    const events = yield* AuthEvents.AuthEvents;
-    const seen = yield* Ref.make<
-      ReadonlyArray<{
-        sessionId: string;
-        endedBy: string;
-        adminUserId: string;
-        targetUserId: string;
-      }>
-    >([]);
-    yield* events.stream.pipe(
-      Stream.filter(AuthEvents.is(AdminEvents.AdminImpersonationStoppedEvent)),
-      Stream.runForEach((event) =>
-        Ref.update(seen, (all) => [
-          ...all,
-          {
-            sessionId: event.sessionId,
-            endedBy: event.endedBy,
-            // IDS-006: both parties, so a consumer need not join the audit rows.
-            adminUserId: event.adminUserId,
-            targetUserId: event.targetUserId,
-          },
-        ]),
-      ),
-      Effect.forkScoped({ startImmediately: true }),
+    const recording = yield* TestEvents.record(
+      AuthEvents.is(AdminEvents.AdminImpersonationStoppedEvent),
     );
-    return seen;
+    return Effect.map(recording.events, (all) =>
+      all.map((event) => ({
+        sessionId: event.sessionId,
+        endedBy: event.endedBy,
+        // IDS-006: both parties, so a consumer need not join the audit rows.
+        adminUserId: event.adminUserId,
+        targetUserId: event.targetUserId,
+      })),
+    );
   });
 
   it.effect(
@@ -367,7 +334,7 @@ describe("Admin", () => {
         // A further read must not re-close or re-announce it.
         yield* admin.list(caller);
         yield* TestClock.adjust(Duration.millis(10));
-        assert.deepStrictEqual(yield* Ref.get(seen), [
+        assert.deepStrictEqual(yield* seen, [
           {
             sessionId: issued.session.id,
             endedBy: "expired",
@@ -400,7 +367,7 @@ describe("Admin", () => {
       assert.isTrue(Option.isSome(row));
       if (Option.isSome(row)) assert.deepStrictEqual(row.value.endedBy, Option.some("expired"));
       yield* TestClock.adjust(Duration.millis(10));
-      assert.strictEqual((yield* Ref.get(seen)).length, 1);
+      assert.strictEqual((yield* seen).length, 1);
     }).pipe(Effect.scoped, TestAuth.withoutRequest, Effect.provide(buildLayer(allow))),
   );
 

@@ -23,7 +23,6 @@ describe("Auth.make([Organization])", () => {
           "organization_role",
           "organization_active_context",
           "organization_oauth_connection",
-          "organization_oauth_connection_domain",
           "organization_domain_owner",
           "organization_domain_claim",
         ],
@@ -37,7 +36,6 @@ describe("Auth.make([Organization])", () => {
           organization_role: AuthPlugin.Table.keyed("organizationId"),
           organization_active_context: AuthPlugin.Table.derived("sessions", "sessionId"),
           organization_oauth_connection: AuthPlugin.Table.keyed("organizationId"),
-          organization_oauth_connection_domain: AuthPlugin.Table.keyed("organizationId"),
           organization_domain_owner: AuthPlugin.Table.keyed("organizationId"),
           organization_domain_claim: AuthPlugin.Table.keyed("organizationId"),
         },
@@ -47,7 +45,7 @@ describe("Auth.make([Organization])", () => {
     ]);
   });
 
-  it("exposes its nine system modules, in the manifest and without building a layer (ADR-EA-040)", () => {
+  it("exposes its ten system modules, in the manifest and without building a layer (ADR-EA-040)", () => {
     const auth = Auth.make([Organization.Organization]);
     assert.deepStrictEqual(
       auth.manifest.exposes.map((exposed) => [exposed.plugin, exposed.key]),
@@ -61,6 +59,7 @@ describe("Auth.make([Organization])", () => {
         "Authority",
         "Deletion",
         "ConnectionLifecycle",
+        "LiveGate",
       ].map((name) => ["organization", `awthaq/plugin/organization/${name}`]),
     );
   });

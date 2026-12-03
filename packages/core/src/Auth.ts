@@ -19,7 +19,7 @@ import * as HttpApi from "effect/http-api/HttpApi";
 import * as HttpApiGroup from "effect/http-api/HttpApiGroup";
 import * as OpenApi from "effect/http-api/OpenApi";
 import type * as SqlClient from "effect/sql/SqlClient";
-import { CoreTables, type SealedColumn, TenantScope, type TenantScoped } from "@awthaq/sql";
+import { type SealedColumn, TenancyCatalogue, type TenantScoped } from "@awthaq/sql";
 import * as AuthEventSchemas from "./AuthEventSchemas.ts";
 import * as AuthPlugin from "./AuthPlugin.ts";
 import * as EventDefinition from "./EventDefinition.ts";
@@ -661,10 +661,10 @@ export interface Built<
   readonly migrations: Migrations;
   readonly manifest: Manifest;
   /**
-   * Plan 05: every plugin table with its declared tenancy, in plugin order. Pass it to
+   * Plan 05: every plugin table with its declared tenancy, in link order. Pass it to
    * `TenantScope.enableRls({ plugins: auth.tenancy })` to cover the plugin tables.
    */
-  readonly tenancy: ReadonlyArray<TenantScope.DeclaredTable>;
+  readonly tenancy: ReadonlyArray<TenancyCatalogue.DeclaredTable>;
   /**
    * Plan 17: every sealed column the plugins declare, in plugin order. Hand it to the post-rotation sweep so it
    * cannot forget one (a TOTP secret is `orDie` once its key is dropped):
@@ -774,20 +774,6 @@ const checkTableDependencies = (plugins: ReadonlyArray<AuthPlugin.Any>): void =>
   }
 };
 
-const IDENTIFIER = /^[A-Za-z_][A-Za-z0-9_]*$/;
-
-/** Plan 05: every plugin table's declaration, in plugin order. */
-const declaredTenancy = (
-  order: ReadonlyArray<AuthPlugin.Any>,
-): ReadonlyArray<TenantScope.DeclaredTable> =>
-  order.flatMap((plugin) =>
-    Object.entries(plugin.tenancy ?? {}).map(([table, declaration]) => ({
-      plugin: plugin.id,
-      table,
-      tenancy: declaration.tenancy,
-    })),
-  );
-
 /** Plan 17: every plugin's sealed columns, in plugin order. */
 const declaredSealedColumns = (
   order: ReadonlyArray<AuthPlugin.Any>,
@@ -833,75 +819,16 @@ const checkMigrationNames = (order: ReadonlyArray<AuthPlugin.Any>): void => {
   }
 };
 
-/** BEH-EA-328: refuses a malformed tenancy declaration. */
+/** BEH-EA-328: refuses a malformed tenancy declaration (the catalogue derives the violations; this throws the first). */
 const checkTenancy = (order: ReadonlyArray<AuthPlugin.Any>): void => {
-  const declared = declaredTenancy(order);
-  const invalid = (
-    entry: TenantScope.DeclaredTable,
-    cause: TenancyDeclarationInvalid["cause"],
-    detail: string,
-  ) =>
-    new TenancyDeclarationInvalid({
-      pluginId: entry.plugin,
-      table: entry.table,
-      cause,
-      message: `awthaq: plugin "${entry.plugin}" table "${entry.table}": ${detail}`,
+  const first = TenancyCatalogue.violations(order)[0];
+  if (first !== undefined) {
+    throw new TenancyDeclarationInvalid({
+      pluginId: first.plugin,
+      table: first.table,
+      cause: first.cause,
+      message: `awthaq: plugin "${first.plugin}" table "${first.table}": ${first.detail}`,
     });
-  const identifiersOf = (entry: TenantScope.DeclaredTable): ReadonlyArray<string> => {
-    const tenancy = entry.tenancy;
-    switch (tenancy._tag) {
-      case "Partitioned":
-      case "Keyed":
-        return [entry.table, tenancy.column];
-      case "Derived":
-        return [entry.table, tenancy.parent, tenancy.via, tenancy.parentKey];
-      case "Global":
-        // Never reaches DDL (RLS skips Global tables), so a plugin id with a dot is not refused.
-        return [];
-    }
-  };
-  for (const entry of declared) {
-    const bad = identifiersOf(entry).find((name) => !IDENTIFIER.test(name));
-    if (bad !== undefined) {
-      throw invalid(entry, "Identifier", `"${bad}" is not a plain SQL identifier`);
-    }
-  }
-  for (const entry of declared) {
-    const tenancy = entry.tenancy;
-    if (tenancy._tag !== "Derived") continue;
-    const plugin = order.find((candidate) => candidate.id === entry.plugin);
-    const visible = new Set<string>([
-      entry.plugin,
-      ...(plugin?.dependsOn ?? []).map((dep) => dep.id),
-    ]);
-    const parent = declared.find(
-      (candidate) => candidate.table === tenancy.parent && visible.has(candidate.plugin),
-    );
-    if (parent === undefined) {
-      if (CoreTables.isStamped(tenancy.parent)) continue;
-      throw invalid(
-        entry,
-        "UnknownParent",
-        `its parent "${tenancy.parent}" is not a table of this plugin, of a plugin in its dependsOn, or a tenant-stamped core table`,
-      );
-    }
-    if (parent.tenancy._tag === "Global") {
-      throw invalid(entry, "GlobalParent", `its parent "${tenancy.parent}" is declared Global`);
-    }
-  }
-  for (const entry of declared) {
-    const seen = new Set<string>([entry.table]);
-    let current = entry.tenancy;
-    while (current._tag === "Derived") {
-      const parentName = current.parent;
-      if (seen.has(parentName)) {
-        throw invalid(entry, "Cycle", `its Derived chain loops back through "${parentName}"`);
-      }
-      seen.add(parentName);
-      const next = declared.find((candidate) => candidate.table === parentName);
-      if (next === undefined) break;
-      current = next.tenancy;
-    }
   }
 };
 
@@ -1309,7 +1236,7 @@ export function make(
     layer: composeLayer(order),
     migrations: renumberMigrations(order),
     manifest: buildManifest(order, events.manifest),
-    tenancy: declaredTenancy(order),
+    tenancy: TenancyCatalogue.declared(order),
     sealedColumns: declaredSealedColumns(order),
     userFields: composeUserFields(order),
     userFieldsLayer: UserFields.layer(composeUserFields(order)),

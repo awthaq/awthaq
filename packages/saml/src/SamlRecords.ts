@@ -2,16 +2,15 @@
 //
 // spec/models/10-saml.md ("`saml_connection`"), BEH-EA-241/244: this plugin's own persistence, owned here so no SAML
 // concept leaks into the core schema, built like every plugin's `*Records.ts`: directly against `SqlSchema`, one
-// `layerMemory` and one `layerSql` behind one contract suite. Four tables:
+// `layerMemory` and one `layerSql` behind one contract suite. Three tables:
 //
 // - `saml_connection` — one organization's own identity provider: the IdP's entity id, its SSO URL, and its
 //   *trust set* (`idpCertificates`: PEM + fingerprint + notBefore/notAfter per certificate, so a key rotation
 //   overlaps: publish the next certificate ahead of its use, retire the old one after). BEH-EA-314..309 add whether
 //   AuthnRequests are signed, the IdP's single-logout endpoint, the metadata URL it was imported from and the role
 //   mapping (rules, ceiling, defaults).
-// - `saml_connection_domain` — the email domains that route to a connection, UNIQUE across all connections (a
-//   domain routes to exactly one, like `OrganizationConnectionStore.discover` does for OIDC), so home-realm
-//   discovery ("ada@acme.example" -> Acme's IdP) is one indexed lookup and a domain cannot be claimed twice.
+//   A connection's email domains are not stored here: they are claims in `@awthaq/organization`, read through
+//   `OrganizationConnectionLifecycle` (ADR-EA-040).
 // - `saml_sp_key` — the service provider's own signing keys, per connection (BEH-EA-314): the certificate (public) and
 //   the private key a `SealedColumn` (plan 05, ADR-EA-019 decision 6: sealed under `saml_sp_key:<id>:privateKey`, re-sealed
 //   on read; a database read discloses nothing that signs). Several rows are a rotation overlap: the newest signs, every unexpired certificate is published.
@@ -19,13 +18,20 @@
 //   them by (BEH-EA-315): what a Single Logout request from the IdP has to find.
 
 import { type Encryption, Keyset, SqlTransaction } from "@awthaq/ports";
-import { Models as SqlModels, SealedColumn, StoreFailure, TenantScoped } from "@awthaq/sql";
+import {
+  KeysetSql,
+  Models as SqlModels,
+  SealedColumn,
+  StoreFailure,
+  TenantScoped,
+} from "@awthaq/sql";
 import * as Context from "effect/Context";
 import * as Data from "effect/Data";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
+import * as Ord from "effect/Order";
 import type * as Redacted from "effect/Redacted";
 import * as Ref from "effect/Ref";
 import * as Result from "effect/Result";
@@ -75,8 +81,6 @@ export interface ConnectionRecord {
   /** The IdP's single sign-on URL (HTTP-Redirect binding). */
   readonly ssoUrl: string;
   readonly idpCertificates: ReadonlyArray<IdpCertificate>;
-  /** Lower-case email domains that route here. */
-  readonly emailDomains: ReadonlyArray<string>;
   /**
    * BEH-EA-245's "explicit linking policy", per connection: when `true`, a first sign-in through this connection may
    * link to an existing local account with the asserted email, but only if that account's own address is already
@@ -141,7 +145,7 @@ export class SamlRecordNotFound extends Data.TaggedError("SamlRecordNotFound")<{
   readonly id: string;
 }> {}
 
-/** An email domain is already routed to another connection. */
+/** An email domain is already routed to another connection (built by the SAML descriptor; the records never fail with it). */
 export class SamlDomainTaken extends Data.TaggedError("SamlDomainTaken")<{
   readonly domain: string;
 }> {}
@@ -153,7 +157,6 @@ export interface NewConnection {
   readonly idpEntityId: string;
   readonly ssoUrl: string;
   readonly idpCertificates: ReadonlyArray<IdpCertificate>;
-  readonly emailDomains: ReadonlyArray<string>;
   readonly trustsEmail: boolean;
   readonly authnRequestsSigned?: boolean | undefined;
   readonly sloUrl?: string | undefined;
@@ -167,7 +170,6 @@ export interface ConnectionPatch {
   readonly idpEntityId?: string | undefined;
   readonly ssoUrl?: string | undefined;
   readonly idpCertificates?: ReadonlyArray<IdpCertificate> | undefined;
-  readonly emailDomains?: ReadonlyArray<string> | undefined;
   readonly trustsEmail?: boolean | undefined;
   readonly authnRequestsSigned?: boolean | undefined;
   /** `null` removes the single-logout endpoint. */
@@ -178,13 +180,12 @@ export interface ConnectionPatch {
   readonly roleMapping?: RoleMapping | undefined;
 }
 
-/** A patch that leaves the connection's email domains alone, so it cannot meet a taken one. */
-export type RefreshPatch = Omit<ConnectionPatch, "emailDomains">;
+export type RefreshPatch = ConnectionPatch;
 
 export interface SamlRecordsShape {
   readonly create: (
     input: NewConnection,
-  ) => Effect.Effect<ConnectionRecord, SamlDomainTaken | StoreFailure.StoreUnavailable>;
+  ) => Effect.Effect<ConnectionRecord, StoreFailure.StoreUnavailable>;
   /**
    * A connection by its own id: how a protocol message (an ACS response, a logout request, SP metadata) names it before
    * any tenant is known, so the lookup presents a witness.
@@ -197,27 +198,19 @@ export interface SamlRecordsShape {
   readonly listByOrganization: (
     organizationId: string,
   ) => Effect.Effect<ReadonlyArray<ConnectionRecord>, StoreFailure.StoreUnavailable>;
-  /** The connection an email domain routes to, if any: home-realm discovery crosses organizations, so it presents a witness. */
-  readonly findByDomain: (
-    grant: TenantScoped.CrossTenant,
-    domain: string,
-  ) => Effect.Effect<Option.Option<ConnectionRecord>, StoreFailure.StoreUnavailable>;
-  /** Fields left out are unchanged; `emailDomains`, when given, replaces the whole set. */
+  /** Fields left out are unchanged. */
   readonly update: (
     organizationId: string,
     id: string,
     patch: ConnectionPatch,
-  ) => Effect.Effect<
-    ConnectionRecord,
-    SamlRecordNotFound | SamlDomainTaken | StoreFailure.StoreUnavailable
-  >;
-  /** `update` for a patch that names no email domains: the same row write, and no taken-domain outcome to report. */
+  ) => Effect.Effect<ConnectionRecord, SamlRecordNotFound | StoreFailure.StoreUnavailable>;
+  /** The same row write as `update`, named for a metadata refresh. */
   readonly refresh: (
     organizationId: string,
     id: string,
     patch: RefreshPatch,
   ) => Effect.Effect<ConnectionRecord, SamlRecordNotFound | StoreFailure.StoreUnavailable>;
-  /** Removes the connection with its domains, SP keys and session rows. */
+  /** Removes the connection with its SP keys and session rows. */
   readonly remove: (
     organizationId: string,
     id: string,
@@ -258,29 +251,65 @@ export class SamlRecords extends Context.Service<SamlRecords, SamlRecordsShape>(
 
 const notFound = (id: string): SamlRecordNotFound => new SamlRecordNotFound({ id });
 
-/** Plan 24 R5: a connection's email domains, as both adapters answer them, ascending. */
-const sortedDomains = (domains: ReadonlyArray<string>): ReadonlyArray<string> =>
-  [...domains].sort();
-
-const byCreation = (rows: ReadonlyArray<ConnectionRecord>): ReadonlyArray<ConnectionRecord> =>
-  [...rows].sort(
-    Keyset.chronological({
-      createdAt: (row: ConnectionRecord) => row.createdAt,
-      id: (row) => row.id,
+/** The one order `listByOrganization` answers in on every adapter: `(createdAt, id)` ascending, `id` by code unit. */
+export const connectionOrder: Keyset.Order<ConnectionRecord> = {
+  keys: [
+    Keyset.key({
+      column: "createdAt",
       direction: "asc",
+      order: DateTime.Order,
+      row: (record) => record.createdAt,
     }),
-  );
+    Keyset.key({
+      column: "id",
+      direction: "asc",
+      text: "canonical",
+      order: Ord.String,
+      row: (record) => record.id,
+    }),
+  ],
+};
 
-const newestFirst = <A extends { readonly createdAt: DateTime.Utc; readonly id: string }>(
-  rows: ReadonlyArray<A>,
-): ReadonlyArray<A> =>
-  [...rows].sort(
-    Keyset.chronological({
-      createdAt: (row: A) => row.createdAt,
-      id: (row) => row.id,
+/** The one order `listSpKeys` answers in on every adapter: newest first, `(createdAt, id)` descending, `id` by code unit. */
+export const spKeyOrder: Keyset.Order<SpKeyRecord> = {
+  keys: [
+    Keyset.key({
+      column: "createdAt",
       direction: "desc",
+      order: DateTime.Order,
+      row: (record) => record.createdAt,
     }),
-  );
+    Keyset.key({
+      column: "id",
+      direction: "desc",
+      text: "canonical",
+      order: Ord.String,
+      row: (record) => record.id,
+    }),
+  ],
+};
+
+/**
+ * The one order `findSessions` answers in on every adapter: `(createdAt, sessionId)` ascending. The session id is a
+ * UUIDv7 minted by core's `Sessions`, a lowercase hex string, so its code-unit order is the database's: `canonical`.
+ */
+export const sessionOrder: Keyset.Order<SamlSessionRecord> = {
+  keys: [
+    Keyset.key({
+      column: "createdAt",
+      direction: "asc",
+      order: DateTime.Order,
+      row: (record) => record.createdAt,
+    }),
+    Keyset.key({
+      column: "sessionId",
+      direction: "asc",
+      text: "canonical",
+      order: Ord.String,
+      row: (record) => record.sessionId,
+    }),
+  ],
+};
 
 const applyPatch = (
   existing: ConnectionRecord,
@@ -292,7 +321,6 @@ const applyPatch = (
   ...(patch.idpEntityId === undefined ? {} : { idpEntityId: patch.idpEntityId }),
   ...(patch.ssoUrl === undefined ? {} : { ssoUrl: patch.ssoUrl }),
   ...(patch.idpCertificates === undefined ? {} : { idpCertificates: patch.idpCertificates }),
-  ...(patch.emailDomains === undefined ? {} : { emailDomains: sortedDomains(patch.emailDomains) }),
   ...(patch.trustsEmail === undefined ? {} : { trustsEmail: patch.trustsEmail }),
   ...(patch.authnRequestsSigned === undefined
     ? {}
@@ -357,16 +385,6 @@ export const layerMemory: Layer.Layer<SamlRecords | MemoryEnvelopes, never, Encr
         privateKey: privateKeys.sealed(row.id, row.privateKey),
       });
 
-      /** The first domain in `domains` that another connection already holds. */
-      const takenDomain = (
-        rows: ReadonlyArray<ConnectionRecord>,
-        domains: ReadonlyArray<string>,
-        exceptId: string,
-      ) =>
-        domains.find((domain) =>
-          rows.some((row) => row.id !== exceptId && row.emailDomains.includes(domain)),
-        );
-
       const create: SamlRecordsShape["create"] = (input) =>
         Effect.gen(function* () {
           const now = yield* DateTime.now;
@@ -377,7 +395,6 @@ export const layerMemory: Layer.Layer<SamlRecords | MemoryEnvelopes, never, Encr
             idpEntityId: input.idpEntityId,
             ssoUrl: input.ssoUrl,
             idpCertificates: input.idpCertificates,
-            emailDomains: sortedDomains(input.emailDomains),
             trustsEmail: input.trustsEmail,
             authnRequestsSigned: input.authnRequestsSigned ?? false,
             sloUrl: Option.fromNullishOr(input.sloUrl),
@@ -387,19 +404,8 @@ export const layerMemory: Layer.Layer<SamlRecords | MemoryEnvelopes, never, Encr
             createdAt: now,
             updatedAt: now,
           };
-          const outcome = yield* Ref.modify(
-            state,
-            (s): readonly [Result.Result<ConnectionRecord, SamlDomainTaken>, MemoryState] => {
-              const taken = takenDomain(s.connections, input.emailDomains, input.id);
-              if (taken !== undefined)
-                return [Result.fail(new SamlDomainTaken({ domain: taken })), s] as const;
-              return [
-                Result.succeed(record),
-                { ...s, connections: [...s.connections, record] },
-              ] as const;
-            },
-          );
-          return yield* Effect.fromResult(outcome);
+          yield* Ref.update(state, (s) => ({ ...s, connections: [...s.connections, record] }));
+          return record;
         });
 
       const update: SamlRecordsShape["update"] = (organizationId, id, patch) =>
@@ -407,19 +413,11 @@ export const layerMemory: Layer.Layer<SamlRecords | MemoryEnvelopes, never, Encr
           const now = yield* DateTime.now;
           const outcome = yield* Ref.modify(
             state,
-            (
-              s,
-            ): readonly [
-              Result.Result<ConnectionRecord, SamlRecordNotFound | SamlDomainTaken>,
-              MemoryState,
-            ] => {
+            (s): readonly [Result.Result<ConnectionRecord, SamlRecordNotFound>, MemoryState] => {
               const existing = s.connections.find(
                 (row) => row.id === id && row.organizationId === organizationId,
               );
               if (existing === undefined) return [Result.fail(notFound(id)), s] as const;
-              const taken = takenDomain(s.connections, patch.emailDomains ?? [], id);
-              if (taken !== undefined)
-                return [Result.fail(new SamlDomainTaken({ domain: taken })), s] as const;
               const updated = applyPatch(existing, patch, now);
               return [
                 Result.succeed(updated),
@@ -459,13 +457,10 @@ export const layerMemory: Layer.Layer<SamlRecords | MemoryEnvelopes, never, Encr
         listByOrganization: (organizationId) =>
           Ref.get(state).pipe(
             Effect.map((s) =>
-              byCreation(s.connections.filter((row) => row.organizationId === organizationId)),
-            ),
-          ),
-        findByDomain: (_grant, domain) =>
-          Ref.get(state).pipe(
-            Effect.map((s) =>
-              Option.fromNullishOr(s.connections.find((row) => row.emailDomains.includes(domain))),
+              Keyset.sorted(
+                connectionOrder,
+                s.connections.filter((row) => row.organizationId === organizationId),
+              ),
             ),
           ),
         update,
@@ -497,8 +492,9 @@ export const layerMemory: Layer.Layer<SamlRecords | MemoryEnvelopes, never, Encr
         listSpKeys: (connectionId) =>
           Ref.get(state).pipe(
             Effect.map((s) =>
-              newestFirst(s.keys.filter((row) => row.connectionId === connectionId)).map(
-                toKeyRecord,
+              Keyset.sorted(
+                spKeyOrder,
+                s.keys.filter((row) => row.connectionId === connectionId).map(toKeyRecord),
               ),
             ),
           ),
@@ -524,12 +520,15 @@ export const layerMemory: Layer.Layer<SamlRecords | MemoryEnvelopes, never, Encr
         findSessions: ({ connectionId, nameId, sessionIndex }) =>
           Ref.get(state).pipe(
             Effect.map((s) =>
-              s.sessions.filter(
-                (row) =>
-                  row.connectionId === connectionId &&
-                  row.nameId === nameId &&
-                  (sessionIndex === undefined ||
-                    Option.getOrNull(row.sessionIndex) === sessionIndex),
+              Keyset.sorted(
+                sessionOrder,
+                s.sessions.filter(
+                  (row) =>
+                    row.connectionId === connectionId &&
+                    row.nameId === nameId &&
+                    (sessionIndex === undefined ||
+                      Option.getOrNull(row.sessionIndex) === sessionIndex),
+                ),
               ),
             ),
           ),
@@ -651,19 +650,14 @@ export const layerSql: Layer.Layer<
     const ConnectionRow = makeConnectionRow(wire);
     const KeyRow = makeKeyRow(wire);
     const SessionRow = makeSessionRow(wire);
-    const DomainRow = Schema.Struct({ domain: Schema.String, connectionId: Schema.String });
 
-    const toRecord = (
-      row: typeof ConnectionRow.Type,
-      domains: ReadonlyArray<string>,
-    ): ConnectionRecord => ({
+    const toRecord = (row: typeof ConnectionRow.Type): ConnectionRecord => ({
       id: row.id,
       organizationId: row.organizationId,
       name: row.name,
       idpEntityId: row.idpEntityId,
       ssoUrl: row.ssoUrl,
       idpCertificates: row.idpCertificates,
-      emailDomains: domains,
       trustsEmail: row.trustsEmail,
       authnRequestsSigned: row.authnRequestsSigned,
       sloUrl: Option.fromNullOr(row.sloUrl),
@@ -693,21 +687,7 @@ export const layerSql: Layer.Layer<
       Request: Schema.String,
       Result: ConnectionRow,
       execute: (organizationId) =>
-        sql`SELECT * FROM saml_connection WHERE "organizationId" = ${organizationId} ORDER BY "createdAt", id`,
-    });
-    const connectionByDomain = SqlSchema.findOneOption({
-      Request: Schema.String,
-      Result: ConnectionRow,
-      execute: (domain) => sql`
-        SELECT c.* FROM saml_connection c
-        JOIN saml_connection_domain d ON d."connectionId" = c.id
-        WHERE d.domain = ${domain}`,
-    });
-    const domainsOf = SqlSchema.findAll({
-      Request: Schema.String,
-      Result: DomainRow,
-      execute: (connectionId) =>
-        sql`SELECT domain, "connectionId" FROM saml_connection_domain WHERE "connectionId" = ${connectionId} ORDER BY domain`,
+        sql`SELECT * FROM saml_connection WHERE "organizationId" = ${organizationId} ORDER BY ${KeysetSql.orderBy(connectionOrder)(sql)}`,
     });
     const writeMutable = SqlSchema.findOneOption({
       Request: Schema.Struct({
@@ -746,7 +726,7 @@ export const layerSql: Layer.Layer<
       Request: Schema.String,
       Result: KeyRow,
       execute: (connectionId) =>
-        sql`SELECT * FROM saml_sp_key WHERE "connectionId" = ${connectionId} ORDER BY "createdAt" DESC, id DESC`,
+        sql`SELECT * FROM saml_sp_key WHERE "connectionId" = ${connectionId} ORDER BY ${KeysetSql.orderBy(spKeyOrder)(sql)}`,
     });
     const sessionsOf = SqlSchema.findAll({
       Request: Schema.Struct({
@@ -757,7 +737,8 @@ export const layerSql: Layer.Layer<
       Result: SessionRow,
       execute: (r) => sql`
         SELECT * FROM saml_session WHERE "connectionId" = ${r.connectionId} AND "nameId" = ${r.nameId}
-          ${r.sessionIndex === null ? sql`` : sql`AND "sessionIndex" = ${r.sessionIndex}`}`,
+          ${r.sessionIndex === null ? sql`` : sql`AND "sessionIndex" = ${r.sessionIndex}`}
+          ORDER BY ${KeysetSql.orderBy(sessionOrder)(sql)}`,
     });
     const sessionById = SqlSchema.findOneOption({
       Request: Schema.String,
@@ -778,36 +759,6 @@ export const layerSql: Layer.Layer<
       createdAt: row.createdAt,
     });
 
-    const withDomains = (row: typeof ConnectionRow.Type) =>
-      domainsOf(row.id).pipe(
-        Effect.map((rows) =>
-          toRecord(
-            row,
-            rows.map((entry) => entry.domain),
-          ),
-        ),
-      );
-
-    /** Inserts each domain; a unique-index violation names the domain that is taken. */
-    const claimDomains = (connectionId: string, domains: ReadonlyArray<string>) =>
-      Effect.forEach(
-        domains,
-        (domain) =>
-          sql`INSERT INTO saml_connection_domain (domain, "connectionId") VALUES (${domain}, ${connectionId})`.pipe(
-            // The domain IS the key. Postgres reports a clash as a unique violation; SQLite and libSQL report it
-            // as a generic constraint error whose message says "UNIQUE constraint failed", which
-            // `isUniqueViolation` also accepts. Any other constraint failure is a store failure (ADR-EA-028).
-            // A plain predicate, not the refinement itself, so the other `SqlError`s stay in the error channel.
-            Effect.catchIf(
-              (error) => StoreFailure.isUniqueViolation(error),
-              () => Effect.fail(new SamlDomainTaken({ domain })),
-            ),
-          ),
-        { discard: true },
-      );
-
-    // Plan 25 ticket 22: the connection row and its domains in one transaction, so a taken domain rolls the
-    // row back instead of a compensating DELETE that a crash (or a concurrent read) could catch half-done.
     const create: SamlRecordsShape["create"] = (input) =>
       Effect.gen(function* () {
         const now = yield* DateTime.now;
@@ -827,15 +778,10 @@ export const layerSql: Layer.Layer<
           createdAt: now,
           updatedAt: now,
         });
-        // A taken domain fails the transaction: no half-created connection is left behind.
-        const domains = sortedDomains(input.emailDomains);
-        yield* claimDomains(input.id, domains);
-        return toRecord(row, domains);
-      }).pipe(SqlTransaction.transactional(sql), unavailable("create"));
+        return toRecord(row);
+      }).pipe(unavailable("create"));
 
-    // Plan 25 ticket 22: the row first (`UPDATE … WHERE id AND organization RETURNING *`, which locks it and
-    // finds a connection removed meanwhile), then the domain set, in one transaction: a taken domain rolls both
-    // back, and `remove` deletes in the same order, so an update racing a removal cannot deadlock on Postgres.
+    // One `UPDATE … WHERE id AND organization RETURNING *` finds a connection removed meanwhile.
     const rewriteRow = (organizationId: string, id: string, patch: RefreshPatch) =>
       Effect.gen(function* () {
         const current = yield* connectionById(id);
@@ -843,7 +789,7 @@ export const layerSql: Layer.Layer<
           return yield* Effect.fail(notFound(id));
         }
         const now = yield* DateTime.now;
-        const merged = applyPatch(toRecord(current.value, []), patch, now);
+        const merged = applyPatch(toRecord(current.value), patch, now);
         const row = yield* writeMutable({
           id,
           organizationId,
@@ -860,65 +806,37 @@ export const layerSql: Layer.Layer<
           updatedAt: now,
         });
         if (Option.isNone(row)) return yield* Effect.fail(notFound(id));
-        return row.value;
+        return toRecord(row.value);
       });
 
     const update: SamlRecordsShape["update"] = (organizationId, id, patch) =>
-      Effect.gen(function* () {
-        const row = yield* rewriteRow(organizationId, id, patch);
-        if (patch.emailDomains !== undefined) {
-          yield* sql`DELETE FROM saml_connection_domain WHERE "connectionId" = ${id}`;
-          yield* claimDomains(id, sortedDomains(patch.emailDomains));
-        }
-        return yield* withDomains(row);
-      }).pipe(SqlTransaction.transactional(sql), unavailable("update"));
+      rewriteRow(organizationId, id, patch).pipe(unavailable("update"));
 
     const refresh: SamlRecordsShape["refresh"] = (organizationId, id, patch) =>
-      rewriteRow(organizationId, id, patch).pipe(
-        Effect.flatMap(withDomains),
-        SqlTransaction.transactional(sql),
-        unavailable("refresh"),
-      );
+      rewriteRow(organizationId, id, patch).pipe(unavailable("refresh"));
 
     return {
       create,
       findById: (grant, id) =>
         connectionById(id).pipe(
-          Effect.flatMap(
-            Option.match({
-              onNone: () => Effect.succeedNone,
-              onSome: (row) => Effect.map(withDomains(row), Option.some),
-            }),
-          ),
+          Effect.map(Option.map(toRecord)),
           TenantScoped.liftOn(sql, grant),
           unavailable("findById"),
         ),
       listByOrganization: (organizationId) =>
         connectionsOf(organizationId).pipe(
-          Effect.flatMap((rows) => Effect.forEach(rows, withDomains)),
+          Effect.map((rows) => rows.map(toRecord)),
           unavailable("listByOrganization"),
-        ),
-      findByDomain: (grant, domain) =>
-        connectionByDomain(domain).pipe(
-          Effect.flatMap(
-            Option.match({
-              onNone: () => Effect.succeedNone,
-              onSome: (row) => Effect.map(withDomains(row), Option.some),
-            }),
-          ),
-          TenantScoped.liftOn(sql, grant),
-          unavailable("findByDomain"),
         ),
       update,
       refresh,
-      // Plan 25 ticket 22: the connection and everything under it in one transaction, the row first (the
-      // order `update` locks them in); a connection removed meanwhile is `SamlRecordNotFound`.
+      // Plan 25 ticket 22: the connection and everything under it in one transaction, the row first;
+      // a connection removed meanwhile is `SamlRecordNotFound`.
       remove: (organizationId, id) =>
         Effect.gen(function* () {
           const removed =
             yield* sql`DELETE FROM saml_connection WHERE id = ${id} AND "organizationId" = ${organizationId} RETURNING id`;
           if (removed.length === 0) return yield* Effect.fail(notFound(id));
-          yield* sql`DELETE FROM saml_connection_domain WHERE "connectionId" = ${id}`;
           yield* sql`DELETE FROM saml_sp_key WHERE "connectionId" = ${id}`;
           yield* sql`DELETE FROM saml_session WHERE "connectionId" = ${id}`;
         }).pipe(SqlTransaction.transactional(sql), unavailable("remove")),

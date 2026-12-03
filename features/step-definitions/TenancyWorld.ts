@@ -42,6 +42,7 @@ import {
   OrganizationDirectory,
   OrganizationHooks,
   OrganizationInvitations,
+  OrganizationLiveGate,
   OrganizationMembers,
   OrganizationQadi,
   TenantMiddleware,
@@ -294,6 +295,15 @@ const ActiveOrganizations = Layer.succeed(
   }),
 );
 
+/** The stub directory above holds no organization rows for the live gate to read, so the gate passes every write through. */
+const PassThroughGate = Layer.succeed(
+  OrganizationLiveGate.OrganizationLiveGate,
+  OrganizationLiveGate.OrganizationLiveGate.of({
+    child: () => (effect) => effect,
+    deletion: () => (effect) => effect,
+  }),
+);
+
 const buildConnectionStack = () =>
   Layer.mergeAll(OrganizationConnections.layerStore, OrganizationConnections.oauthConnections).pipe(
     Layer.provideMerge(OrganizationConnections.OrganizationConnections.layer),
@@ -301,7 +311,7 @@ const buildConnectionStack = () =>
     Layer.provideMerge(ConnectionRecords.layerMemory),
     Layer.provideMerge(DomainClaims.layerMemory),
     Layer.provideMerge(SqlTransaction.layerNoop),
-    Layer.provideMerge(ActiveOrganizations),
+    Layer.provideMerge(Layer.mergeAll(ActiveOrganizations, PassThroughGate)),
     Layer.provideMerge(TestAuth.memoryFoundation),
     Layer.provideMerge(EncryptionLive),
     Layer.provideMerge(NodeCrypto.layer),

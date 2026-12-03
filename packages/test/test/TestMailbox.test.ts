@@ -1,4 +1,4 @@
-// BEH-EA-359: the test mailbox records every mail and SMS, waits for a match by subscription under a real-clock
+// BEH-EA-354: the test mailbox records every mail and SMS, waits for a match by subscription under a real-clock
 // deadline (suites run under TestClock), refutes one within a real-time window, and reads a mailed secret.
 import { Mailer, SmsSender } from "@awthaq/ports";
 import { assert, describe, it } from "@effect/vitest";
@@ -25,7 +25,7 @@ const sendLater = (message: Mailer.MailMessage, ms: number) =>
     );
   });
 
-describe("TestMailbox (BEH-EA-359)", () => {
+describe("TestMailbox (BEH-EA-354)", () => {
   it.effect("waitFor returns a mail a detached fiber sends after real async work", () =>
     Effect.gen(function* () {
       const box = yield* TestMailbox.Mailbox;
@@ -44,6 +44,19 @@ describe("TestMailbox (BEH-EA-359)", () => {
       yield* mailer.send({ to: "c", template: "x" });
       assert.strictEqual((yield* box.mail.waitFor({ template: "x" }, { nth: 2 })).to, "c");
       assert.strictEqual((yield* box.mail.waitFor((m) => m.to === "b")).template, "y");
+    }).pipe(Effect.provide(TestMailbox.layer)),
+  );
+
+  it.effect("waitFor rejects an nth that is not a positive integer without waiting", () =>
+    Effect.gen(function* () {
+      const box = yield* TestMailbox.Mailbox;
+      for (const nth of [0, -1, 1.5, Number.NaN]) {
+        const exit = yield* Effect.exit(box.mail.waitFor({}, { nth, timeout: "5 seconds" }));
+        assert.isTrue(Exit.isFailure(exit));
+        const text = Exit.isFailure(exit) ? Cause.pretty(exit.cause) : "";
+        assert.include(text, `waitFor needs nth to be a positive integer, got ${nth}`);
+        assert.notInclude(text, "arrived in time");
+      }
     }).pipe(Effect.provide(TestMailbox.layer)),
   );
 

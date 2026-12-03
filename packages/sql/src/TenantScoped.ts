@@ -18,7 +18,7 @@ import * as Option from "effect/Option";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as Statement from "effect/sql/Statement";
 
-/** The transaction-local setting the RLS policies read (`TenantScope` re-exports it). */
+/** The transaction-local setting the RLS policies read and `TenantScope.withTenant` writes. */
 export const TENANT_SETTING = "awthaq.tenant_id";
 
 // ---- declarations (what a table is) -------------------------------------------------

@@ -1,10 +1,9 @@
 // Plan 25 ticket 22 (ADR-EA-041 decision 9): `SamlRecords`' contract, run on memory and SQL (Postgres under
-// `pnpm test:pg`) from `Contract.test.ts`, a fresh store per case, Organization's migrations first (Saml's own
-// backfill its domains into organization's claim tables, BEH-EA-317). BEH-EA-241: an email domain routes to exactly
-// one connection, a real database constraint. A connection and its domains are written and removed as one step
-// (one transaction, the connection row first), so a taken domain leaves nothing half-made and an update racing a
-// removal never brings a domain back. Plan 24 C10: `saveSession` is one upsert. R5: `emailDomains` ascending.
-// These cases replace `SamlRecords.test.ts`' bespoke suite, its constraint case and its tenant-isolation run.
+// `pnpm test:pg`) from `Contract.test.ts`, a fresh store per case, Organization's migrations first. A connection's
+// email domains are not stored here: they are claims in `@awthaq/organization` (BEH-EA-317, DOM-03), proven by the
+// `DomainClaims` contract and the lifecycle's `domain races`. A connection is removed with its SP keys and
+// sessions as one step, so an update racing a removal never brings it back. Plan 24 C10: `saveSession` is one
+// upsert. These cases replace `SamlRecords.test.ts`' bespoke suite and its tenant-isolation run.
 import { Tenant } from "@awthaq/ports";
 import { SealedColumn, TenantScoped } from "@awthaq/sql";
 import { RecordsContract, type TestAuth, TestSql } from "@awthaq/test";
@@ -52,18 +51,13 @@ const certificate = (who: typeof idp): SamlRecords.IdpCertificate => ({
   notAfter: NOT_AFTER,
 });
 
-const input = (
-  id: string,
-  organizationId: string,
-  domains: ReadonlyArray<string> = [],
-): SamlRecords.NewConnection => ({
+const input = (id: string, organizationId: string): SamlRecords.NewConnection => ({
   id,
   organizationId,
   name: `connection ${id}`,
   idpEntityId: `https://idp-${id}.example.com/metadata`,
   ssoUrl: `https://idp-${id}.example.com/sso`,
   idpCertificates: [certificate(idp)],
-  emailDomains: domains,
   trustsEmail: false,
 });
 
@@ -77,32 +71,26 @@ const spKey = (id: string, connectionId: string) => ({
   notAfter: NOT_AFTER,
 });
 
-const domainOwner = (domain: string) =>
-  Effect.flatMap(SamlRecords.SamlRecords, (records) =>
-    Effect.map(
-      records.findByDomain(grant, domain),
-      Option.map((row) => row.id),
-    ),
-  );
-
 const exists = (id: string) =>
   Effect.flatMap(SamlRecords.SamlRecords, (records) =>
     Effect.map(records.findById(grant, id), Option.isSome),
   );
+
+/** A UUIDv7-shaped id: what the services mint, so the canonical text key holds. */
+const uuid = (n: number) => `019a8f00-0000-7000-8000-00000000000${n}`;
 
 const sessionIds = (rows: ReadonlyArray<SamlRecords.SamlSessionRecord>) =>
   rows.map((row) => row.sessionId).toSorted();
 
 // ---- plan 05: tenant isolation, once, by the store ----------------------------------------------------
 //
-// `saml_connection` is Keyed by `organizationId`; the other three are Derived through it. One records interface
-// serves all four, so each case classifies every method: the ones that belong to another table are `derived`
+// `saml_connection` is Keyed by `organizationId`; the other two are Derived through it. One records interface
+// serves all three, so each case classifies every method: the ones that belong to another table are `derived`
 // and probed in that table's case.
 
 interface Row {
   readonly id: string;
   readonly organizationId: string;
-  readonly domain: string;
   readonly keyId: string;
   readonly sessionId: string;
 }
@@ -123,13 +111,12 @@ const insertRow = Effect.gen(function* () {
     Option.getOrElse(() => "platform-organization"),
   );
   const id = `isolation-${isolationCounter}`;
-  const domain = `isolation-${isolationCounter}.example`;
-  yield* records.create(input(id, organizationId, [domain]));
+  yield* records.create(input(id, organizationId));
   const keyId = `isolation-key-${isolationCounter}`;
   yield* records.saveSpKey(spKey(keyId, id));
   const sessionId = `isolation-session-${isolationCounter}`;
   yield* records.saveSession({ sessionId, connectionId: id, nameId: "ada", sessionIndex: "i1" });
-  return { id, organizationId, domain, keyId, sessionId } satisfies Row;
+  return { id, organizationId, keyId, sessionId } satisfies Row;
 });
 
 type Methods = TestAuth.TableCase<
@@ -146,7 +133,6 @@ const allElsewhere = (table: string): Methods => ({
   create: { insert: true },
   findById: derivedElsewhere(table),
   listByOrganization: derivedElsewhere(table),
-  findByDomain: derivedElsewhere(table),
   update: derivedElsewhere(table),
   refresh: derivedElsewhere(table),
   remove: derivedElsewhere(table),
@@ -172,17 +158,6 @@ const connectionMethods: Methods = {
         using((records) =>
           Effect.map(records.listByOrganization(orgOf(row, as)), (rows) =>
             rows.some((found) => found.id === row.id),
-          ),
-        ),
-    },
-  },
-  findByDomain: {
-    crossTenant: {
-      run: (row) =>
-        using((records) =>
-          Effect.map(
-            records.findByDomain(grant, row.domain),
-            (found) => Option.isSome(found) && found.value.id === row.id,
           ),
         ),
     },
@@ -266,16 +241,15 @@ const sessionMethods: Methods = {
 export const samlRecords = RecordsContract.suite(SamlRecords.SamlRecords, {
   operations: {
     create: {
-      atomic: [
+      write: [
         {
-          name: "a connection round-trips with its certificates, domains (ascending) and flag",
+          name: "a connection round-trips with its certificates and flag",
           run: Effect.gen(function* () {
             const records = yield* SamlRecords.SamlRecords;
             const created = yield* records.create({
-              ...input("c1", "org-1", ["acme.test", "acme.example"]),
+              ...input("c1", "org-1"),
               trustsEmail: true,
             });
-            assert.deepStrictEqual(created.emailDomains, ["acme.example", "acme.test"]);
             const found = Option.getOrThrow(yield* records.findById(grant, "c1"));
             assert.deepStrictEqual(found, created);
             assert.strictEqual(found.organizationId, "org-1");
@@ -296,23 +270,6 @@ export const samlRecords = RecordsContract.suite(SamlRecords.SamlRecords, {
               ],
             );
             assert.strictEqual(found.idpCertificates[0]?.pem, idp.cert);
-          }),
-        },
-        {
-          name: "BEH-EA-241: a domain cannot be claimed twice, and a refused create leaves no half-made connection",
-          run: Effect.gen(function* () {
-            const records = yield* SamlRecords.SamlRecords;
-            yield* records.create(input("c1", "org-1", ["acme.example"]));
-            const taken = yield* records
-              .create(input("c4", "org-2", ["fresh.example", "acme.example"]))
-              .pipe(Effect.flip);
-            assert.strictEqual(taken._tag, "SamlDomainTaken");
-            assert.strictEqual(
-              taken._tag === "SamlDomainTaken" ? taken.domain : "",
-              "acme.example",
-            );
-            assert.isFalse(yield* exists("c4"));
-            assert.isTrue(Option.isNone(yield* domainOwner("fresh.example")));
           }),
         },
         {
@@ -354,33 +311,6 @@ export const samlRecords = RecordsContract.suite(SamlRecords.SamlRecords, {
           }),
         },
       ],
-      race: [
-        {
-          name: "BEH-EA-241: 8 creates claiming one domain store exactly one connection; the losers leave nothing behind",
-          run: Effect.gen(function* () {
-            const records = yield* SamlRecords.SamlRecords;
-            const outcomes = yield* raced(
-              many((n) =>
-                records.create(input(`c${n}`, `org-${n}`, [`own-${n}.example`, "shared.example"])),
-              ),
-            );
-            assert.strictEqual(outcomes.filter(Exit.isSuccess).length, 1);
-            assert.deepStrictEqual(
-              outcomes.filter(Exit.isFailure).map(failedWith),
-              many(() => "SamlDomainTaken").slice(1),
-            );
-            const winner = outcomes.findIndex(Exit.isSuccess);
-            assert.deepStrictEqual(yield* domainOwner("shared.example"), Option.some(`c${winner}`));
-            for (const n of many((index) => index)) {
-              assert.strictEqual(yield* exists(`c${n}`), n === winner);
-              assert.strictEqual(
-                Option.isSome(yield* domainOwner(`own-${n}.example`)),
-                n === winner,
-              );
-            }
-          }),
-        },
-      ],
     },
     findById: {
       read: [
@@ -388,7 +318,7 @@ export const samlRecords = RecordsContract.suite(SamlRecords.SamlRecords, {
           name: "a connection by its own id, across organizations; None for an unknown id",
           run: Effect.gen(function* () {
             const records = yield* SamlRecords.SamlRecords;
-            yield* records.create(input("c1", "org-1", ["a.example"]));
+            yield* records.create(input("c1", "org-1"));
             assert.strictEqual(
               Option.getOrThrow(yield* records.findById(grant, "c1")).organizationId,
               "org-1",
@@ -399,51 +329,53 @@ export const samlRecords = RecordsContract.suite(SamlRecords.SamlRecords, {
       ],
     },
     listByOrganization: {
-      read: [
-        {
-          name: "per organization, oldest first",
-          run: Effect.gen(function* () {
-            const records = yield* SamlRecords.SamlRecords;
-            yield* records.create(input("c2", "org-1"));
-            yield* TestClock.adjust(Duration.millis(5));
-            yield* records.create(input("c1", "org-1"));
-            yield* records.create(input("c3", "org-2"));
-            assert.deepStrictEqual(
-              (yield* records.listByOrganization("org-1")).map((row) => row.id),
-              ["c2", "c1"],
-            );
-            assert.deepStrictEqual(yield* records.listByOrganization("org-none"), []);
-          }),
-        },
-      ],
-    },
-    findByDomain: {
-      read: [
-        {
-          name: "BEH-EA-241: a domain routes to exactly one connection, across organizations",
-          run: Effect.gen(function* () {
-            const records = yield* SamlRecords.SamlRecords;
-            yield* records.create(input("c1", "org-1", ["acme.example"]));
-            yield* records.create(input("c3", "org-2", ["other.example"]));
-            assert.deepStrictEqual(yield* domainOwner("acme.example"), Option.some("c1"));
-            assert.deepStrictEqual(yield* domainOwner("other.example"), Option.some("c3"));
-            assert.isTrue(Option.isNone(yield* domainOwner("nobody.example")));
-          }),
-        },
-      ],
+      list: {
+        order: SamlRecords.connectionOrder,
+        arrange: Effect.gen(function* () {
+          const records = yield* SamlRecords.SamlRecords;
+          // The tied pair goes in by descending id, so insertion order cannot pass for id order, and the later row
+          // holds the smallest id, so an order by id alone cannot pass.
+          const tiedSecond = yield* records.create(input(uuid(3), "org-1"));
+          const tiedFirst = yield* records.create(input(uuid(2), "org-1"));
+          yield* records.create(input(uuid(4), "org-2"));
+          yield* TestClock.adjust(Duration.millis(1));
+          const later = yield* records.create(input(uuid(1), "org-1"));
+          return {
+            groups: [[tiedFirst.id, tiedSecond.id], [later.id]],
+            listed: Effect.map(records.listByOrganization("org-1"), (rows) =>
+              rows.map((row) => row.id),
+            ),
+          };
+        }),
+        cases: [
+          {
+            name: "per organization, oldest first",
+            run: Effect.gen(function* () {
+              const records = yield* SamlRecords.SamlRecords;
+              yield* records.create(input("c2", "org-1"));
+              yield* TestClock.adjust(Duration.millis(5));
+              yield* records.create(input("c1", "org-1"));
+              yield* records.create(input("c3", "org-2"));
+              assert.deepStrictEqual(
+                (yield* records.listByOrganization("org-1")).map((row) => row.id),
+                ["c2", "c1"],
+              );
+              assert.deepStrictEqual(yield* records.listByOrganization("org-none"), []);
+            }),
+          },
+        ],
+      },
     },
     update: {
       atomic: [
         {
-          name: "changes only what is given; certificates are replaced whole; domains are replaced (ascending) and re-checked",
+          name: "changes only what is given; certificates are replaced whole",
           run: Effect.gen(function* () {
             const records = yield* SamlRecords.SamlRecords;
-            yield* records.create(input("c1", "org-1", ["a.example"]));
-            yield* records.create(input("c2", "org-1", ["b.example"]));
+            yield* records.create(input("c1", "org-1"));
             const renamed = yield* records.update("org-1", "c1", { name: "renamed" });
             assert.strictEqual(renamed.name, "renamed");
             assert.strictEqual(renamed.ssoUrl, "https://idp-c1.example.com/sso");
-            assert.deepStrictEqual(renamed.emailDomains, ["a.example"]);
             const rotated = yield* records.update("org-1", "c1", {
               idpCertificates: [certificate(idpNext)],
               trustsEmail: true,
@@ -453,20 +385,7 @@ export const samlRecords = RecordsContract.suite(SamlRecords.SamlRecords, {
               [idpNext.fingerprint],
             );
             assert.isTrue(rotated.trustsEmail);
-            const moved = yield* records.update("org-1", "c1", {
-              emailDomains: ["z.example", "c.example"],
-            });
-            assert.deepStrictEqual(moved.emailDomains, ["c.example", "z.example"]);
-            assert.isTrue(Option.isNone(yield* domainOwner("a.example")));
-            // A domain another connection holds is refused, and nothing of the update is kept.
-            const clash = yield* records
-              .update("org-1", "c1", { name: "lost", emailDomains: ["d.example", "b.example"] })
-              .pipe(Effect.flip);
-            assert.strictEqual(clash._tag, "SamlDomainTaken");
-            const kept = Option.getOrThrow(yield* records.findById(grant, "c1"));
-            assert.deepStrictEqual(kept.emailDomains, ["c.example", "z.example"]);
-            assert.strictEqual(kept.name, "renamed");
-            assert.isTrue(Option.isNone(yield* domainOwner("d.example")));
+            assert.strictEqual(rotated.name, "renamed");
           }),
         },
         {
@@ -520,44 +439,12 @@ export const samlRecords = RecordsContract.suite(SamlRecords.SamlRecords, {
       ],
       race: [
         {
-          name: "8 connections moving onto one domain: exactly one holds it, the others keep their own sets",
+          name: "updates racing the connection's removal never bring it back, and never fail otherwise",
           run: Effect.gen(function* () {
             const records = yield* SamlRecords.SamlRecords;
-            for (const n of many((index) => index)) {
-              yield* records.create(input(`c${n}`, "org-1", [`own-${n}.example`]));
-            }
-            const outcomes = yield* raced(
-              many((n) =>
-                records.update("org-1", `c${n}`, {
-                  emailDomains: ["shared.example", `next-${n}.example`],
-                }),
-              ),
-            );
-            assert.strictEqual(outcomes.filter(Exit.isSuccess).length, 1);
-            assert.deepStrictEqual(
-              outcomes.filter(Exit.isFailure).map(failedWith),
-              many(() => "SamlDomainTaken").slice(1),
-            );
-            const winner = outcomes.findIndex(Exit.isSuccess);
-            assert.deepStrictEqual(yield* domainOwner("shared.example"), Option.some(`c${winner}`));
-            for (const n of many((index) => index)) {
-              const stored = Option.getOrThrow(yield* records.findById(grant, `c${n}`));
-              assert.deepStrictEqual(
-                stored.emailDomains,
-                n === winner ? [`next-${n}.example`, "shared.example"] : [`own-${n}.example`],
-              );
-            }
-          }),
-        },
-        {
-          name: "updates racing the connection's removal never bring it or a domain back, and never fail otherwise",
-          run: Effect.gen(function* () {
-            const records = yield* SamlRecords.SamlRecords;
-            yield* records.create(input("c1", "org-1", ["a.example"]));
+            yield* records.create(input("c1", "org-1"));
             const outcomes = yield* raced([
-              ...many((n) =>
-                records.update("org-1", "c1", { emailDomains: [`moved-${n}.example`] }),
-              ),
+              ...many((n) => records.update("org-1", "c1", { name: `renamed-${n}` })),
               records.remove("org-1", "c1"),
             ]);
             for (const outcome of outcomes) {
@@ -565,12 +452,6 @@ export const samlRecords = RecordsContract.suite(SamlRecords.SamlRecords, {
               assert.isTrue(Exit.isSuccess(outcome) || failedWith(outcome) !== "");
             }
             assert.isFalse(yield* exists("c1"));
-            assert.isTrue(Option.isNone(yield* domainOwner("a.example")));
-            for (const n of many((index) => index)) {
-              assert.isTrue(Option.isNone(yield* domainOwner(`moved-${n}.example`)));
-            }
-            // Every domain is free again.
-            yield* records.create(input("c2", "org-2", ["a.example", "moved-0.example"]));
           }),
         },
       ],
@@ -578,10 +459,10 @@ export const samlRecords = RecordsContract.suite(SamlRecords.SamlRecords, {
     refresh: {
       atomic: [
         {
-          name: "rewrites what it names, keeps the domains, and an unknown or foreign connection is SamlRecordNotFound",
+          name: "rewrites what it names, and an unknown or foreign connection is SamlRecordNotFound",
           run: Effect.gen(function* () {
             const records = yield* SamlRecords.SamlRecords;
-            yield* records.create(input("c1", "org-1", ["b.example", "a.example"]));
+            yield* records.create(input("c1", "org-1"));
             const refreshed = yield* records.refresh("org-1", "c1", {
               ssoUrl: "https://idp-new.example.com/sso",
               idpCertificates: [certificate(idpNext)],
@@ -594,7 +475,6 @@ export const samlRecords = RecordsContract.suite(SamlRecords.SamlRecords, {
             );
             assert.isTrue(Option.isNone(refreshed.sloUrl));
             assert.strictEqual(refreshed.name, "connection c1");
-            assert.deepStrictEqual(refreshed.emailDomains, ["a.example", "b.example"]);
             const stored = Option.getOrThrow(yield* records.findById(grant, "c1"));
             assert.deepStrictEqual(stored, refreshed);
             const missing = yield* records
@@ -611,7 +491,7 @@ export const samlRecords = RecordsContract.suite(SamlRecords.SamlRecords, {
           name: "refreshes racing the connection's removal never bring it back, and never fail otherwise",
           run: Effect.gen(function* () {
             const records = yield* SamlRecords.SamlRecords;
-            yield* records.create(input("c1", "org-1", ["a.example"]));
+            yield* records.create(input("c1", "org-1"));
             const outcomes = yield* raced([
               ...many((n) => records.refresh("org-1", "c1", { name: `refreshed-${n}` })),
               records.remove("org-1", "c1"),
@@ -620,7 +500,6 @@ export const samlRecords = RecordsContract.suite(SamlRecords.SamlRecords, {
               assert.include(["", "SamlRecordNotFound"], failedWith(outcome));
             }
             assert.isFalse(yield* exists("c1"));
-            assert.isTrue(Option.isNone(yield* domainOwner("a.example")));
           }),
         },
       ],
@@ -628,10 +507,10 @@ export const samlRecords = RecordsContract.suite(SamlRecords.SamlRecords, {
     remove: {
       atomic: [
         {
-          name: "deletes the connection with its domains, SP keys and sessions; then SamlRecordNotFound",
+          name: "deletes the connection with its SP keys and sessions; then SamlRecordNotFound",
           run: Effect.gen(function* () {
             const records = yield* SamlRecords.SamlRecords;
-            yield* records.create(input("c1", "org-1", ["a.example"]));
+            yield* records.create(input("c1", "org-1"));
             yield* records.saveSpKey(spKey("k1", "c1"));
             yield* records.saveSpKey(spKey("k2", "other"));
             yield* records.saveSession({ sessionId: "s1", connectionId: "c1", nameId: "ada" });
@@ -640,12 +519,10 @@ export const samlRecords = RecordsContract.suite(SamlRecords.SamlRecords, {
             assert.strictEqual(foreign._tag, "SamlRecordNotFound");
             yield* records.remove("org-1", "c1");
             assert.isFalse(yield* exists("c1"));
-            assert.isTrue(Option.isNone(yield* domainOwner("a.example")));
             assert.deepStrictEqual(yield* records.listSpKeys("c1"), []);
             assert.strictEqual((yield* records.listSpKeys("other")).length, 1);
             assert.isTrue(Option.isNone(yield* records.findSession("s1")));
             assert.isTrue(Option.isSome(yield* records.findSession("s2")));
-            yield* records.create(input("c2", "org-2", ["a.example"]));
             assert.strictEqual(
               (yield* records.remove("org-1", "c1").pipe(Effect.flip))._tag,
               "SamlRecordNotFound",
@@ -658,7 +535,7 @@ export const samlRecords = RecordsContract.suite(SamlRecords.SamlRecords, {
           name: "8 concurrent removals: exactly one removes, the others are SamlRecordNotFound",
           run: Effect.gen(function* () {
             const records = yield* SamlRecords.SamlRecords;
-            yield* records.create(input("c1", "org-1", ["a.example", "b.example"]));
+            yield* records.create(input("c1", "org-1"));
             yield* records.saveSpKey(spKey("k1", "c1"));
             yield* records.saveSession({ sessionId: "s1", connectionId: "c1", nameId: "ada" });
             const outcomes = yield* raced(many(() => records.remove("org-1", "c1")));
@@ -668,7 +545,6 @@ export const samlRecords = RecordsContract.suite(SamlRecords.SamlRecords, {
               many(() => "SamlRecordNotFound").slice(1),
             );
             assert.isFalse(yield* exists("c1"));
-            assert.isTrue(Option.isNone(yield* domainOwner("b.example")));
             assert.deepStrictEqual(yield* records.listSpKeys("c1"), []);
             assert.isTrue(Option.isNone(yield* records.findSession("s1")));
           }),
@@ -692,37 +568,54 @@ export const samlRecords = RecordsContract.suite(SamlRecords.SamlRecords, {
       ],
     },
     listSpKeys: {
-      read: [
-        {
-          name: "SP signing keys are listed newest first per connection",
-          run: Effect.gen(function* () {
-            const records = yield* SamlRecords.SamlRecords;
-            yield* records.create(input("c1", "org-1"));
-            yield* records.saveSpKey(spKey("k1", "c1"));
-            yield* TestClock.adjust(Duration.seconds(1));
-            yield* records.saveSpKey(spKey("k2", "c1"));
-            yield* records.saveSpKey(spKey("k3", "other"));
-            const listed = yield* records.listSpKeys("c1");
-            assert.deepStrictEqual(
-              listed.map((row) => row.id),
-              ["k2", "k1"],
-            );
-            assert.strictEqual(
-              Redacted.value(
-                yield* SealedColumn.orDie(
-                  Option.getOrThrow(Option.fromNullishOr(listed[0])).privateKey.open,
+      list: {
+        order: SamlRecords.spKeyOrder,
+        arrange: Effect.gen(function* () {
+          const records = yield* SamlRecords.SamlRecords;
+          // The tied pair goes in by ascending id, so insertion order cannot pass for the descending tie, and the
+          // earlier key holds the largest id, so an order by id alone cannot pass.
+          const earlier = yield* records.saveSpKey(spKey(uuid(3), "c1"));
+          yield* TestClock.adjust(Duration.millis(1));
+          const tiedFirst = yield* records.saveSpKey(spKey(uuid(1), "c1"));
+          const tiedSecond = yield* records.saveSpKey(spKey(uuid(2), "c1"));
+          yield* records.saveSpKey(spKey(uuid(4), "other"));
+          return {
+            groups: [[earlier.id], [tiedFirst.id, tiedSecond.id]],
+            listed: Effect.map(records.listSpKeys("c1"), (rows) => rows.map((row) => row.id)),
+          };
+        }),
+        cases: [
+          {
+            name: "SP signing keys are listed newest first per connection",
+            run: Effect.gen(function* () {
+              const records = yield* SamlRecords.SamlRecords;
+              yield* records.create(input("c1", "org-1"));
+              yield* records.saveSpKey(spKey("k1", "c1"));
+              yield* TestClock.adjust(Duration.seconds(1));
+              yield* records.saveSpKey(spKey("k2", "c1"));
+              yield* records.saveSpKey(spKey("k3", "other"));
+              const listed = yield* records.listSpKeys("c1");
+              assert.deepStrictEqual(
+                listed.map((row) => row.id),
+                ["k2", "k1"],
+              );
+              assert.strictEqual(
+                Redacted.value(
+                  yield* SealedColumn.orDie(
+                    Option.getOrThrow(Option.fromNullishOr(listed[0])).privateKey.open,
+                  ),
                 ),
-              ),
-              "sealed-k2",
-            );
-            assert.strictEqual(
-              DateTime.toEpochMillis(listed[0]?.notAfter ?? NOT_BEFORE),
-              DateTime.toEpochMillis(NOT_AFTER),
-            );
-            assert.deepStrictEqual(yield* records.listSpKeys("nobody"), []);
-          }),
-        },
-      ],
+                "sealed-k2",
+              );
+              assert.strictEqual(
+                DateTime.toEpochMillis(listed[0]?.notAfter ?? NOT_BEFORE),
+                DateTime.toEpochMillis(NOT_AFTER),
+              );
+              assert.deepStrictEqual(yield* records.listSpKeys("nobody"), []);
+            }),
+          },
+        ],
+      },
     },
     saveSession: {
       atomic: [
@@ -781,51 +674,73 @@ export const samlRecords = RecordsContract.suite(SamlRecords.SamlRecords, {
       ],
     },
     findSessions: {
-      read: [
-        {
-          name: "BEH-EA-315: the sessions of one identity at one connection; with a SessionIndex, only that one",
-          run: Effect.gen(function* () {
-            const records = yield* SamlRecords.SamlRecords;
-            yield* records.saveSession({
-              sessionId: "s1",
-              connectionId: "c1",
-              nameId: "ada",
-              sessionIndex: "i1",
-            });
-            yield* records.saveSession({
-              sessionId: "s2",
-              connectionId: "c1",
-              nameId: "ada",
-              sessionIndex: "i2",
-            });
-            yield* records.saveSession({ sessionId: "s3", connectionId: "c1", nameId: "grace" });
-            yield* records.saveSession({
-              sessionId: "s4",
-              connectionId: "other",
-              nameId: "ada",
-              sessionIndex: "i1",
-            });
-            assert.deepStrictEqual(
-              sessionIds(yield* records.findSessions({ connectionId: "c1", nameId: "ada" })),
-              ["s1", "s2"],
-            );
-            assert.deepStrictEqual(
-              sessionIds(
-                yield* records.findSessions({
-                  connectionId: "c1",
-                  nameId: "ada",
-                  sessionIndex: "i2",
-                }),
-              ),
-              ["s2"],
-            );
-            assert.deepStrictEqual(
-              yield* records.findSessions({ connectionId: "c1", nameId: "nobody" }),
-              [],
-            );
-          }),
-        },
-      ],
+      list: {
+        order: SamlRecords.sessionOrder,
+        arrange: Effect.gen(function* () {
+          const records = yield* SamlRecords.SamlRecords;
+          const save = (sessionId: string, nameId: string, connectionId = "c1") =>
+            records.saveSession({ sessionId, connectionId, nameId });
+          // The tied pair goes in by descending id, so insertion order cannot pass for id order, and the later
+          // session holds the smallest id, so an order by id alone cannot pass.
+          yield* save(uuid(3), "ada");
+          yield* save(uuid(2), "ada");
+          yield* save(uuid(4), "grace");
+          yield* TestClock.adjust(Duration.millis(1));
+          yield* save(uuid(1), "ada");
+          return {
+            groups: [[uuid(2), uuid(3)], [uuid(1)]],
+            listed: Effect.map(
+              records.findSessions({ connectionId: "c1", nameId: "ada" }),
+              (rows) => rows.map((row) => row.sessionId),
+            ),
+          };
+        }),
+        cases: [
+          {
+            name: "BEH-EA-315: the sessions of one identity at one connection; with a SessionIndex, only that one",
+            run: Effect.gen(function* () {
+              const records = yield* SamlRecords.SamlRecords;
+              yield* records.saveSession({
+                sessionId: "s1",
+                connectionId: "c1",
+                nameId: "ada",
+                sessionIndex: "i1",
+              });
+              yield* records.saveSession({
+                sessionId: "s2",
+                connectionId: "c1",
+                nameId: "ada",
+                sessionIndex: "i2",
+              });
+              yield* records.saveSession({ sessionId: "s3", connectionId: "c1", nameId: "grace" });
+              yield* records.saveSession({
+                sessionId: "s4",
+                connectionId: "other",
+                nameId: "ada",
+                sessionIndex: "i1",
+              });
+              assert.deepStrictEqual(
+                sessionIds(yield* records.findSessions({ connectionId: "c1", nameId: "ada" })),
+                ["s1", "s2"],
+              );
+              assert.deepStrictEqual(
+                sessionIds(
+                  yield* records.findSessions({
+                    connectionId: "c1",
+                    nameId: "ada",
+                    sessionIndex: "i2",
+                  }),
+                ),
+                ["s2"],
+              );
+              assert.deepStrictEqual(
+                yield* records.findSessions({ connectionId: "c1", nameId: "nobody" }),
+                [],
+              );
+            }),
+          },
+        ],
+      },
     },
     findSession: {
       read: [
@@ -896,49 +811,10 @@ export const samlRecords = RecordsContract.suite(SamlRecords.SamlRecords, {
   },
   sql: [
     {
-      name: "plan 28: a domain insert refused by a constraint that is not unique is a store failure, and leaves no connection",
-      run: Effect.gen(function* () {
-        const records = yield* SamlRecords.SamlRecords;
-        yield* TestSql.injectFailure({
-          name: "saml_domain_refused",
-          table: "saml_connection_domain",
-          event: "INSERT",
-        });
-        const refused = yield* records
-          .create(input("c1", "org-1", ["acme.example"]))
-          .pipe(Effect.flip);
-        assert.strictEqual(refused._tag, "StoreUnavailable");
-        assert.strictEqual(
-          refused._tag === "StoreUnavailable" ? refused.operation : "",
-          "SamlRecords.create",
-        );
-        assert.isFalse(yield* exists("c1"));
-      }),
-    },
-    {
-      name: "a failure while replacing the domains rolls the whole update back",
-      run: Effect.gen(function* () {
-        const records = yield* SamlRecords.SamlRecords;
-        yield* records.create(input("c1", "org-1", ["a.example"]));
-        yield* TestSql.injectFailure({
-          name: "saml_domain_refused_on_update",
-          table: "saml_connection_domain",
-          event: "INSERT",
-        });
-        const refused = yield* records
-          .update("org-1", "c1", { name: "lost", emailDomains: ["b.example"] })
-          .pipe(Effect.flip);
-        assert.strictEqual(refused._tag, "StoreUnavailable");
-        const kept = Option.getOrThrow(yield* records.findById(grant, "c1"));
-        assert.strictEqual(kept.name, "connection c1");
-        assert.deepStrictEqual(kept.emailDomains, ["a.example"]);
-      }),
-    },
-    {
       name: "a failure deleting the SP keys rolls the connection's removal back",
       run: Effect.gen(function* () {
         const records = yield* SamlRecords.SamlRecords;
-        yield* records.create(input("c1", "org-1", ["a.example"]));
+        yield* records.create(input("c1", "org-1"));
         yield* records.saveSpKey(spKey("k1", "c1"));
         yield* TestSql.injectFailure({
           name: "saml_key_delete_refused",
@@ -948,16 +824,14 @@ export const samlRecords = RecordsContract.suite(SamlRecords.SamlRecords, {
         const refused = yield* records.remove("org-1", "c1").pipe(Effect.flip);
         assert.strictEqual(refused._tag, "StoreUnavailable");
         assert.isTrue(yield* exists("c1"));
-        assert.deepStrictEqual(yield* domainOwner("a.example"), Option.some("c1"));
         assert.strictEqual((yield* records.listSpKeys("c1")).length, 1);
       }),
     },
   ],
   tenancy: {
-    covers: ["saml_connection", "saml_connection_domain", "saml_sp_key", "saml_session"],
+    covers: ["saml_connection", "saml_sp_key", "saml_session"],
     cases: [
       { table: "saml_connection", insert: insertRow, methods: connectionMethods },
-      { table: "saml_connection_domain", insert: insertRow, methods: connectionMethods },
       { table: "saml_sp_key", insert: insertRow, methods: keyMethods },
       { table: "saml_session", insert: insertRow, methods: sessionMethods },
     ],

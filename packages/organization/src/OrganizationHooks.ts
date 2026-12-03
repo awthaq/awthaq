@@ -333,6 +333,13 @@ const TeamMemberRoleInput = Schema.Struct({
   ...TeamMemberInput.fields,
   role: Schema.Array(Schema.String),
 });
+/**
+ * Runs before a team member is added, on every path that adds one: `addMember`, `applyRoster` and the initial
+ * roster of `create`. During team create it runs once per initial member, after `BeforeCreateTeam` and
+ * before anything is written (and before the organization's live gate is taken): `teamId` is the id the team
+ * will get, the team cannot be read yet (a lookup by that id finds nothing), and a veto leaves nothing written
+ * on every backend. The payload is the same on every path.
+ */
 export class BeforeAddTeamMember extends HookPoint.veto<BeforeAddTeamMember>()(
   "organization.team.member.add.before",
   TeamMemberRoleInput,

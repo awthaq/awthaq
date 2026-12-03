@@ -18,8 +18,8 @@
 // Events and observe points run after the module's own transaction ends.
 
 import { AuthEvents, Errors, HookPoint, SecretHash, Users } from "@awthaq/core";
-import { Defects, Hmac, Mailer, SqlTransaction, Tenant } from "@awthaq/ports";
-import { TenantScoped } from "@awthaq/sql";
+import { Defects, Hmac, Mailer, Tenant } from "@awthaq/ports";
+import { StoreFailure, TenantScoped } from "@awthaq/sql";
 import * as Context from "effect/Context";
 import * as Digest from "effect/crypto/Digest";
 import * as SecureRandom from "effect/crypto/SecureRandom";
@@ -36,6 +36,7 @@ import * as OrganizationDirectory from "./OrganizationDirectory.ts";
 import * as OrganizationErrors from "./OrganizationErrors.ts";
 import * as OrganizationEvents from "./OrganizationEvents.ts";
 import * as OrganizationHooks from "./OrganizationHooks.ts";
+import * as OrganizationLiveGate from "./OrganizationLiveGate.ts";
 import * as PermissionEngine from "./PermissionEngine.ts";
 import * as TeamRecords from "./TeamRecords.ts";
 import { requireWithin } from "./internal/bound.ts";
@@ -188,7 +189,7 @@ export class OrganizationInvitations extends Context.Service<
       const authority = yield* OrganizationAuthority.OrganizationAuthority;
       const users = yield* Users.Users;
       const mailer = yield* Mailer.Mailer;
-      const sqlTransaction = yield* SqlTransaction.SqlTransaction;
+      const liveGate = yield* OrganizationLiveGate.OrganizationLiveGate;
       const random = yield* SecureRandom.SecureRandom;
       const hasher = yield* Digest.Digest;
       // EP-007 (ADR-EA-018): the configuration in force is decided per operation.
@@ -438,8 +439,11 @@ export class OrganizationInvitations extends Context.Service<
           }
 
           const minted = yield* mintToken;
-          const record = yield* invitations
-            .create(
+          // LIVE-01: only the record write sits under the gate; a gone or suspended organization in the lock
+          // answers what the early check answers.
+          const inGate = liveGate.child(organizationId);
+          const record = yield* inGate(
+            invitations.create(
               {
                 email: vetoed.email,
                 inviterId,
@@ -450,12 +454,16 @@ export class OrganizationInvitations extends Context.Service<
                 tokenHash: minted.tokenHash,
               },
               { pendingWithin: { limit: invitationLimit, grant: inviterQuotaGrant } },
-            )
-            .pipe(
-              Effect.catchTag("InvitationRecords/LimitReached", () =>
+            ),
+          ).pipe(
+            Effect.catchTags({
+              "InvitationRecords/LimitReached": () =>
                 Effect.fail(new OrganizationErrors.InvitationLimitReached()),
-              ),
-            );
+              "OrganizationLiveGate/Gone": () =>
+                Effect.fail(new OrganizationErrors.OrganizationNotFound()),
+              SqlError: StoreFailure.storeUnavailable("OrganizationInvitations.create"),
+            }),
+          );
           // The record exists from here on, so its creation is published before the mail attempt: a
           // delivery failure leaves a pending invitation, not a phantom one.
           yield* events.emit(OrganizationEvents.OrganizationInvitationCreatedEvent, {
@@ -546,75 +554,81 @@ export class OrganizationInvitations extends Context.Service<
 
         // D3: the membership, the status and the team membership are one unit: an acceptance that
         // fails midway leaves the invitation pending and no half-made membership behind.
-        const { membership, joinedTeam } = yield* sqlTransaction
-          .withTransaction(
-            Effect.gen(function* () {
-              const created = yield* members
-                .create(
-                  {
-                    userId,
-                    organizationId: record.organizationId,
-                    role: record.role,
-                  },
-                  { within: limits.membershipLimit },
-                )
-                .pipe(
-                  Effect.catchTags({
-                    MembershipRecordAlreadyExists: () =>
-                      Effect.fail(new OrganizationErrors.AlreadyMember()),
-                    "MembershipRecords/LimitReached": () =>
-                      Effect.fail(new OrganizationErrors.MembershipLimitReached()),
-                    // No `ownedWithin` was asked for.
-                    "MembershipRecords/OwnedLimitReached": Effect.die,
-                  }),
-                );
-              return yield* Effect.gen(function* () {
-                // Plan 25 (BEH-EA-286): a lost transition (a concurrent cancel, reject or accept won)
-                // fails the unit, so the membership rolls back with it.
-                const accepted = yield* invitations
-                  .transition(record.organizationId, invitationId, {
-                    from: "pending",
-                    to: "accepted",
-                  })
-                  .pipe(Effect.catchTag("InvitationRecordNotFound", () => Effect.succeed(false)));
-                if (!accepted) return yield* new OrganizationErrors.InvitationNotPending();
-                // OHS-003: the team half of accepting stays idempotent: a user who is already on
-                // the team is not double-counted.
-                const joined = Option.isSome(record.teamId)
-                  ? yield* teams
-                      .addTeamMember(
-                        { teamId: record.teamId.value, userId },
-                        { within: limits.maximumMembersPerTeam },
-                      )
-                      .pipe(
-                        Effect.as(true),
-                        Effect.catchTags({
-                          TeamMembershipRecordAlreadyExists: () => Effect.succeed(false),
-                          // Plan 25: the team filled up since the early check; the unit rolls back.
-                          "TeamRecords/MemberLimitReached": () =>
-                            Effect.fail(new OrganizationErrors.TeamMemberLimitReached()),
-                        }),
-                      )
-                  : false;
-                return { membership: created, joinedTeam: joined };
-              }).pipe(
-                // A backend without transactions (`layerNoop`) cannot roll back: undo the membership
-                // (and the team membership it cascades) so a failed acceptance leaves nothing behind.
-                Effect.onError(() =>
-                  Effect.ignore(
-                    members
-                      .remove(userId, record.organizationId)
-                      .pipe(
-                        Effect.andThen(
-                          teams.removeUserFromOrganizationTeams(record.organizationId, userId),
-                        ),
-                      ),
-                  ),
-                ),
+        // LIVE-01: the unit IS the gate's transaction. A gone or suspended organization in the lock answers what
+        // an invitation of a suspended organization already answers (BEH-EA-237).
+        const inGate = liveGate.child(record.organizationId);
+        const { membership, joinedTeam } = yield* inGate(
+          Effect.gen(function* () {
+            const created = yield* members
+              .create(
+                {
+                  userId,
+                  organizationId: record.organizationId,
+                  role: record.role,
+                },
+                { within: limits.membershipLimit },
+              )
+              .pipe(
+                Effect.catchTags({
+                  MembershipRecordAlreadyExists: () =>
+                    Effect.fail(new OrganizationErrors.AlreadyMember()),
+                  "MembershipRecords/LimitReached": () =>
+                    Effect.fail(new OrganizationErrors.MembershipLimitReached()),
+                  // No `ownedWithin` was asked for.
+                  "MembershipRecords/OwnedLimitReached": Effect.die,
+                }),
               );
-            }),
-          )
-          .pipe(Effect.catchTag("SqlError", Effect.die));
+            return yield* Effect.gen(function* () {
+              // Plan 25 (BEH-EA-286): a lost transition (a concurrent cancel, reject or accept won)
+              // fails the unit, so the membership rolls back with it.
+              const accepted = yield* invitations
+                .transition(record.organizationId, invitationId, {
+                  from: "pending",
+                  to: "accepted",
+                })
+                .pipe(Effect.catchTag("InvitationRecordNotFound", () => Effect.succeed(false)));
+              if (!accepted) return yield* new OrganizationErrors.InvitationNotPending();
+              // OHS-003: the team half of accepting stays idempotent: a user who is already on
+              // the team is not double-counted.
+              const joined = Option.isSome(record.teamId)
+                ? yield* teams
+                    .addTeamMember(
+                      { teamId: record.teamId.value, userId },
+                      { within: limits.maximumMembersPerTeam },
+                    )
+                    .pipe(
+                      Effect.as(true),
+                      Effect.catchTags({
+                        TeamMembershipRecordAlreadyExists: () => Effect.succeed(false),
+                        // Plan 25: the team filled up since the early check; the unit rolls back.
+                        "TeamRecords/MemberLimitReached": () =>
+                          Effect.fail(new OrganizationErrors.TeamMemberLimitReached()),
+                      }),
+                    )
+                : false;
+              return { membership: created, joinedTeam: joined };
+            }).pipe(
+              // A backend without transactions (`layerNoop`) cannot roll back: undo the membership
+              // (and the team membership it cascades) so a failed acceptance leaves nothing behind.
+              Effect.onError(() =>
+                Effect.ignore(
+                  members
+                    .remove(userId, record.organizationId)
+                    .pipe(
+                      Effect.andThen(
+                        teams.removeUserFromOrganizationTeams(record.organizationId, userId),
+                      ),
+                    ),
+                ),
+              ),
+            );
+          }),
+        ).pipe(
+          Effect.catchTag("OrganizationLiveGate/Gone", () =>
+            Effect.fail(new OrganizationErrors.InvitationNotFound()),
+          ),
+          Effect.catchTag("SqlError", Effect.die),
+        );
 
         yield* events.emit(OrganizationEvents.OrganizationInvitationAcceptedEvent, {
           actorUserId: OrganizationActor.userIdOf(actor),

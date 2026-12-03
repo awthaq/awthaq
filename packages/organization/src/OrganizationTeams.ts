@@ -18,10 +18,12 @@
 
 import { AuthEvents, Errors, HookPoint, Users } from "@awthaq/core";
 import { Defects, SqlTransaction, Tenant } from "@awthaq/ports";
+import { StoreFailure } from "@awthaq/sql";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
+import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as ActiveContextRecords from "./ActiveContextRecords.ts";
 import * as MembershipRecords from "./MembershipRecords.ts";
 import * as OrganizationActor from "./OrganizationActor.ts";
@@ -31,6 +33,7 @@ import * as OrganizationDirectory from "./OrganizationDirectory.ts";
 import * as OrganizationErrors from "./OrganizationErrors.ts";
 import * as OrganizationEvents from "./OrganizationEvents.ts";
 import * as OrganizationHooks from "./OrganizationHooks.ts";
+import * as OrganizationLiveGate from "./OrganizationLiveGate.ts";
 import * as PermissionEngine from "./PermissionEngine.ts";
 import * as TeamRecords from "./TeamRecords.ts";
 import { requireWithin } from "./internal/bound.ts";
@@ -219,6 +222,9 @@ export interface OrganizationTeamsShape {
    * the team, or removing one who is not, is skipped, not an error (a user named in both lists is added).
    * Every veto runs before any write, `maximumMembersPerTeam` is checked against the FINAL count, the writes
    * are one transaction, and one event and one observe point follow per user actually changed.
+   * `name`, when it differs from the team's name, renames the team in the same unit: `BeforeUpdateTeam` runs
+   * after the roster vetoes and before any write (never under the gate), the name is written with the roster,
+   * and `rename`'s event and `AfterUpdateTeam` follow the roster's.
    */
   readonly applyRoster: (
     actor: OrganizationActor.Actor,
@@ -227,6 +233,7 @@ export interface OrganizationTeamsShape {
       readonly teamId: string;
       readonly add: ReadonlyArray<Users.UserId>;
       readonly remove: ReadonlyArray<Users.UserId>;
+      readonly name?: string | undefined;
       readonly role?: ReadonlyArray<string> | undefined;
       readonly bound: OrganizationActor.Bound;
     },
@@ -263,6 +270,8 @@ export class OrganizationTeams extends Context.Service<OrganizationTeams, Organi
       const activeContext = yield* ActiveContextRecords.ActiveContextRecords;
       const authority = yield* OrganizationAuthority.OrganizationAuthority;
       const sqlTransaction = yield* SqlTransaction.SqlTransaction;
+      const liveGate = yield* OrganizationLiveGate.OrganizationLiveGate;
+      const random = yield* SecureRandom.SecureRandom;
       // EP-007 (ADR-EA-018): the configuration in force is decided per operation.
       const configNow = yield* Tenant.inForce(OrganizationConfigScoped);
       const beforeCreateTeam = yield* OrganizationHooks.BeforeCreateTeam;
@@ -381,66 +390,75 @@ export class OrganizationTeams extends Context.Service<OrganizationTeams, Organi
           const vetoed = yield* HookPoint.aborted(OrganizationHooks.BeforeCreateTeam)(
             beforeCreateTeam.run({ actor, organizationId, name, parentId }),
           );
-          const { team, attached } = yield* sqlTransaction
-            .withTransaction(
-              Effect.gen(function* () {
-                const created = yield* teams
-                  .createTeam(
-                    { organizationId, name: vetoed.name, parentId: vetoed.parentId },
-                    { within: teamLimits.maximumTeams },
-                  )
-                  .pipe(
-                    Effect.catchTags({
-                      TeamRecordNotFound: () => Effect.fail(new OrganizationErrors.TeamNotFound()),
-                      "TeamRecords/LimitReached": () =>
-                        Effect.fail(new OrganizationErrors.TeamLimitReached()),
-                    }),
-                  );
-                return yield* Effect.gen(function* () {
-                  for (const userId of initial) {
-                    // A veto on a roster member aborts the whole creation: the team is not made.
-                    yield* HookPoint.aborted(OrganizationHooks.BeforeAddTeamMember)(
-                      beforeAddTeamMember.run({
-                        actor,
-                        organizationId,
-                        teamId: created.id,
-                        userId,
-                        role: DEFAULT_TEAM_ROLE,
+          // The team id exists before the unit so every roster veto runs with the id the team will get; the
+          // vetoes run before the live gate is taken (no veto hook under the gate, LIVE-04), and a veto leaves
+          // nothing written on any backend.
+          const teamId = yield* random.uuidV7();
+          for (const userId of initial) {
+            yield* HookPoint.aborted(OrganizationHooks.BeforeAddTeamMember)(
+              beforeAddTeamMember.run({
+                actor,
+                organizationId,
+                teamId,
+                userId,
+                role: DEFAULT_TEAM_ROLE,
+              }),
+            );
+          }
+          // LIVE-01: the unit runs under the organization's live gate, in the place of its own transaction.
+          const inGate = liveGate.child(organizationId);
+          const { team, attached } = yield* inGate(
+            Effect.gen(function* () {
+              const created = yield* teams
+                .createTeam(
+                  { id: teamId, organizationId, name: vetoed.name, parentId: vetoed.parentId },
+                  { within: teamLimits.maximumTeams },
+                )
+                .pipe(
+                  Effect.catchTags({
+                    TeamRecordNotFound: () => Effect.fail(new OrganizationErrors.TeamNotFound()),
+                    "TeamRecords/LimitReached": () =>
+                      Effect.fail(new OrganizationErrors.TeamLimitReached()),
+                  }),
+                );
+              return yield* Effect.gen(function* () {
+                for (const userId of initial) {
+                  yield* teams
+                    .addTeamMember(
+                      { teamId: created.id, userId, role: DEFAULT_TEAM_ROLE },
+                      { within: teamLimits.maximumMembersPerTeam },
+                    )
+                    .pipe(
+                      Effect.catchTags({
+                        TeamMembershipRecordAlreadyExists: () => vanished("a fresh team's roster"),
+                        "TeamRecords/MemberLimitReached": () =>
+                          Effect.fail(new OrganizationErrors.TeamMemberLimitReached()),
                       }),
                     );
-                    yield* teams
-                      .addTeamMember(
-                        { teamId: created.id, userId, role: DEFAULT_TEAM_ROLE },
-                        { within: teamLimits.maximumMembersPerTeam },
-                      )
-                      .pipe(
-                        Effect.catchTags({
-                          TeamMembershipRecordAlreadyExists: () =>
-                            vanished("a fresh team's roster"),
-                          "TeamRecords/MemberLimitReached": () =>
-                            Effect.fail(new OrganizationErrors.TeamMemberLimitReached()),
-                        }),
+                }
+                const fresh =
+                  initial.length === 0
+                    ? created
+                    : Option.getOrElse(
+                        yield* teams.findTeamById(organizationId, created.id),
+                        () => created,
                       );
-                  }
-                  const fresh =
-                    initial.length === 0
-                      ? created
-                      : Option.getOrElse(
-                          yield* teams.findTeamById(organizationId, created.id),
-                          () => created,
-                        );
-                  const result =
-                    options?.attach === undefined ? undefined : yield* options.attach(fresh);
-                  return { team: fresh, attached: result };
-                }).pipe(
-                  // A backend without transactions (`SqlTransaction.layerNoop`) cannot roll back: the
-                  // team is removed again so a failed creation leaves nothing behind. Over SQL the
-                  // rollback has already done it (or is about to) and this is a harmless no-op.
-                  Effect.onError(() => Effect.ignore(teams.removeTeam(organizationId, created.id))),
-                );
-              }),
-            )
-            .pipe(Effect.catchTag("SqlError", Effect.die));
+                const result =
+                  options?.attach === undefined ? undefined : yield* options.attach(fresh);
+                return { team: fresh, attached: result };
+              }).pipe(
+                // A backend without transactions (`SqlTransaction.layerNoop`) cannot roll back: the
+                // team is removed again so a failed creation leaves nothing behind. Over SQL the
+                // rollback has already done it (or is about to) and this is a harmless no-op.
+                Effect.onError(() => Effect.ignore(teams.removeTeam(organizationId, created.id))),
+              );
+            }),
+          ).pipe(
+            Effect.catchTag("OrganizationLiveGate/Gone", () =>
+              Effect.fail(new OrganizationErrors.OrganizationNotFound()),
+            ),
+            Effect.catchTag("SqlError", Effect.die),
+          );
           yield* events.emit(OrganizationEvents.OrganizationTeamCreatedEvent, {
             actorUserId: OrganizationActor.userIdOf(actor),
             organizationId,
@@ -483,7 +501,11 @@ export class OrganizationTeams extends Context.Service<OrganizationTeams, Organi
         );
         const updated = yield* teams
           .updateTeam(organizationId, teamId, vetoed.name)
-          .pipe(Effect.catchTag("TeamRecordNotFound", () => vanished("team")));
+          .pipe(
+            Effect.catchTag("TeamRecordNotFound", () =>
+              Effect.fail(new OrganizationErrors.TeamNotFound()),
+            ),
+          );
         yield* events.emit(OrganizationEvents.OrganizationTeamUpdatedEvent, {
           actorUserId: OrganizationActor.userIdOf(actor),
           organizationId,
@@ -592,16 +614,33 @@ export class OrganizationTeams extends Context.Service<OrganizationTeams, Organi
           // OHS-003: a second add is refused: it would over-count `memberCount`.
           const onTeam = yield* teams.findTeamMembership(teamId, userId);
           if (Option.isSome(onTeam)) return yield* new OrganizationErrors.AlreadyTeamMember();
-          const record = yield* teams
-            .addTeamMember({ teamId, userId, role }, { within: maximumMembersPerTeam })
-            .pipe(
-              Effect.catchTags({
-                TeamMembershipRecordAlreadyExists: () =>
-                  Effect.fail(new OrganizationErrors.AlreadyTeamMember()),
-                "TeamRecords/MemberLimitReached": () =>
-                  Effect.fail(new OrganizationErrors.TeamMemberLimitReached()),
-              }),
-            );
+          // LIVE-01: only the record write sits under the gate; a gone or suspended organization in the lock
+          // answers what the early check answers.
+          const inGate = liveGate.child(organizationId);
+          const record = yield* inGate(
+            Effect.gen(function* () {
+              const written = yield* teams.addTeamMember(
+                { teamId, userId, role },
+                { within: maximumMembersPerTeam },
+              );
+              // P9: the member-count update locks the team row when it exists, so after the add the team was either
+              // already gone or cannot vanish before this unit commits.
+              if (Option.isNone(yield* teams.findTeamById(organizationId, teamId))) {
+                return yield* new OrganizationErrors.TeamNotFound();
+              }
+              return written;
+            }),
+          ).pipe(
+            Effect.catchTags({
+              TeamMembershipRecordAlreadyExists: () =>
+                Effect.fail(new OrganizationErrors.AlreadyTeamMember()),
+              "TeamRecords/MemberLimitReached": () =>
+                Effect.fail(new OrganizationErrors.TeamMemberLimitReached()),
+              "OrganizationLiveGate/Gone": () =>
+                Effect.fail(new OrganizationErrors.OrganizationNotFound()),
+              SqlError: StoreFailure.storeUnavailable("OrganizationTeams.addMember"),
+            }),
+          );
           yield* events.emit(OrganizationEvents.OrganizationTeamMemberAddedEvent, {
             actorUserId: OrganizationActor.userIdOf(actor),
             organizationId,
@@ -708,33 +747,67 @@ export class OrganizationTeams extends Context.Service<OrganizationTeams, Organi
               beforeRemoveTeamMember.run({ actor, organizationId, teamId, userId }),
             );
           }
-          yield* sqlTransaction
-            .withTransaction(
-              Effect.gen(function* () {
-                for (const userId of toRemove) {
-                  yield* teams
-                    .removeTeamMember(teamId, userId)
-                    .pipe(
-                      Effect.catchTag("TeamMembershipRecordNotFound", () =>
-                        vanished("team membership"),
-                      ),
-                    );
-                }
-                for (const userId of toAdd) {
-                  yield* teams
-                    .addTeamMember({ teamId, userId, role }, { within: maximumMembersPerTeam })
-                    .pipe(
-                      Effect.catchTags({
-                        TeamMembershipRecordAlreadyExists: () => vanished("team roster"),
-                        "TeamRecords/MemberLimitReached": () =>
-                          Effect.fail(new OrganizationErrors.TeamMemberLimitReached()),
-                      }),
-                    );
-                }
-              }),
-            )
-            .pipe(Effect.catchTag("SqlError", Effect.die));
-          for (const userId of toRemove) {
+          const renamed =
+            input.name === undefined || input.name === team.name
+              ? undefined
+              : yield* HookPoint.aborted(OrganizationHooks.BeforeUpdateTeam)(
+                  beforeUpdateTeam.run({ actor, organizationId, teamId, name: input.name }),
+                );
+          // LIVE-01: the writes run under the organization's live gate in place of their own transaction, even
+          // when there is nothing to change (a roster that went away after the early check is refused).
+          const inGate = liveGate.child(organizationId);
+          const { added, removed } = yield* inGate(
+            Effect.gen(function* () {
+              // D-09, D-10: a membership a concurrent call already removed or added is skipped, and the result lists
+              // (and the events below) name exactly the rows this call wrote.
+              const removed: Array<Users.UserId> = [];
+              const added: Array<Users.UserId> = [];
+              for (const userId of toRemove) {
+                const wrote = yield* teams.removeTeamMember(teamId, userId).pipe(
+                  Effect.as(true),
+                  Effect.catchTag("TeamMembershipRecordNotFound", () => Effect.succeed(false)),
+                );
+                if (wrote) removed.push(userId);
+              }
+              for (const userId of toAdd) {
+                const wrote = yield* teams
+                  .addTeamMember({ teamId, userId, role }, { within: maximumMembersPerTeam })
+                  .pipe(
+                    Effect.as(true),
+                    Effect.catchTags({
+                      TeamMembershipRecordAlreadyExists: () => Effect.succeed(false),
+                      "TeamRecords/MemberLimitReached": () =>
+                        Effect.fail(new OrganizationErrors.TeamMemberLimitReached()),
+                    }),
+                  );
+                if (wrote) added.push(userId);
+              }
+              // P9: the member-count update locks the team row when it exists, so after the adds the team was either
+              // already gone or cannot vanish before this unit commits.
+              if (
+                toAdd.length > 0 &&
+                Option.isNone(yield* teams.findTeamById(organizationId, teamId))
+              ) {
+                return yield* new OrganizationErrors.TeamNotFound();
+              }
+              if (renamed !== undefined) {
+                yield* teams
+                  .updateTeam(organizationId, teamId, renamed.name)
+                  .pipe(
+                    Effect.catchTag("TeamRecordNotFound", () =>
+                      Effect.fail(new OrganizationErrors.TeamNotFound()),
+                    ),
+                  );
+              }
+              return { added, removed };
+            }),
+          ).pipe(
+            Effect.catchTag("OrganizationLiveGate/Gone", () =>
+              Effect.fail(new OrganizationErrors.OrganizationNotFound()),
+            ),
+            Effect.catchTag("SqlError", Effect.die),
+          );
+          for (const userId of removed) {
             yield* events.emit(OrganizationEvents.OrganizationTeamMemberRemovedEvent, {
               actorUserId: OrganizationActor.userIdOf(actor),
               organizationId,
@@ -743,7 +816,7 @@ export class OrganizationTeams extends Context.Service<OrganizationTeams, Organi
             });
             yield* afterRemoveTeamMember.run({ actor, organizationId, teamId, userId });
           }
-          for (const userId of toAdd) {
+          for (const userId of added) {
             yield* events.emit(OrganizationEvents.OrganizationTeamMemberAddedEvent, {
               actorUserId: OrganizationActor.userIdOf(actor),
               organizationId,
@@ -752,7 +825,15 @@ export class OrganizationTeams extends Context.Service<OrganizationTeams, Organi
             });
             yield* afterAddTeamMember.run({ actor, organizationId, teamId, userId, role });
           }
-          return { added: toAdd, removed: toRemove };
+          if (renamed !== undefined) {
+            yield* events.emit(OrganizationEvents.OrganizationTeamUpdatedEvent, {
+              actorUserId: OrganizationActor.userIdOf(actor),
+              organizationId,
+              teamId,
+            });
+            yield* afterUpdateTeam.run({ actor, organizationId, teamId, name: renamed.name });
+          }
+          return { added, removed };
         },
       );
 

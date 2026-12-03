@@ -18,15 +18,16 @@ import * as Redacted from "effect/Redacted";
 import { fakeHttpClient } from "../../oauth/test/FakeProvider.ts";
 import * as DateTime from "effect/DateTime";
 import * as ConnectionRecords from "../src/ConnectionRecords.ts";
+import { StoreFailure } from "@awthaq/sql";
 import * as DomainClaims from "../src/DomainClaims.ts";
 import * as OrganizationConnectionLifecycle from "../src/OrganizationConnectionLifecycle.ts";
 import * as OrganizationConnections from "../src/OrganizationConnections.ts";
 import * as OrganizationActor from "../src/OrganizationActor.ts";
 import * as OrganizationDirectory from "../src/OrganizationDirectory.ts";
+import * as OrganizationLiveGate from "../src/OrganizationLiveGate.ts";
 import * as OrganizationRecords from "../src/OrganizationRecords.ts";
 import * as Organization from "../src/Organization.ts";
 import { TestAuth } from "@awthaq/test";
-import { grant } from "./support.ts";
 
 const EncryptionLive = Encryption.layer.pipe(
   Layer.provide(
@@ -82,16 +83,33 @@ const StubDirectoryLive = Layer.succeed(
   }),
 );
 
+/**
+ * The stub directory holds no organization rows for the live gate to read, so the gate passes every write through.
+ * It still runs the write in `SqlTransaction.withTransaction`, the unit boundary the real gate stands in for, so
+ * the "sealed before the unit's transaction opens" pin keeps observing it.
+ */
+const PassThroughGate = Layer.effect(
+  OrganizationLiveGate.OrganizationLiveGate,
+  Effect.map(SqlTransaction.SqlTransaction, (transaction) =>
+    OrganizationLiveGate.OrganizationLiveGate.of({
+      child: () => (effect) => transaction.withTransaction(effect),
+      deletion: () => (effect) => transaction.withTransaction(effect),
+    }),
+  ),
+);
+
 /** Connection storage, sealing and the LayerMap — everything but OAuth — over the given `Encryption` and `SqlTransaction`. */
 const connectionsLive = (
   encryption: Layer.Layer<Encryption.Encryption, Config.ConfigError>,
   transaction: Layer.Layer<SqlTransaction.SqlTransaction>,
+  claims: Layer.Layer<DomainClaims.DomainClaims> = DomainClaims.layerMemory,
 ) =>
   Layer.mergeAll(OrganizationConnections.layerStore, OrganizationConnections.oauthConnections).pipe(
     Layer.provideMerge(OrganizationConnections.OrganizationConnections.layer),
     Layer.provideMerge(OrganizationConnectionLifecycle.OrganizationConnectionLifecycle.layer),
     Layer.provideMerge(ConnectionRecords.layerMemory),
-    Layer.provideMerge(DomainClaims.layerMemory),
+    Layer.provideMerge(claims),
+    Layer.provideMerge(PassThroughGate),
     Layer.provideMerge(transaction),
     Layer.provideMerge(StubDirectoryLive),
     Layer.provideMerge(encryption),
@@ -274,6 +292,32 @@ describe("OrganizationConnectionStore (BEH-EA-235)", () => {
     }).pipe(TestAuth.withoutRequest, Effect.provide(ConnectionsLive)),
   );
 
+  it.effect(
+    "a view answers its claimed domains in code-unit order on create, list and an update naming none",
+    () =>
+      Effect.gen(function* () {
+        const store = yield* OrganizationConnections.OrganizationConnectionStore;
+        const sorted = ["acme-corp.example", "acme2.example"];
+        const created = yield* store.create(
+          actor,
+          oidcInput("org-1", { emailDomains: ["acme2.example", "acme-corp.example"] }),
+        );
+        assert.deepStrictEqual(created.emailDomains, sorted);
+        const renamed = yield* store.update(actor, "org-1", created.id, { name: "Renamed" });
+        assert.deepStrictEqual(renamed.emailDomains, sorted);
+        const bare = yield* store.create(actor, oidcInput("org-1", { emailDomains: [] }));
+        assert.deepStrictEqual(bare.emailDomains, []);
+        const listed = yield* store.list("org-1");
+        assert.deepStrictEqual(
+          listed.map((view) => [view.id, view.emailDomains]),
+          [
+            [created.id, sorted],
+            [bare.id, []],
+          ],
+        );
+      }).pipe(TestAuth.withoutRequest, Effect.provide(ConnectionsLive)),
+  );
+
   it.effect("discover routes by organization id, then by email domain", () =>
     Effect.gen(function* () {
       const store = yield* OrganizationConnections.OrganizationConnectionStore;
@@ -361,6 +405,45 @@ const RealLive = Layer.mergeAll(
   ),
 );
 
+/** The memory claims, but reading a connection's domains fails while `outage.on` is set. */
+const outage = { on: false };
+const FlakyClaims = Layer.effect(
+  DomainClaims.DomainClaims,
+  Effect.map(DomainClaims.DomainClaims, (real) =>
+    DomainClaims.DomainClaims.of({
+      ...real,
+      domainsOf: (grant, connectionId) =>
+        outage.on
+          ? Effect.fail(new StoreFailure.StoreUnavailable({ operation: "domainsOf" }))
+          : real.domainsOf(grant, connectionId),
+    }),
+  ),
+).pipe(Layer.provide(DomainClaims.layerMemory));
+
+describe("an update that names no domains reads them before it writes", () => {
+  it.effect("a read outage fails the update before anything commits or is published", () =>
+    Effect.gen(function* () {
+      const store = yield* OrganizationConnections.OrganizationConnectionStore;
+      const auditLog = yield* AuditLog.AuditLog;
+      const view = yield* store.create(actor, oidcInput("org-1"));
+      outage.on = true;
+      const failure = yield* store
+        .update(actor, "org-1", view.id, { clientId: "client-2" })
+        .pipe(Effect.flip, Effect.ensuring(Effect.sync(() => void (outage.on = false))));
+      assert.strictEqual(failure._tag, "StoreUnavailable");
+      const [stored] = yield* store.list("org-1");
+      assert.strictEqual(stored?.clientId, "client-1");
+      assert.strictEqual(
+        (yield* auditLog.list({ eventTag: "auth.organization.connectionUpdated" })).length,
+        0,
+      );
+    }).pipe(
+      TestAuth.withoutRequest,
+      Effect.provide(connectionsLive(EncryptionLive, SqlTransaction.layerNoop, FlakyClaims)),
+    ),
+  );
+});
+
 describe("connections belong to an active organization, and go with it (BEH-EA-235)", () => {
   it.effect("create and update refuse an unknown or suspended organization", () =>
     Effect.gen(function* () {
@@ -416,6 +499,7 @@ describe("connections belong to an active organization, and go with it (BEH-EA-2
       const store = yield* OrganizationConnections.OrganizationConnectionStore;
       const directory = yield* OrganizationDirectory.OrganizationDirectory;
       const records = yield* ConnectionRecords.ConnectionRecords;
+      const lifecycle = yield* OrganizationConnectionLifecycle.OrganizationConnectionLifecycle;
       const first = yield* directory.create(actor, {
         owner: Users.UserId("o1"),
         name: "A",
@@ -430,7 +514,7 @@ describe("connections belong to an active organization, and go with it (BEH-EA-2
       yield* store.create(actor, oidcInput(second.id, { emailDomains: ["other.example"] }));
       yield* directory.delete(actor, { organizationId: first.id });
       assert.strictEqual((yield* records.listByOrganization(first.id)).length, 0);
-      assert.isTrue(Option.isNone(yield* records.findByEmailDomain(grant, "acme.example")));
+      assert.deepStrictEqual(yield* lifecycle.routes("acme.example"), []);
       assert.strictEqual((yield* records.listByOrganization(second.id)).length, 1);
     }).pipe(TestAuth.withoutRequest, Effect.provide(RealLive)),
   );
@@ -447,7 +531,12 @@ const ConnectionsStore = Layer.mergeAll(
   Layer.provideMerge(OrganizationConnections.OrganizationConnections.layer),
   Layer.provideMerge(OrganizationConnectionLifecycle.OrganizationConnectionLifecycle.layer),
   Layer.provideMerge(
-    Layer.mergeAll(ConnectionRecords.layerMemory, DomainClaims.layerMemory, StubDirectoryLive),
+    Layer.mergeAll(
+      ConnectionRecords.layerMemory,
+      DomainClaims.layerMemory,
+      StubDirectoryLive,
+      PassThroughGate,
+    ),
   ),
 );
 

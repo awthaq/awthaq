@@ -8,13 +8,14 @@
 
 import { Users } from "@awthaq/core";
 import { Defects, Keyset } from "@awthaq/ports";
-import { Models as SqlModels, StoreFailure } from "@awthaq/sql";
+import { KeysetSql, Models as SqlModels, StoreFailure } from "@awthaq/sql";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as HashMap from "effect/HashMap";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
+import * as Ord from "effect/Order";
 import * as Ref from "effect/Ref";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
@@ -70,18 +71,29 @@ export class ApiKeyClientRecords extends Context.Service<
   ApiKeyClientRecordsShape
 >()("awthaq/api-key/records/ApiKeyClientRecords") {}
 
-// ---- layerMemory ------------------------------------------------------------
-
-const newestFirst = (
-  records: ReadonlyArray<ApiKeyClientRecord>,
-): ReadonlyArray<ApiKeyClientRecord> =>
-  [...records].sort(
-    Keyset.chronological({
-      createdAt: (record: ApiKeyClientRecord) => record.createdAt,
-      id: (record) => record.clientId,
+/**
+ * The one order both adapters answer `listByOwner` in: newest first, equal times by client id descending. A
+ * client id is caller-supplied text, so equal-time ties follow each backend's own comparison of it.
+ */
+export const apiKeyClientOrder: Keyset.Order<ApiKeyClientRecord> = {
+  keys: [
+    Keyset.key({
+      column: "createdAt",
       direction: "desc",
+      order: DateTime.Order,
+      row: (record: ApiKeyClientRecord) => record.createdAt,
     }),
-  );
+    Keyset.key({
+      column: "clientId",
+      direction: "desc",
+      text: "collation",
+      order: Ord.String,
+      row: (record: ApiKeyClientRecord) => record.clientId,
+    }),
+  ],
+};
+
+// ---- layerMemory ------------------------------------------------------------
 
 type Clients = HashMap.HashMap<string, ApiKeyClientRecord>;
 
@@ -117,7 +129,10 @@ export const layerMemory = Layer.effect(
       listByOwner: (ownerId) =>
         Ref.get(state).pipe(
           Effect.map((records) =>
-            newestFirst(HashMap.toValues(records).filter((record) => record.ownerId === ownerId)),
+            Keyset.sorted(
+              apiKeyClientOrder,
+              HashMap.toValues(records).filter((record) => record.ownerId === ownerId),
+            ),
           ),
         ),
       revoke: (clientId, at) =>
@@ -201,7 +216,7 @@ export const layerSql = Layer.effect(
       Result: Row,
       execute: (ownerId) => sql`
         SELECT * FROM apikey_client WHERE "ownerId" = ${ownerId}
-        ORDER BY "createdAt" DESC, "clientId" DESC
+        ORDER BY ${KeysetSql.orderBy(apiKeyClientOrder)(sql)}
       `,
     });
 

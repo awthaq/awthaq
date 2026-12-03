@@ -5,12 +5,12 @@
 > | Property | Value |
 > |---|---|
 > | Document ID | EFAUTH-ADR-040 |
-> | Revision | 1.3 |
-> | Effective Date | 2026-11-14 |
+> | Revision | 1.5 |
+> | Effective Date | 2026-12-02 |
 > | Status | Accepted — implemented |
 > | Author | awthaq Engineering |
 > | Classification | Architectural Decision |
-> | Change History | 1.0 (2026-10-13): Initial release (plan 04) <br> 1.1 (2026-11-08): revision note under Consequences: the second user, `@awthaq/password`'s `PasswordCredential` (ADR-EA-048, architecture plan 27) <br> 1.2 (2026-11-09): decision 6, the authorized interface authorizes through one primitive; ceilings are minted only by `OrganizationAuthority` (plan 30 Part A) <br> 1.3 (2026-11-14): revision note under Consequences: the connection lifecycle is an exposed organization service (architecture deepening batch 3, phase 4) |
+> | Change History | 1.0 (2026-10-13): Initial release (plan 04) <br> 1.1 (2026-11-08): revision note under Consequences: the second user, `@awthaq/password`'s `PasswordCredential` (ADR-EA-048, architecture plan 27) <br> 1.2 (2026-11-09): decision 6, the authorized interface authorizes through one primitive; ceilings are minted only by `OrganizationAuthority` (plan 30 Part A) <br> 1.3 (2026-11-14): revision note under Consequences: the connection lifecycle is an exposed organization service (architecture deepening batch 3, phase 4) <br> 1.4 (2026-12-02): revision note: the lifecycle read side (phase 10) <br> 1.5 (2026-12-02): revision note: `OrganizationLiveGate` is an exposed organization service, used by the connection lifecycle, the SCIM connection store and every organization child write (plan 11, LIVE-01) |
 
 ---
 
@@ -52,6 +52,10 @@ Decision 6: the order MTI-009 depends on is written once, so a new endpoint choo
 **Revision note (1.1).** Second user: `@awthaq/password` exposes `PasswordCredential` ([ADR-EA-048](048-password-credential-module.md)); `AdminAccounts` lists `Password` in `dependsOn`, as `AdminTenants` lists `Organization`, and `awthaq seed admin` reads it from the application context. No decision text changes.
 
 **Revision note (1.3).** `@awthaq/organization` exposes `OrganizationConnectionLifecycle` (`awthaq/plugin/organization/ConnectionLifecycle`), parameterised by a protocol descriptor so the organization imports no SAML type; `@awthaq/saml` consumes it through `dependsOn: [Organization]`. `DomainClaims` is no longer on the root export (the records sub-path only), so no plugin claims a domain except through the lifecycle (`RecordsBoundary.test.ts`). No decision text changes.
+
+**Revision note (1.4).** `OrganizationConnectionLifecycle` gains a read side, `routes(domain)` and `domainsOf(connectionId)` (cross-tenant reads, no lock); the unit no longer takes a `previous` domain list (it reads the connection's claims inside the unit); connection records hold no domains, so a plugin learns a connection's domains only through the lifecycle. No decision text changes.
+
+**Revision note (1.5).** `@awthaq/organization` exposes `OrganizationLiveGate` (`awthaq/plugin/organization/LiveGate`), the tenth organization system module: `child(organizationId)` runs a unit under the organization's shared gate lock and refuses a gone or suspended organization, `deletion(organizationId)` holds the gate exclusively. The connection lifecycle, `@awthaq/scim`'s `ScimConnectionStore` (which no longer borrows the lifecycle) and every organization child write use it; a plugin cannot reach the records pair beneath it (`RecordsBoundary.test.ts`), so the exposed service is the only way another plugin takes the gate. ADR-EA-041 decision 10 states the lock and its order. No decision text changes.
 
 ## Alternatives considered
 

@@ -9,7 +9,8 @@
 // permission directly into `PermissionEngine.statementsByRoleFrom`'s
 // `dynamicStatements` argument with no reshaping.
 
-import { Models as SqlModels, SqlStore, StoreFailure } from "@awthaq/sql";
+import { Keyset } from "@awthaq/ports";
+import { KeysetSql, Models as SqlModels, SqlStore, StoreFailure } from "@awthaq/sql";
 import * as Context from "effect/Context";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Data from "effect/Data";
@@ -18,6 +19,7 @@ import * as Effect from "effect/Effect";
 import * as HashMap from "effect/HashMap";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
+import * as Ord from "effect/Order";
 import * as Ref from "effect/Ref";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
@@ -33,6 +35,25 @@ export interface OrgRoleRecord {
   readonly createdAt: DateTime.Utc;
   readonly updatedAt: DateTime.Utc;
 }
+
+/** The one order a role listing answers in on both adapters: `(createdAt, id)` ascending, `id` by code unit. */
+export const orgRoleOrder: Keyset.Order<OrgRoleRecord> = {
+  keys: [
+    Keyset.key({
+      column: "createdAt",
+      direction: "asc",
+      order: DateTime.Order,
+      row: (record) => record.createdAt,
+    }),
+    Keyset.key({
+      column: "id",
+      direction: "asc",
+      text: "canonical",
+      order: Ord.String,
+      row: (record) => record.id,
+    }),
+  ],
+};
 
 export class OrgRoleRecordNameTaken extends Data.TaggedError("OrgRoleRecordNameTaken")<{
   readonly organizationId: string;
@@ -171,6 +192,7 @@ export const layerMemory = Layer.effect(
         Effect.map((s) =>
           Array.from(HashMap.values(s)).filter((row) => row.organizationId === organizationId),
         ),
+        Effect.map((rows) => Keyset.sorted(orgRoleOrder, rows)),
       );
 
     const countByOrganization: OrgRoleRecordsShape["countByOrganization"] = (organizationId) =>
@@ -287,7 +309,8 @@ export const layerSql = Layer.effect(
       Request: Schema.String,
       Result: OrgRoleRow,
       execute: (organizationId) =>
-        sql`SELECT * FROM organization_role WHERE "organizationId" = ${organizationId}`,
+        sql`SELECT * FROM organization_role WHERE "organizationId" = ${organizationId}
+              ORDER BY ${KeysetSql.orderBy(orgRoleOrder)(sql)}`,
     });
 
     // MTI-005: a COUNT(*), never a full-row materialization.

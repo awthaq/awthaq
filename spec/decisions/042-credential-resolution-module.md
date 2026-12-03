@@ -5,12 +5,12 @@
 > | Property | Value |
 > |---|---|
 > | Document ID | EFAUTH-ADR-042 |
-> | Revision | 1.2 |
-> | Effective Date | 2026-10-18 |
+> | Revision | 1.3 |
+> | Effective Date | 2026-12-03 |
 > | Status | Accepted — implemented |
 > | Author | awthaq Engineering |
 > | Classification | Architectural Decision |
-> | Change History | 1.0 (2026-10-18): Initial release (architecture plan 11) <br> 1.1 (2026-11-08): Related: ADR-EA-047, request facts are read from `AuthRequestContext` (architecture plan 26) <br> 1.2 (2026-11-10): decision 9: CurrentUser.Caller is the domain caller; admin-tier modules take it (architecture plan 40) |
+> | Change History | 1.0 (2026-10-18): Initial release (architecture plan 11) <br> 1.1 (2026-11-08): Related: ADR-EA-047, request facts are read from `AuthRequestContext` (architecture plan 26) <br> 1.2 (2026-11-10): decision 9: CurrentUser.Caller is the domain caller; admin-tier modules take it (architecture plan 40) <br> 1.3 (2026-12-03): decision 10, settle then deliver, the one-call user option and PrincipalFacts; alternatives (f) to (i) (phase 14, RES-02..RES-04) |
 
 ---
 
@@ -42,6 +42,8 @@ It was written four times: `Authentication.ts` (the user and machine tiers and, 
 
 `CurrentUser.of` is the one re-brand of a verified user principal; `CurrentUser.current` returns a `CurrentUser.Caller` (`userId`, `sessionId`, `actingAs`) and no wire principal. A domain module that needs its caller takes a `CurrentUser.Caller`, never `Api.UserPrincipal`. The caller is not `OrganizationActor.Actor` (plan 04 Q7 stands): a caller is who asks and may be authorized; an actor is who acted and never is. The principal-any readers that are not user-tier handlers stay on the wire principal: `device-authorization` (optional tier), qadi's `Resolvers` reauth obligation and `SubjectResolver`, roles' subject resolver, and `jwt`.
 
+**10. Settle, then deliver; one call answers the user (revision 1.3).** (a) A rotation is delivered when its session settles: it resolved the request after admission (decision 4) and the impersonation rule (decision 5), or its principal resolution failed with `StoreUnavailable`. It is delivered at most once per (scope, session), on the carrier the session resolved through; `verify` no longer hands anything to the scope, and the `Scope` seam keeps its shape. A session that verified but was refused (a planted ordinary session in the impersonation cookie, a principal the tier does not admit) is never delivered; its previous secret stays valid through `rotationGrace`. (b) The `Session` member of `Resolved` carries `rotation`, the rotation `settle` delivered. (c) `resolve(presented, tier, scope, { user: true })` (overloads; the option is the literal `true`) answers `ResolvedWithUser`, whose `Session` member also carries `user: Option<UserRecord>`, and requires `Users`; `make` keeps `Sessions | PrincipalResolver`. The read is lazy and single-flight per (scope, user id) and runs concurrently with the resolver, which receives it as `PrincipalFacts` through `PrincipalResolver.resolve(session, facts?)`; `PrincipalResolverWithUserFactsLive` reads `emailVerified` from the facts when they are given, and does its own lookup otherwise. A one-argument resolver still compiles. (d) Known limit: on the HTTP path nobody asks for the user, so a resolver that needs it reads once per resolver call, and a request whose Path A steps each reach the resolver may read more than once. (e) Path A keeps one `step` per declared scheme (decision 3), now pinned by a structural test over `Authentication.ts`.
+
 ## Alternatives considered
 
 - **(a) A whole-chain handler for Path A too.** Rejected: a redeclared record would stop changing the order, against BEH-EA-072 and REQ-EA-203.
@@ -49,12 +51,18 @@ It was written four times: `Authentication.ts` (the user and machine tiers and, 
 - **(c) Living in `core`.** Rejected: the tiers are `Api` declarations and `PrincipalResolver` and the registry are server modules.
 - **(d) Per-adapter copies kept in step by a shared test table only.** Rejected: the copies would still drift between test runs, as they did.
 - **(e) A per-request whole-resolution memo.** Not needed: the per-credential memos and the outage record make a rerun of the chain free, and a whole-chain memo would have to be per tier.
+- **(f) A verify-time carrier filter.** Rejected: the same token in both cookies would still lose the session-cookie refresh.
+- **(g) `facts` as a plain value read before the resolver.** Rejected: it serialises the two reads and deadlocks the concurrency case RSC-007.
+- **(h) `Users` in `make`.** Rejected: it changes four public layer types, qadi's `SubjectExtractorLive` among them, and every server fixture.
+- **(i) A `user` field always present, `None` when not asked, or a separate `resolveWithUser`.** Rejected: a caller that forgets the option would read "user gone" and answer signed out, and a second entry point must be kept in step.
 
 ## Consequences
 
 **Positive**: one implementation of credential precedence, tier admission and rotation hand-off; both live bugs fixed and pinned by one table (23 request shapes over three tiers, plus the served Path A parity); Path A's adapter shrinks from 908 to about 230 lines and Path B to about 50; the claimed-credential memo removes a double throttle charge; the cookie name is one rule every reader and renderer follows.
 
 **Negative**: a deployment whose custom `PrincipalResolver` maps a session to a non-`User` now gets 401 on user-tier groups instead of a `NonUserPrincipal` defect (the machine tier still admits it); Path B admits more than before (a fall-through can authorise as the bearer's principal where it was anonymous), which is what Path A already serves; `hasSessionCookie` takes the cookie mode and `Session.rotated` is `{ token, cookie }` (pre-1.0, with a changeset migration line).
+
+**Revision 1.3**: one rotation rule for every entry point; web resolves in one call with one user read; one-argument custom resolvers compile unchanged. Negative: a session refused by the tier rotates in the store while the client keeps its old secret until `rotationGrace` ends, and the HTTP path still reads the user once per resolver call.
 
 ## Related
 

@@ -74,6 +74,15 @@ describe("organization records boundary", () => {
     assert.deepStrictEqual(offenders, []);
   });
 
+  it("Sso routes email domains through the connection lifecycle and reaches no organization records (DOM-02)", () => {
+    const text = Fs.readFileSync(Path.join(packagesDir, "saml", "src", "Sso.ts"), "utf8");
+    assert.isFalse(reachesRecords(text));
+    assert.include(text, "OrganizationConnectionLifecycle");
+    assert.match(text, /lifecycle\.routes\(/);
+    // The claim records' module name is built from two fragments so this test file's own text never names it.
+    assert.notInclude(text, ["Domain", "Claims"].join(""));
+  });
+
   it("the root export no longer carries a records namespace", () => {
     const index = Fs.readFileSync(
       Path.join(packagesDir, "organization", "src", "index.ts"),

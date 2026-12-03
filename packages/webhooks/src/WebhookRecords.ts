@@ -28,6 +28,7 @@
 
 import { type Encryption, Keyset, SqlTransaction } from "@awthaq/ports";
 import {
+  KeysetSql,
   Models as SqlModels,
   SealedColumn,
   SqlStore,
@@ -41,6 +42,7 @@ import type * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
+import * as Ord from "effect/Order";
 import * as Redacted from "effect/Redacted";
 import * as Ref from "effect/Ref";
 import * as Result from "effect/Result";
@@ -311,18 +313,72 @@ export class WebhookRecords extends Context.Service<WebhookRecords, WebhookRecor
 
 const notFound = (id: string): WebhookRecordNotFound => new WebhookRecordNotFound({ id });
 
-const byCreation = <A extends { readonly createdAt: DateTime.Utc; readonly id: string }>(
-  rows: ReadonlyArray<A>,
-): ReadonlyArray<A> =>
-  [...rows].sort(
-    Keyset.chronological({
-      createdAt: (row: A) => row.createdAt,
-      id: (row) => row.id,
+/** The one order `listEndpoints` and `listEnabledEndpoints` answer in on every adapter: `(createdAt, id)` ascending, `id` by code unit. */
+export const endpointOrder: Keyset.Order<EndpointRecord> = {
+  keys: [
+    Keyset.key({
+      column: "createdAt",
       direction: "asc",
+      order: DateTime.Order,
+      row: (record) => record.createdAt,
     }),
-  );
+    Keyset.key({
+      column: "id",
+      direction: "asc",
+      text: "canonical",
+      order: Ord.String,
+      row: (record) => record.id,
+    }),
+  ],
+};
+
+/** The one order `listBySubject` answers in on every adapter: `(createdAt, id)` ascending, `id` by code unit. */
+export const subjectDeliveryOrder: Keyset.Order<DeliveryRecord> = {
+  keys: [
+    Keyset.key({
+      column: "createdAt",
+      direction: "asc",
+      order: DateTime.Order,
+      row: (record) => record.createdAt,
+    }),
+    Keyset.key({
+      column: "id",
+      direction: "asc",
+      text: "canonical",
+      order: Ord.String,
+      row: (record) => record.id,
+    }),
+  ],
+};
+
+/**
+ * The one order `listDeliveries` answers in and pages by on every adapter: newest first, `id` descending by code
+ * unit. The cursor is `{ id }` (the request's `before`), so the `before` filter and the sort compare ids alike.
+ */
+export const deliveryOrder: Keyset.Declaration<DeliveryRecord, { readonly id: string }> = {
+  keys: [
+    Keyset.key({
+      column: "id",
+      direction: "desc",
+      text: "canonical",
+      order: Ord.String,
+      row: (record) => record.id,
+      cursor: (cursor) => cursor.id,
+    }),
+  ],
+  cursorOf: (record) => ({ id: record.id }),
+};
 
 const millis = DateTime.toEpochMillis;
+
+/** The row-value seek and ORDER BY of `listDeliveries`, derived from `deliveryOrder`. */
+const deliverySeek = KeysetSql.make(deliveryOrder);
+
+/** The queue claim's memory order: due time, then id by code unit, like SQL's `ORDER BY d."nextAttemptAt", d.id` for minted ids. */
+const dueOrder = Ord.combine(
+  Ord.mapInput(Ord.Number, (row: DeliveryRecord) => millis(row.nextAttemptAt)),
+  Ord.mapInput(Ord.String, (row: DeliveryRecord) => row.id),
+);
 
 // ---- layerMemory ------------------------------------------------------------------------
 
@@ -554,11 +610,7 @@ export const layerMemory: Layer.Layer<
                 enabled.has(row.endpointId) &&
                 millis(row.nextAttemptAt) <= millis(now),
             )
-            // shortcut: ids by locale, not code unit like `byCreation`; the same order for the lowercase uuidv7 ids minted here, so align when ids may be caller-supplied.
-            .sort(
-              (a, b) =>
-                millis(a.nextAttemptAt) - millis(b.nextAttemptAt) || a.id.localeCompare(b.id),
-            )
+            .sort(dueOrder)
             .slice(0, limit);
           const leasedUntil = DateTime.addDuration(now, lease);
           // Plan 24 W-1: the rows are handed out as leased, like SQL's `RETURNING *`.
@@ -588,14 +640,20 @@ export const layerMemory: Layer.Layer<
       listEndpoints: Effect.gen(function* () {
         const seen = yield* TenantScoped.visibility();
         const s = yield* Ref.get(state);
-        return byCreation(s.endpoints.filter((row) => seenTenant(row, seen))).map(toRecord);
+        return Keyset.sorted(
+          endpointOrder,
+          s.endpoints.filter((row) => seenTenant(row, seen)).map(toRecord),
+        );
       }),
       listEnabledEndpoints: (grant) =>
         Effect.andThen(
           TenantScoped.visibility(grant),
           Ref.get(state).pipe(
             Effect.map((s) =>
-              byCreation(s.endpoints.filter((row) => Option.isNone(row.disabledAt))).map(toRecord),
+              Keyset.sorted(
+                endpointOrder,
+                s.endpoints.filter((row) => Option.isNone(row.disabledAt)).map(toRecord),
+              ),
             ),
           ),
         ),
@@ -788,17 +846,16 @@ export const layerMemory: Layer.Layer<
         Effect.gen(function* () {
           const seen = yield* TenantScoped.visibility();
           const s = yield* Ref.get(state);
-          // shortcut: the sort compares ids by locale while the `before` filter compares by code unit; the same order for minted uuidv7 ids, so align when ids may be caller-supplied.
-          return s.deliveries
-            .filter(
+          return Keyset.window(
+            deliveryOrder,
+            s.deliveries.filter(
               (row) =>
                 row.endpointId === endpointId &&
                 endpointVisible(s, row.endpointId, seen) &&
-                (status === undefined || row.status === status) &&
-                (before === undefined || row.id < before),
-            )
-            .sort((a, b) => b.id.localeCompare(a.id))
-            .slice(0, limit);
+                (status === undefined || row.status === status),
+            ),
+            { after: Option.map(Option.fromNullishOr(before), (id) => ({ id })), take: limit },
+          );
         }),
       pruneFinished: (grant, cutoff) =>
         Effect.andThen(
@@ -828,7 +885,8 @@ export const layerMemory: Layer.Layer<
           TenantScoped.visibility(grant),
           Ref.get(state).pipe(
             Effect.map((s) =>
-              byCreation(
+              Keyset.sorted(
+                subjectDeliveryOrder,
                 s.deliveries.filter((row) => Option.getOrNull(row.subjectUserId) === userId),
               ),
             ),
@@ -1022,14 +1080,15 @@ export const layerSql: Layer.Layer<
       execute: () =>
         Effect.flatMap(
           endpointScope(),
-          (scope) => sql`SELECT * FROM webhooks_endpoint WHERE ${scope} ORDER BY "createdAt", id`,
+          (scope) =>
+            sql`SELECT * FROM webhooks_endpoint WHERE ${scope} ORDER BY ${KeysetSql.orderBy(endpointOrder)(sql)}`,
         ),
     });
     const enabledEndpoints = SqlSchema.findAll({
       Request: Schema.Struct({}),
       Result: EndpointRow,
       execute: () =>
-        sql`SELECT * FROM webhooks_endpoint WHERE "disabledAt" IS NULL ORDER BY "createdAt", id`,
+        sql`SELECT * FROM webhooks_endpoint WHERE "disabledAt" IS NULL ORDER BY ${KeysetSql.orderBy(endpointOrder)(sql)}`,
     });
     /** The endpoints of one tenant (`NULL` for the platform's), counted under that tenant's endpoint lock. */
     const countForTenant = SqlSchema.findOne({
@@ -1113,8 +1172,8 @@ export const layerSql: Layer.Layer<
         SELECT * FROM webhooks_delivery
         WHERE "endpointId" = ${r.endpointId} AND ${scope}
           ${r.status === null ? sql`` : sql`AND status = ${r.status}`}
-          ${r.before === null ? sql`` : sql`AND id < ${r.before}`}
-        ORDER BY id DESC
+          ${r.before === null ? sql`` : sql`AND ${deliverySeek.after(sql, { id: r.before })}`}
+        ORDER BY ${deliverySeek.orderBy(sql)}
         LIMIT ${r.limit}`,
         ),
     });
@@ -1122,7 +1181,7 @@ export const layerSql: Layer.Layer<
       Request: Schema.String,
       Result: DeliveryRow,
       execute: (userId) =>
-        sql`SELECT * FROM webhooks_delivery WHERE "subjectUserId" = ${userId} ORDER BY "createdAt", id`,
+        sql`SELECT * FROM webhooks_delivery WHERE "subjectUserId" = ${userId} ORDER BY ${KeysetSql.orderBy(subjectDeliveryOrder)(sql)}`,
     });
     const redriveOne = SqlSchema.findOneOption({
       Request: Schema.Struct({ id: Schema.String, now: wire.dateTime }),

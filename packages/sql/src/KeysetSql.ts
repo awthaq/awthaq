@@ -3,7 +3,9 @@
 // The keyset seek for SQL listings, built from the same `Keyset.Declaration` the memory adapter
 // windows with. A uniform-direction declaration becomes one row-value comparison (strictly greater
 // for ascending, strictly less for descending) plus the matching ORDER BY; a mixed-direction
-// declaration has no row-value form and is refused when the seek is made. Columns come only from the
+// declaration has no row-value form and is refused when the seek is made. `orderBy` builds the ORDER BY
+// alone from an order-only `Keyset.Order` (unpaged and offset listings), each key in its own direction,
+// and `make` reuses it. No COLLATE is ever written: the backend's collation is what it is. Columns come only from the
 // declaration and pass through the client's identifier escaping; the direction is one of two fixed
 // keywords; cursor values are always bound parameters. The seek reads each key's value from the
 // cursor by the key's column name, so no caller spells the values positionally and a swapped pair
@@ -13,6 +15,16 @@
 import { Defects, type Keyset } from "@awthaq/ports";
 import type * as SqlClient from "effect/sql/SqlClient";
 import type * as Statement from "effect/sql/Statement";
+
+/** `c1 ASC, c2 DESC, ...`: the ORDER BY of an order, each key in its own direction, columns escaped by the client. */
+export const orderBy =
+  <Row>(order: Keyset.Order<Row>) =>
+  (sql: SqlClient.SqlClient): Statement.Fragment =>
+    sql.csv(
+      order.keys.map((k) =>
+        k.direction === "desc" ? sql`${sql(k.column)} DESC` : sql`${sql(k.column)} ASC`,
+      ),
+    );
 
 /** One listing's seek: the cursor predicate and the ORDER BY, both derived from its declaration. */
 export interface Seek {
@@ -55,9 +67,6 @@ export const make = <Row, Cursor>(declaration: Keyset.Declaration<Row, Cursor>):
       const bound = sql.csv(keys.map((k) => sql`${cursor[k.column]}`));
       return descending ? sql`(${columns}) < (${bound})` : sql`(${columns}) > (${bound})`;
     },
-    orderBy: (sql) =>
-      sql.csv(
-        keys.map((k) => (descending ? sql`${sql(k.column)} DESC` : sql`${sql(k.column)} ASC`)),
-      ),
+    orderBy: orderBy(declaration),
   };
 };

@@ -1,41 +1,42 @@
 ---
 gsd_state_version: "1.0"
-milestone: v1.0
-milestone_name: Architecture Deepening, batch 3
+milestone: v1.1
 status: Awaiting next milestone
-stopped_at: Phase 7 complete — all phases complete
-last_updated: "2026-11-15T02:28:58.306Z"
-last_activity: 2026-11-15
-last_activity_desc: Milestone v1.0 completed and archived
-state_head: 95a0f1710b83bbf954c9a36390628385ae098ad6
+stopped_at: Milestone v1.1 completed and archived
+last_updated: "2026-12-03T11:37:23.753Z"
+last_activity: 2026-12-03
+last_activity_desc: "Milestone v1.1 shipped as draft PR #86 (architecture/deepening-batch-4)"
+state_head: d7733aa3bc8f32903130bee57887a6819c8c3ef9
 progress:
-  total_phases: 7
-  completed_phases: 7
-  total_plans: 52
-  completed_plans: 52
-current_phase: 7
+  total_phases: 8
+  completed_phases: 8
+  total_plans: 61
+  completed_plans: 61
+  percent: 100
+milestone_name: Architecture Deepening, batch 4
+current_phase: "14.1"
 ---
 
 # Project State
 
 ## Project Reference
 
-See: .planning/PROJECT.md (updated 2026-11-14)
+See: .planning/PROJECT.md (updated 2026-12-03)
 
 **Core value:** Composition is checked by the compiler: a missing plugin, port or duplicate slot is a compile error, not a runtime surprise.
-**Current focus:** Phase 7 — World scaffold and Credentials split
+**Current focus:** Planning next milestone (v1.1 shipped 2026-12-03)
 
 ## Current Position
 
-Phase: Milestone v1.0 complete
+Phase: Milestone v1.1 complete
 Plan: —
 Status: Awaiting next milestone
-Last activity: 2026-11-15 — Milestone v1.0 completed and archived
+Last activity: 2026-12-03 -- Milestone v1.1 shipped as draft PR #86 (architecture/deepening-batch-4)
 
 ## Performance Metrics
 
 **Velocity:**
-- Total plans completed: 52
+- Total plans completed: 61 (v1.1); v1.0 closed at 52 plans over 7 phases
 - Average duration: -
 - Total execution time: 0.0 hours
 
@@ -43,13 +44,14 @@ Last activity: 2026-11-15 — Milestone v1.0 completed and archived
 
 | Phase | Plans | Total | Avg/Plan |
 |-------|-------|-------|----------|
-| 1 | 4 | - | - |
-| 2 | 5 | - | - |
-| 3 | 9 | - | - |
-| 4 | 9 | - | - |
-| 5 | 6 | - | - |
-| 6 | 12 | - | - |
-| 7 | 7 | - | - |
+| 08 | 7 | - | - |
+| 9 | 6 | - | - |
+| 10 | 8 | - | - |
+| 11 | 8 | - | - |
+| 12 | 4 | - | - |
+| 13 | 12 | - | - |
+| 14 | 8 | - | - |
+| 14.1 | 8 | - | - |
 
 **Recent Trend:**
 - Last 5 plans: -
@@ -60,84 +62,73 @@ Last activity: 2026-11-15 — Milestone v1.0 completed and archived
 
 | Plan | Duration | Tasks | Files |
 |------|----------|-------|-------|
-| Phase 01 P01 | 20min | 3 tasks | 5 files |
-| Phase 01 P02 | 2 min | 2 tasks | 3 files |
-| Phase 01 P03 | 8 min | 2 tasks | 6 files |
-| Phase 01 P04 | 25 min | 3 tasks | 3 files |
-| Phase 02 P01 | 25min | 2 tasks | 3 files |
-| Phase 02 P02 | 15min | 2 tasks | 4 files |
-| Phase 02 P03 | 12min | 2 tasks | 5 files |
-| Phase 02 P04 | 15min | 2 tasks | 3 files |
-| Phase 02 P05 | 40min | 2 tasks | 3 files |
-| Phase 03 P01 | 35min | 2 tasks | 2 files |
-| Phase 03 P02 | 30min | 2 tasks | 3 files |
-| Phase 03 P03 | 25min | 2 tasks | 5 files |
-| Phase 03 P04 | 15min | 2 tasks | 3 files |
-| Phase 03 P05 | 20min | 2 tasks | 6 files |
-| Phase 03 P06 | 25 min | 2 tasks | 5 files |
-| Phase 03 P07 | 20min | 2 tasks | 3 files |
-| Phase 03 P08 | 15min | 2 tasks | 3 files |
-| Phase 03 P09 | 25min | 2 tasks | 1 files |
-| Phase 04 P01 | 40min | 3 tasks | 6 files |
-| Phase 04 P02 | 25min | 2 tasks | 6 files |
-| Phase 04 P03 | 25min | 2 tasks | 4 files |
-| Phase 04 P04 | 15min | 2 tasks | 9 files |
-| Phase 04 P05 | 25min | 2 tasks | 4 files |
-| Phase 04 P06 | 30min | 2 tasks | 3 files |
-| Phase 04 P07 | 25min | 2 tasks | 9 files |
-| Phase 04 P08 | 25min | 2 tasks | 6 files |
-| Phase 04 P09 | 40min | 2 tasks | 1 files |
-| Phase 05 P01 | 17min | 2 tasks | 2 files |
-| Phase 05 P02 | 10min | 2 tasks | 4 files |
-| Phase 05 P03 | 12min | 2 tasks | 3 files |
-| Phase 05 P04 | 8min | 3 tasks | 4 files |
-| Phase 05 P05 | 10min | 2 tasks | 5 files |
-| Phase 06 P03 | long | 3 tasks | 1 files |
-| Phase 06 P08 | 25m | 3 tasks | 11 files |
-| Phase 07 P05 | 40min | 3 tasks | 3 files |
+| Phase 08 P01 | 25min | 3 tasks | 1 files |
+| Phase 08 P02 | 10 min | 3 tasks | 2 files |
+| Phase 08 P04 | 28 min | 3 tasks | 2 files |
+| Phase 08 P05 | 40 min | 3 tasks | 2 files |
+| Phase 08 P06 | 20 min | 2 tasks | 5 files |
+| Phase 08 P03 | 8 min | 2 tasks | 2 files |
+| Phase 08 P07 | 25 min | 3 tasks | 2 files |
+| Phase 09 P01 | 8 min | 3 tasks | 7 files |
+| Phase 09 P02 | 12min | 3 tasks | 11 files |
+| Phase 09 P03 | 15min | 3 tasks | 6 files |
+| Phase 09 P04 | 12 min | 2 tasks | 4 files |
+| Phase 09 P05 | 3 min | 3 tasks | 7 files |
+| Phase 09 P06 | 25 min | 3 tasks | 5 files |
+| Phase 10 P01 | 7 min | 2 tasks | 9 files |
+| Phase 10 P02 | 10min | 3 tasks | 7 files |
+| Phase 10 P03 | 7 min | 2 tasks | 8 files |
+| Phase 10 P04 | 14 min | 2 tasks | 8 files |
+| Phase 10 P05 | 25min | 3 tasks | 8 files |
+| Phase 10 P06 | 15 min | 2 tasks | 12 files |
+| Phase 10 P07 | 12min | 2 tasks | 6 files |
+| Phase 10 P08 | 25min | 2 tasks | 6 files |
+| Phase 11 P01 | 11 min | 3 tasks | 8 files |
+| Phase 11 P02 | 13 min | 3 tasks | 16 files |
+| Phase 11 P03 | 8 min | 3 tasks | 5 files |
+| Phase 11 P04 | 10 min | 2 tasks | 9 files |
+| Phase 11 P05 | 15 min | 3 tasks | 7 files |
+| Phase 11 P06 | 25 min | 3 tasks | 5 files |
+| Phase 11 P07 | 35 min | 3 tasks | 10 files |
+| Phase 11 P08 | n/a | 3 tasks | 1 files |
+| Phase 12 P01 | 15 min | 3 tasks | 4 files |
+| Phase 12 P02 | 8 min | 3 tasks | 7 files |
+| Phase 12 P03 | 14min | 3 tasks | 13 files |
+| Phase 12 P04 | 13 min | 3 tasks | 7 files |
+| Phase 13 P01 | 17min | 3 tasks | 6 files |
+| Phase 13 P02 | 25 min | 3 tasks | 13 files |
+| Phase 13 P03 | 35 min | 3 tasks | 6 files |
+| Phase 13 P04 | 18 min | 3 tasks | 8 files |
+| Phase 13 P05 | 20 min | 3 tasks | 4 files |
+| Phase 13 P06 | about 15 min | 2 tasks | 4 files |
+| Phase 13 P07 | 12 min | 2 tasks | 2 files |
+| Phase 13 P08 | about 35 min | 3 tasks | 10 files |
+| Phase 13 P09 | 25 min | 3 tasks | 7 files |
+| Phase 13 P10 | 11 min | 3 tasks | 10 files |
+| Phase 13 P11 | 25 min | 2 tasks | 9 files |
+| Phase 13 P12 | 35 min | 2 tasks | 2 files |
+| Phase 14 P01 | 20 min | 3 tasks | 7 files |
+| Phase 14 P02 | 12 min | 2 tasks | 3 files |
+| Phase 14 P03 | 7 min | 3 tasks | 10 files |
+| Phase 14 P04 | 10 min | 3 tasks | 4 files |
+| Phase 14 P05 | 12 min | 2 tasks | 7 files |
+| Phase 14 P06 | 15 min | 2 tasks | 3 files |
+| Phase 14 P07 | 11 min | 3 tasks | 8 files |
+| Phase 14 P08 | 40 min | 2 tasks | 2 files |
+| Phase 14.1 P01 | 23 min | 3 tasks | 7 files |
+| Phase 14.1 P02 | 16 min | 2 tasks | 5 files |
+| Phase 14.1 P03 | 12 min | 2 tasks | 5 files |
+| Phase 14.1 P04 | 20 min | 2 tasks | 8 files |
+| Phase 14.1 P05 | 15 min | 2 tasks | 4 files |
+| Phase 14.1 P06 | 40min | 3 tasks | 4 files |
+| Phase 14.1 P07 | 25 min | 2 tasks | 6 files |
+| Phase 14.1 P08 | 15 min | 2 tasks | 2 files |
 
 ## Accumulated Context
 
 ### Decisions
 
-Decisions are logged in PROJECT.md Key Decisions table.
-Recent decisions affecting current work:
-
-- [Roadmap]: Seven phases follow research/SUMMARY.md order: CLI views, TestAuth split, keyset, connection lifecycle, table list, record scaffolding (spike/no-go gate), optional World scaffold + Credentials split
-- [Roadmap]: Phase 0 preconditions attach to the phase that needs them: GATE-02 (knip baseline) to Phase 1, REC-01 (Track A, ADR-EA-046) to Phase 6
-- [Roadmap]: GATE-01/02/03 map to Phase 1, GATE-04 to Phase 3 (first SQL phase); all apply to later phases too
-- [Decided]: SAML suspended-org gate is `findActive` on create and update, none on remove; cursors byte-identical per listing; id collation declared stable by construction
-- [Phase 01]: Plugin view matrix encodes the resolution contract (dot only where a view has a dot branch, then json if --format json or --json, else text) and pins failure rendering at exit 9 on the global --json only
-- [Phase 01]: 01-02: PluginViews.render resolves --format and global --json once; DOT printed with { json: false } so the global flag cannot turn it into a document; Output.report gains optional { json } override
-- [Phase 01]: Migration.apply status preview stays hand-guarded: it prints before the drift and pending checks while Output.report couples text and document at one point
-- [Phase 01]: 01-04: one minor changeset covers both the views module and the ConfigList export removal; all baseline gates re-run green at phase close
-- [Phase 02]: Surface probe kept outside the repo (never committed); TestAuth surface pinned by TestAuthSurface.test.ts (23 values runtime, 24 types compile-time)
-- [Phase 02]: Name Encryption.Encryption in composition.ts TestProvided to keep testPorts/encryption declaration emit portable (TS2883) after FoundationServices left the facade
-- [Phase 02]: 02-03: temporary session import placed in the facade import block so import ordering stays lint-clean
-- [Phase 02]: 02-04: TestFramework type re-export stays in the TestAuth facade; contractRunner imports it from ../TestFramework.ts
-- [Phase 02]: 02-05: no changeset added; probe diff empty and @awthaq/test exports only '.', nothing package-visible
-- [Phase 03]: Golden cursor test asserts whole pages (ids plus encoded cursor or null) per traversal so page count and final None are pinned
-- [Phase 03]: 03-02: Wave 0 wire pins serve with testClock: true and advance 1 ms between creates; pins name the cursor types through the aliases later plans keep
-- [Phase 03]: 03-03: Keyset.key infers with no annotations (spike); window decides follows-cursor by the first non-zero key comparison; A1 confirmed (TS2322/TS4111), no cursor-schema factory
-- [Phase 03]: 03-04: KeysetSql refuses mixed-direction declarations with Defects.InvalidConfiguration at make (setting 'keyset order'); wrong cursor arity is Defects.InvariantViolation at after
-- [Phase 03]: 03-05: Users.UserCursor and Users.UsersPage kept as names, now aliases of UserStore.UserCursor and Keyset.Page; usersPage SQL is one template via sql.and over an optional KeysetSql seek
-- [Phase 03]: 03-06: OrganizationCursor defined in OrganizationRecords, aliased by OrganizationDirectory and AdminTenants; the admin gate stays in AdminTenants.listOrganizations
-- [Phase 03]: 03-07: ImpersonationPage is a Keyset.Page alias; AdminApi.LimitSchema bound by Keyset.MIN_LIMIT/MAX_LIMIT; KEY-06 scoped grep at 0
-- [Phase 03]: 03-08: BEH-EA-036 amended in place (Rev 1.14, traceability 1.91); changeset names byCreation, pageLimit, DEFAULT_PAGE_SIZE, MAX_PAGE_SIZE as removed
-- [Phase 03]: 03-09: Postgres confirmations recorded as open CI items, not passes; GATE-04 not-run-locally record satisfied, CI pass outstanding
-- [Phase 04]: 04-01: Postgres full-suite record at HEAD is clean (421 files, 6629 tests, no failures); Wave 0 pins import no DomainClaims; SCIM orphan is finding F-04-01 only (CONN-F1); two unit-suite intermittents recorded (passkey ChallengeStore sql, organization TenantMiddleware loopback)
-- [Phase 04]: 04-02: suspension step uses OrganizationRecords.setSuspended (AppServices widened by one type member in SamlWorld.ts); race cases assert one observed-counts object each so the red output shows every divergent count
-- [Phase 04]: 04-03: DomainClaims lock key is organization-level (organization_domain_claim:org:<id>) via SqlStore.atomically; owner rows inserted sorted, read in input order
-- [Phase 04]: 04-04: OrganizationConnectionLifecycle exposed (key awthaq/plugin/organization/ConnectionLifecycle); taken-domain mapping on the claim call, compensation inside the SqlTransaction effect
-- [Phase 04]: 04-05: OIDC remove reads the row first for its previous domains; events and cache invalidation stay in the store after the lifecycle returns
-- [Phase 04]: 04-06: SqlTransaction stays in the SAML plugin ports (tsc rejects the drop); SAML update/refresh answer NotFound before the lifecycle gate; BDD red window closed (1580 passed, 0 failed)
-- [Phase 04]: 04-07: DomainClaims reachable only at @awthaq/organization/records; RecordsBoundary.test.ts refuses non-organization src imports of it and a root export; withClaim/withRelease deleted
-- [Phase 04]: 04-08: suspended and missing organizations stay indistinguishable in the spec wording; DomainClaims.test.ts traceability row narrowed to the Postgres lock test
-- [Phase 04]: 04-09: phase-close gates recorded in 04-BASELINE.md; every gate meets the baseline; Postgres run locally on the CI image, CI confirmation open (no git remote)
-- [Phase 05]: CAT-04 minimal-fix branch not taken: the BDD STAMPED_TABLES literal is a second real copy and auth_relay_cursor and rate_limit_buckets are in no list; the candidate closes with the catalogue (CAT-01..03)
-- [Phase 05]: 05-03: partitionedTables typed via Extract over the declared tuple so the quoted reservations name stays on one line; replicated documented as LaggingReplica mirror set, not the ADR-EA-024 read set
-- [Phase 05]: 05-04: TenantScope exports annotated typeof CoreTables views; Auth.ts projects the stamped view (UnknownParent wording now 'tenant-stamped core table')
-- [Phase 06]: Spike verdict go: comparators (Keyset.chronological, by divergent copies) and unavailable-label (StoreFailure.labelled, net +1) pass; tenant-visibility, wire-row, sqlstore-make not pursued
+The full log lives in the PROJECT.md Key Decisions table. The v1.1 per-phase decisions are archived with the phase artifacts in `.planning/milestones/v1.1-phases/` and summarised in `.planning/MILESTONES.md`.
 
 ### Pending Todos
 
@@ -145,9 +136,18 @@ None yet.
 
 ### Blockers/Concerns
 
-- [Phase 6]: Postgres runs locally on the CI image (Debian `postgres:16` container `awthaq-p3-pg` on port 55433, pass `AWTHAQ_POSTGRES_URL` explicitly; use `--shm-size=1g` for full-suite runs); hosted CI cannot run (no git remote), so record "CI confirmation open"
-- [Phase 6]: REC-03 and REC-04 are conditional on the spike go decision; a no-go closes them as not pursued
-- [Phase 1]: knip baseline is already dirty (3 unlisted deps in the sql fixture, `.reports/`, untracked `.claude/`); record it, do not "fix" it by adding `@awthaq/core` to sql (cycle)
+- [Phase 8 baseline]: `pnpm format:check` and `pnpm knip` exit 1 on the untouched tree because of untracked tool directories (`.codex/`, `.claude/`, `.reports/`); compare gates against `08-BASELINE.md`, not against exit 0. Do not "fix" knip by adding `@awthaq/core` to sql (cycle)
+- [Phase 11 follow-up]: deferred review IN-02 (10/50 ms offsets in `SqlStore.test.ts` overlap cases)
+- [Phase 14.1 follow-up]: census section 9 residuals: `SamlAdmin.rotateSigningKey` writes an ungated key, option-a sweep deadlock window (T-14.1-20), invitation accept's team membership vs team removal (D-12); review WR-01 (`waitForRowLockWaiter` counts lock rows not sessions, not tied to the table) and WR-02 (RSA keygen held under the live gate, unmeasured) open in `milestones/v1.1-phases/14.1-*/14.1-REVIEW-DISPOSITION.md`; IN-01 (memory twin has no rollback), IN-02 (removals-only roster vs removed team answers success)
+- [v1.1 instruments]: the Phase 8 censuses and `11-census-check.sh` are line-anchored point-in-time checks (now under `milestones/v1.1-phases/`); re-anchor before using them as gates
+- [Phase 12 follow-up]: `enableRls` is not atomic on a bad plugin identifier; a plugin table named like a core table replaces core's policy (matrix case 39); unifying the two Derived-parent rules is a coverage-changing decision for a later phase
+- [Phase 13 follow-up]: on the 12 ascending listings whose ids are minted by `uuidV7` in insertion order, the generated case cannot invert a tie by id, so an adapter that dropped only the id tie-break there would pass (a missing ORDER BY or an id-only order is caught); review IN-01 (collation-last rule enforced only by `orderCase`), IN-02 (`describe` → `describeOrder`), IN-03 (collation guard after the first read) deferred
+- [v1.0-v1.1]: every Postgres leg so far is a local Debian `postgres:16` run with CI confirmation open. The phase records say "no git remote", but `origin` (git@github.com:awthaq/awthaq.git) is configured as of 2026-12-03; v1.1 was pushed as draft PR #86 on 2026-12-03 (its first hosted CI run)
+- [Known open from v1.0]: worker-keyed schema collisions when two vitest processes share a database, and load-induced timing flakes; new race and recorder tests are flake candidates, assert counts never timing
+
+### Roadmap Evolution
+
+- v1.1: Phase 14.1 was inserted after Phase 14 (live-gate census F1-F7) and shipped with the milestone
 
 ## Deferred Items
 
@@ -159,10 +159,11 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-11-15T01:34:58.855Z
-Stopped at: Phase 7 complete — all phases complete
+Last session: 2026-12-03
+Stopped at: Milestone v1.1 completed and archived (tag v1.1 on gsd/phase-14.1)
 Resume file: None
 
 ## Operator Next Steps
 
-- Start the next milestone with /gsd-new-milestone
+- `main` is fast-forwarded to each completed phase branch only at the user's request (`git fetch . gsd/phase-NN:main`). `gsd/phase-14.1`, which carries the v1.1 close, is pushed as `origin/architecture/deepening-batch-4` (draft PR #86 into `main`) and is not merged yet
+- Start the next milestone with /gsd-new-milestone, then /gsd-cleanup if wanted

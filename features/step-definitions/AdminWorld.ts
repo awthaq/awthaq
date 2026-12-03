@@ -26,8 +26,7 @@ import * as Redacted from "effect/Redacted";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Ref from "effect/Ref";
-import { TestAuth, type UserAgent } from "@awthaq/test";
-import { captureEvents } from "./shared/EventCapture.ts";
+import { TestAuth, TestEvents, type UserAgent } from "@awthaq/test";
 import { resolveCredential } from "./shared/ResolveCredential.ts";
 
 /** What this world reads back by tag: core's events and the admin plugins' own (ADR-EA-049). */
@@ -85,7 +84,9 @@ export interface AppOptions {
 
 const built = Auth.make([Admin.Admin]);
 
-const buildAppLayer = (options: AppOptions, events: Ref.Ref<ReadonlyArray<WorldEvent>>) => {
+type EventsCell = Ref.Ref<Effect.Effect<ReadonlyArray<WorldEvent>>>;
+
+const buildAppLayer = (options: AppOptions, events: EventsCell) => {
   // `options.canImpersonate` omitted reconstructs `AdminConfig`'s own
   // fail-closed default (`() => Effect.succeed(false)`) explicitly —
   // behaviorally identical to not providing `Admin.config(...)` at all
@@ -101,15 +102,20 @@ const buildAppLayer = (options: AppOptions, events: Ref.Ref<ReadonlyArray<WorldE
       ...(options.canManageUsers === undefined ? {} : { canManageUsers: options.canManageUsers }),
     }),
     decorate: UsersLive,
-    // Core's events and the admin plugins' own (the bus is typed open, ADR-EA-049); the race fix lives in the helper.
-    taps: captureEvents(events, AuthEvents.is(worldEvents)),
+    // Core's events and the admin plugins' own (the bus is typed open, ADR-EA-049); the subscribe-timing guarantee
+    // lives in `TestEvents.record`. The cell holds the recording's read once this layer builds.
+    taps: Layer.effectDiscard(
+      Effect.flatMap(TestEvents.record(AuthEvents.is(worldEvents)), (recording) =>
+        Ref.set(events, recording.events),
+      ),
+    ),
   });
 };
 
 export interface AppHandle {
   /** The composition served and read through one memo map: the handler and `run` share every instance. */
   readonly app: TestAuth.App<AppServices>;
-  readonly events: Ref.Ref<ReadonlyArray<WorldEvent>>;
+  readonly events: Effect.Effect<ReadonlyArray<WorldEvent>>;
 }
 
 export type AppServices = Layer.Success<ReturnType<typeof buildAppLayer>>;
@@ -124,11 +130,12 @@ export class World extends Context.Service<World, WorldShape>()("features/AdminW
 
 const buildApp = (options: AppOptions) =>
   Effect.gen(function* () {
-    const events = Ref.makeUnsafe<ReadonlyArray<WorldEvent>>([]);
+    // Reads `[]` until the app's layer first builds (lazily), then the recording's read.
+    const events: EventsCell = Ref.makeUnsafe(Effect.succeed<ReadonlyArray<WorldEvent>>([]));
     const app = yield* TestAuth.serve(buildAppLayer(options, events), {
       baseUrl: ORIGIN,
     });
-    return { app, events };
+    return { app, events: Effect.flatten(Ref.get(events)) };
   });
 
 export const WorldLive = Layer.effect(
@@ -267,7 +274,7 @@ export const principalOfToken: (token: string) => Effect.Effect<Api.Principal, n
 
 export const publishedEvents = Effect.fn("features.admin.publishedEvents")(function* () {
   const { events } = yield* appHandle();
-  return yield* Ref.get(events);
+  return yield* events;
 });
 
 export const setOutcome = Effect.fn("features.admin.setOutcome")(function* (

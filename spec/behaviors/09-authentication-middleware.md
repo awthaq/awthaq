@@ -5,12 +5,12 @@
 > | Property | Value |
 > |---|---|
 > | Document ID | EFAUTH-BEH-09 |
-> | Revision | 1.7 |
-> | Effective Date | 2026-11-08 |
+> | Revision | 1.8 |
+> | Effective Date | 2026-12-03 |
 > | Status | Effective |
 > | Author | awthaq Engineering |
 > | Classification | Functional Specification |
-> | Change History | 1.0 (2026-09-12): Initial release (CCR-EA-001) <br> 1.1 (2026-09-29): BEH-EA-066's native-client paragraph restated as shipped behaviour — opt-in bearer delivery (MNA-001), `set-auth-token` rotation, CSRF bootstrap (MNA-009) <br> 1.2 (2026-09-29): bearer/`x-api-key` credential-resolver registry (MAPS-001/MAPS-004/NAM-001), `MachineAuthentication` tier with the `apiKey` scheme (OCM-002) <br> 1.3 (2026-09-29): Replaced the pre-implementation banner with implementation pointers (DTWS-001, CCR-EA-006) <br> 1.4 (2026-10-14): `SessionDelivery.respond(request, mint)` is the one call every issuing handler makes (mode, mint, deliver); `RequestContext.layer` stays opt-in and `AuthHttp.coreHandlers` warns at build when it is absent (plan 01 phase 6) <br> 1.5 (2026-10-18): credential resolution is one module, `@awthaq/server`'s `Credentials` (ADR-EA-042): Path A, Path B and the web adapter are adapters over it; a tier admits only the principals it declares, claimed credentials join the per-request memo, and the chain is read from the middleware declaration by every entry point (plan 11) <br> 1.6 (2026-11-08): BEH-EA-066 native clients: delivery is resolved by the endpoint's `SessionLifecycle` marker; every bearer delivery carries `set-auth-token`; an ended session answers `x-awthaq-session-ended` (ADR-EA-045, architecture plan 21) <br> 1.7 (2026-11-08): request facts are read from `Api.AuthRequestContext` (ADR-EA-047, architecture plan 26) |
+> | Change History | 1.0 (2026-09-12): Initial release (CCR-EA-001) <br> 1.1 (2026-09-29): BEH-EA-066's native-client paragraph restated as shipped behaviour — opt-in bearer delivery (MNA-001), `set-auth-token` rotation, CSRF bootstrap (MNA-009) <br> 1.2 (2026-09-29): bearer/`x-api-key` credential-resolver registry (MAPS-001/MAPS-004/NAM-001), `MachineAuthentication` tier with the `apiKey` scheme (OCM-002) <br> 1.3 (2026-09-29): Replaced the pre-implementation banner with implementation pointers (DTWS-001, CCR-EA-006) <br> 1.4 (2026-10-14): `SessionDelivery.respond(request, mint)` is the one call every issuing handler makes (mode, mint, deliver); `RequestContext.layer` stays opt-in and `AuthHttp.coreHandlers` warns at build when it is absent (plan 01 phase 6) <br> 1.5 (2026-10-18): credential resolution is one module, `@awthaq/server`'s `Credentials` (ADR-EA-042): Path A, Path B and the web adapter are adapters over it; a tier admits only the principals it declares, claimed credentials join the per-request memo, and the chain is read from the middleware declaration by every entry point (plan 11) <br> 1.6 (2026-11-08): BEH-EA-066 native clients: delivery is resolved by the endpoint's `SessionLifecycle` marker; every bearer delivery carries `set-auth-token`; an ended session answers `x-awthaq-session-ended` (ADR-EA-045, architecture plan 21) <br> 1.7 (2026-11-08): request facts are read from `Api.AuthRequestContext` (ADR-EA-047, architecture plan 26) <br> 1.8 (2026-12-03): BEH-EA-069: PrincipalResolver.resolve takes optional facts, the shared user read; the error channel is StoreUnavailable (RES-03) |
 
 ---
 
@@ -104,8 +104,11 @@ This restates BEH-EA-029 from the middleware's own point of view: the difference
 ## BEH-EA-069: `PrincipalResolver` maps a verified session to a `Principal` value
 
 ```ts
-type PrincipalResolver = { resolve: (session: Session) => Effect.Effect<Principal, never> }
+type PrincipalResolver = { resolve: (session: Session, facts?: PrincipalFacts) => Effect.Effect<Principal, StoreUnavailable> }
+type PrincipalFacts = { user: Effect.Effect<Option<UserRecord>, StoreUnavailable> }
 ```
+
+When the caller asked for the user (`Credentials.resolve(..., { user: true })`, web `getSession`), the resolver receives the request's one shared user read as `facts`; a one-argument resolver ignores it.
 
 ```text
 REQUIREMENT: `PrincipalResolver` MUST derive a `Principal` (BEH-EA-025)

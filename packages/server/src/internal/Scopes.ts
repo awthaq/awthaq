@@ -20,8 +20,9 @@ import type { Rotation, Scope } from "./Resolution.ts";
 
 /**
  * PIL-005/NHS-007: delivers a rotated secret on whatever response the
- * request ends up with — registered as a pre-response handler by the one
- * `verify` call that rotated, so it runs for every route style (Path A's
+ * request ends up with — registered as a pre-response handler when the
+ * session that rotated settles (resolves the request, or meets a principal-stage
+ * outage), so it runs for every route style (Path A's
  * middleware, Path B's `RequirePermission`) and every handler outcome,
  * including a typed-error response (a `flatMap` on the handler's success, as
  * this used to be, never sees `HandlerError`, so the rotated secret was lost
@@ -96,7 +97,11 @@ export const httpScope = (
       ),
   }) satisfies Scope;
 
-/** A framework call (web `getSession`): its own memo identity; rotations are collected, never written here. */
+/**
+ * A framework call (web `getSession`): its own memo identity; rotations are collected, never written here. It
+ * receives at most the resolved session's rotation. Web reads that rotation from `Resolved.rotation` (RES-03); the
+ * collected list stays for callers that read it.
+ */
 export const collecting = Effect.gen(function* () {
   const seen = yield* Ref.make<ReadonlyArray<Rotation>>([]);
   const scope = {

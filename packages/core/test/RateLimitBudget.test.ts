@@ -7,7 +7,6 @@ import * as Cause from "effect/Cause";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
-import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
 import * as Logger from "effect/Logger";
 import * as Metric from "effect/Metric";
@@ -15,11 +14,11 @@ import * as Option from "effect/Option";
 import * as Ref from "effect/Ref";
 import * as References from "effect/References";
 import * as Schema from "effect/Schema";
-import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
 import * as HttpApi from "effect/http-api/HttpApi";
 import * as HttpApiEndpoint from "effect/http-api/HttpApiEndpoint";
 import * as HttpApiGroup from "effect/http-api/HttpApiGroup";
+import * as TestEvents from "../../test/src/TestEvents.ts";
 import * as Persistence from "../src/Persistence.ts";
 import * as AuditLog from "../src/AuditLog.ts";
 import * as AuthEvents from "../src/AuthEvents.ts";
@@ -408,16 +407,8 @@ describe("spend (BEH-EA-105/106, EOTS-007)", () => {
 
   it.effect("a breach answers Api.RateLimited and publishes without the key", () =>
     Effect.gen(function* () {
-      const events = yield* AuthEvents.AuthEvents;
       const limits = yield* RateLimits.budget(inviteOwner);
-      const collected = yield* Effect.forkChild(
-        events.stream.pipe(
-          Stream.filter(AuthEvents.is("auth.rateLimit.exceeded")),
-          Stream.take(1),
-          Stream.runCollect,
-        ),
-        { startImmediately: true },
-      );
+      const recording = yield* TestEvents.record(AuthEvents.is("auth.rateLimit.exceeded"));
       yield* limits.spend("createByEmail", { email: "alice@example.com" });
       yield* limits.spend("createByEmail", { email: "alice@example.com" });
       const failure = yield* limits
@@ -425,7 +416,7 @@ describe("spend (BEH-EA-105/106, EOTS-007)", () => {
         .pipe(Effect.flip);
       assert.instanceOf(failure, Api.RateLimited);
       assert.isAbove(failure.retryAfterMillis, 0);
-      const [event] = yield* Fiber.join(collected);
+      const event = yield* recording.waitFor(() => true);
       assert.deepInclude(event, {
         _tag: "auth.rateLimit.exceeded",
         group: "invite",
@@ -434,7 +425,7 @@ describe("spend (BEH-EA-105/106, EOTS-007)", () => {
         dimension: "identity",
       });
       assert.isFalse(JSON.stringify(event).includes("alice"));
-    }).pipe(Effect.provide(Live)),
+    }).pipe(Effect.scoped, Effect.provide(Live)),
   );
 
   it.effect("a breach increments the counter and logs a warning without the key", () =>
@@ -488,28 +479,20 @@ describe("spend (BEH-EA-105/106, EOTS-007)", () => {
 
   it.effect("a group-wide rule reports the endpoint spend names", () =>
     Effect.gen(function* () {
-      const events = yield* AuthEvents.AuthEvents;
       const limits = yield* RateLimits.budget(inviteOwner);
-      const collected = yield* Effect.forkChild(
-        events.stream.pipe(
-          Stream.filter(AuthEvents.is("auth.rateLimit.exceeded")),
-          Stream.take(1),
-          Stream.runCollect,
-        ),
-        { startImmediately: true },
-      );
+      const recording = yield* TestEvents.record(AuthEvents.is("auth.rateLimit.exceeded"));
       const spend = limits.spend("revokeByUser", { userId: "u1" }, { endpoint: "revoke" });
       yield* spend;
       yield* spend;
       yield* spend;
       yield* spend.pipe(Effect.flip);
-      const [event] = yield* Fiber.join(collected);
+      const event = yield* recording.waitFor(() => true);
       assert.deepInclude(event, {
         group: "invite.admin",
         endpoint: "revoke",
         rule: "revokeByUser",
       });
-    }).pipe(Effect.provide(Live)),
+    }).pipe(Effect.scoped, Effect.provide(Live)),
   );
 
   it.effect("RateLimiter.layerPermissive never refuses", () =>

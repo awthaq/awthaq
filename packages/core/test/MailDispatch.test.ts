@@ -9,8 +9,8 @@ import * as Latch from "effect/Latch";
 import * as Layer from "effect/Layer";
 import * as Ref from "effect/Ref";
 import * as Scope from "effect/Scope";
-import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
+import * as TestEvents from "../../test/src/TestEvents.ts";
 import * as Persistence from "../src/Persistence.ts";
 import * as AuditLog from "../src/AuditLog.ts";
 import * as AuthEvents from "../src/AuthEvents.ts";
@@ -34,19 +34,12 @@ const withDispatcher = <A, E, R>(
 ) =>
   Effect.scoped(
     Effect.gen(function* () {
-      const events = yield* AuthEvents.AuthEvents;
-      const seen = yield* Ref.make<ReadonlyArray<AuthEvents.AuthEvent>>([]);
-      yield* Effect.forkScoped(
-        events.stream.pipe(
-          Stream.filter(AuthEvents.is("auth.mail.failed")),
-          Stream.runForEach((event) =>
-            Ref.update(seen, (all) => [...all, AuthEvents.payloadOf(event)]),
-          ),
-        ),
-        { startImmediately: true },
-      );
+      const recording = yield* TestEvents.record(AuthEvents.is("auth.mail.failed"));
       const dispatcher = yield* MailDispatch.make.pipe(Effect.provide(MailDispatch.config(config)));
-      return yield* use(dispatcher, Ref.get(seen));
+      return yield* use(
+        dispatcher,
+        Effect.map(recording.events, (all) => all.map((event) => AuthEvents.payloadOf(event))),
+      );
     }),
   ).pipe(Effect.provide(EventsLive));
 

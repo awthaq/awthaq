@@ -7,7 +7,7 @@
 // shared persistence stratum.
 
 import { Keyset } from "@awthaq/ports";
-import { KeysetSql, Models as SqlModels, StoreFailure, TenantScoped } from "@awthaq/sql";
+import { KeysetSql, Models as SqlModels, SqlStore, StoreFailure, TenantScoped } from "@awthaq/sql";
 import * as Context from "effect/Context";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Data from "effect/Data";
@@ -21,6 +21,7 @@ import * as Ref from "effect/Ref";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
+import type * as SqlError from "effect/sql/SqlError";
 import * as SqlSchema from "effect/sql/SqlSchema";
 
 export interface OrganizationRecord {
@@ -52,7 +53,7 @@ export interface OrganizationCursor {
 }
 
 /** The one order `listPage` answers in on every adapter: `(createdAt, id)` ascending, `id` by code unit. */
-const pageOrder: Keyset.Declaration<OrganizationRecord, OrganizationCursor> = {
+export const pageOrder: Keyset.Declaration<OrganizationRecord, OrganizationCursor> = {
   keys: [
     Keyset.key({
       column: "createdAt",
@@ -64,6 +65,7 @@ const pageOrder: Keyset.Declaration<OrganizationRecord, OrganizationCursor> = {
     Keyset.key({
       column: "id",
       direction: "asc",
+      text: "canonical",
       order: Order.String,
       row: (organization) => organization.id,
       cursor: (cursor) => cursor.id,
@@ -139,12 +141,29 @@ export interface OrganizationRecordsShape {
     grant: TenantScoped.CrossTenant,
     ids: ReadonlyArray<string>,
   ) => Effect.Effect<ReadonlyArray<OrganizationRecord>, StoreFailure.StoreUnavailable>;
+  /**
+   * LIVE-01: runs `effect` in one unit of work (a savepoint inside a caller's) under the SHARED lock of
+   * the organization's live gate. Children of one organization hold it together; deletion
+   * (`withGateExclusive`) excludes them. It names a lock and reads or writes no row: the liveness
+   * re-check belongs to `OrganizationLiveGate`. A lock or transaction failure is a `SqlError`.
+   * Memory records have no concurrency, so they run `effect` unchanged.
+   */
+  readonly withGateShared: (
+    organizationId: string,
+  ) => <A, E, R>(effect: Effect.Effect<A, E, R>) => Effect.Effect<A, E | SqlError.SqlError, R>;
+  /** LIVE-01: as `withGateShared`, under the EXCLUSIVE lock of the same gate; organization deletion takes it. */
+  readonly withGateExclusive: (
+    organizationId: string,
+  ) => <A, E, R>(effect: Effect.Effect<A, E, R>) => Effect.Effect<A, E | SqlError.SqlError, R>;
 }
 
 export class OrganizationRecords extends Context.Service<
   OrganizationRecords,
   OrganizationRecordsShape
 >()("awthaq/organization/records/OrganizationRecords") {}
+
+/** LIVE-01: the one lock every write under an organization takes shared and its deletion takes exclusive. */
+const liveGateKey = (organizationId: string): string => `organization_live:org:${organizationId}`;
 
 const notFound = (id: string): OrganizationRecordNotFound => new OrganizationRecordNotFound({ id });
 const slugTaken = (slug: string): OrganizationRecordSlugTaken =>
@@ -254,7 +273,13 @@ export const layerMemory = Layer.effect(
 
     const listByIds: OrganizationRecordsShape["listByIds"] = (_grant, ids) =>
       Ref.get(state).pipe(
-        Effect.map((s) => ids.flatMap((id) => Option.toArray(HashMap.get(s, id)))),
+        Effect.map((s) => {
+          const wanted = new Set(ids);
+          return Keyset.sorted(
+            pageOrder,
+            Array.from(HashMap.values(s)).filter((row) => wanted.has(row.id)),
+          );
+        }),
       );
 
     return {
@@ -266,6 +291,8 @@ export const layerMemory = Layer.effect(
       listPage,
       delete: delete_,
       listByIds,
+      withGateShared: () => (effect) => effect,
+      withGateExclusive: () => (effect) => effect,
     };
   }),
 );
@@ -349,7 +376,8 @@ export const layerSql = Layer.effect(
     const listByIdsBase = SqlSchema.findAll({
       Request: Schema.Array(Schema.String),
       Result: OrganizationRow,
-      execute: (r) => sql`SELECT * FROM organization_org WHERE id IN ${sql.in(r)}`,
+      execute: (r) =>
+        sql`SELECT * FROM organization_org WHERE id IN ${sql.in(r)} ORDER BY ${KeysetSql.orderBy(pageOrder)(sql)}`,
     });
 
     const listByIdsQuery = (ids: ReadonlyArray<string>) =>
@@ -469,6 +497,9 @@ export const layerSql = Layer.effect(
       listPage,
       delete: delete_,
       listByIds,
+      withGateShared: (organizationId) =>
+        SqlStore.atomicallyShared(sql, liveGateKey(organizationId)),
+      withGateExclusive: (organizationId) => SqlStore.atomically(sql, liveGateKey(organizationId)),
     };
   }),
 );

@@ -16,8 +16,8 @@ import {
   Migrations,
   RateLimits,
 } from "@awthaq/core";
-import { RateLimiter, Tenant } from "@awthaq/ports";
-import { Models as SqlModels, SqlStore, StoreFailure, TenantScoped } from "@awthaq/sql";
+import { Keyset, RateLimiter, Tenant } from "@awthaq/ports";
+import { KeysetSql, Models as SqlModels, SqlStore, StoreFailure, TenantScoped } from "@awthaq/sql";
 import * as Context from "effect/Context";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Data from "effect/Data";
@@ -26,6 +26,7 @@ import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
+import * as Ord from "effect/Order";
 import * as Ref from "effect/Ref";
 import * as Schema from "effect/Schema";
 import * as HttpApiBuilder from "effect/http-api/HttpApiBuilder";
@@ -99,7 +100,8 @@ export const NotesHooksLive = Layer.mergeAll(BeforeCreateNote.layer, AfterCreate
 // transaction holding the owner's lock on Postgres) in SQL. Counting first and inserting second, in
 // two calls, would let two concurrent creates both pass at `limit - 1`. The service keeps an earlier
 // check, but only so the refusal comes before the veto hook; the store's answer is the authority.
-// Its contract suite (`test/contract/NoteRecords.ts`) classifies every method and races `create`.
+// Its contract suite (`test/contract/NoteRecords.ts`) classifies every method, races `create`, and gives
+// `listByOwner` the `list` verdict: the declared order below plus an arrangement of tied rows.
 
 export interface NoteRecord {
   readonly id: string;
@@ -109,6 +111,29 @@ export interface NoteRecord {
   /** The tenant the note was written under; `None` for a deployment without tenants. */
   readonly tenantId: Option.Option<string>;
 }
+
+/**
+ * The one order both adapters answer `listByOwner` in: oldest first, equal times by id. A declared order is
+ * the only way a listing is ordered (memory sorts with `Keyset.sorted`, SQL writes `KeysetSql.orderBy`), and
+ * the contract suite's `list` verdict proves both adapters follow it. Ids are minted UUIDv7, so `text: "canonical"`.
+ */
+export const noteOrder: Keyset.Order<NoteRecord> = {
+  keys: [
+    Keyset.key({
+      column: "created",
+      direction: "asc",
+      order: DateTime.Order,
+      row: (note: NoteRecord) => note.created,
+    }),
+    Keyset.key({
+      column: "id",
+      direction: "asc",
+      text: "canonical",
+      order: Ord.String,
+      row: (note: NoteRecord) => note.id,
+    }),
+  ],
+};
 
 /** The owner already keeps `limit` notes in the ambient tenant. */
 export class NoteRecordLimitReached extends Data.TaggedError("NoteRecords/LimitReached")<{
@@ -174,8 +199,12 @@ export const layerMemory = Layer.effect(
 
     const listByOwner: NoteRecordsShape["listByOwner"] = Effect.fnUntraced(function* (owner) {
       const seen = yield* TenantScoped.visibility();
-      return (yield* Ref.get(state)).filter(
-        (row) => row.owner === owner && TenantScoped.matches(Option.getOrNull(row.tenantId), seen),
+      return Keyset.sorted(
+        noteOrder,
+        (yield* Ref.get(state)).filter(
+          (row) =>
+            row.owner === owner && TenantScoped.matches(Option.getOrNull(row.tenantId), seen),
+        ),
       );
     });
 
@@ -222,7 +251,7 @@ export const layerSql = Layer.effect(
     });
     const decodeNotes = Schema.decodeUnknownEffect(Schema.Array(NoteRow));
     const listByOwner = (owner: string, seen: TenantScoped.Visibility) =>
-      sql`SELECT * FROM notes_note WHERE owner = ${owner} AND ${TenantScoped.predicate(sql, "tenantId", seen)} ORDER BY created ASC`.pipe(
+      sql`SELECT * FROM notes_note WHERE owner = ${owner} AND ${TenantScoped.predicate(sql, "tenantId", seen)} ORDER BY ${KeysetSql.orderBy(noteOrder)(sql)}`.pipe(
         Effect.flatMap(decodeNotes),
       );
 

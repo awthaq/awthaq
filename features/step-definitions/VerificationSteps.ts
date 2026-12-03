@@ -41,28 +41,23 @@ const sha256Hex = (value: string) => createHash("sha256").update(value).digest("
 
 const emailOf = (name: string) => `${name}@example.com`;
 
-/** The event bus copy of what happened, polled on the real clock: the subscriber fiber is not driven by `TestClock`. */
+/** The event bus copy of what happened, awaited on the real clock: the subscriber fiber is not driven by `TestClock`. */
 const awaitEvent = Effect.fn("features.verification.awaitEvent")(function* (
   tag: string,
   identifier?: string,
 ) {
   const { probes } = yield* World;
-  for (let attempt = 0; attempt < 500; attempt++) {
-    const seen = yield* Ref.get(probes.events);
-    const match = seen.find(
-      (event) =>
-        event._tag === tag &&
-        (identifier === undefined || ("identifier" in event && event.identifier === identifier)),
-    );
-    if (match !== undefined) return match;
-    yield* Effect.promise(() => new Promise<void>((resolve) => setTimeout(resolve, 2)));
-  }
-  return yield* Effect.die(new Error(`no "${tag}" event was published`));
+  const recording = yield* probes.recording;
+  return yield* recording.waitFor(
+    (event) =>
+      event._tag === tag &&
+      (identifier === undefined || ("identifier" in event && event.identifier === identifier)),
+  );
 });
 
 const eventsTagged = Effect.fn("features.verification.eventsTagged")(function* (tag: string) {
   const { probes } = yield* World;
-  return (yield* Ref.get(probes.events)).filter((event) => event._tag === tag);
+  return (yield* probes.events).filter((event) => event._tag === tag);
 });
 
 /** A token the way its issuer holds it: the row's identifier plus the plaintext only the recipient sees. */
@@ -523,7 +518,7 @@ export const verificationSteps = defineSteps<World>(({ Given, When, Then }) => {
       const { strings, probes } = yield* World;
       const identifier = yield* strings.get("presented");
       yield* awaitEvent(REPLAY, identifier);
-      const seen = (yield* Ref.get(probes.events))
+      const seen = (yield* probes.events)
         .filter(AuthEvents.is(REPLAY))
         .filter((event) => event.identifier === identifier);
       assert.equal(seen.length, 1);

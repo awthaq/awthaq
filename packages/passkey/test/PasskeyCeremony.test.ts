@@ -7,17 +7,15 @@
 // port is mocked (BEH-EA-195), with a spy on what the ceremony asks of it.
 import { AuditLog, AuthEvents, Errors, Migrations, Persistence, Users } from "@awthaq/core";
 import type { WebAuthn } from "@awthaq/ports";
-import { Rendezvous, TestSql } from "@awthaq/test";
+import { Rendezvous, TestEvents, TestSql } from "@awthaq/test";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import { assert, describe, it } from "@effect/vitest";
 import * as DateTime from "effect/DateTime";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
-import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Redacted from "effect/Redacted";
-import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
 import * as ChallengeStore from "../src/ChallengeStore.ts";
 import * as Passkey from "../src/Passkey.ts";
@@ -834,18 +832,13 @@ describe("Assertions", () => {
         `flag: ${kind}: a regression is verified, publishes the event once, flags the credential and keeps the stored counter`,
         () =>
           Effect.gen(function* () {
-            const events = yield* AuthEvents.AuthEvents;
             const arranged = yield* arrange(kind, { counter: 5 });
-            const seen = yield* Effect.forkChild(
-              events.stream.pipe(
-                Stream.filter(AuthEvents.is("auth.passkey.counterAnomaly")),
-                Stream.take(1),
-                Stream.runCollect,
-              ),
-              { startImmediately: true },
+            const recording = yield* TestEvents.record(
+              AuthEvents.is("auth.passkey.counterAnomaly"),
             );
             assert.strictEqual(yield* reasonOf(arranged, policyOf()), "verified");
-            assert.strictEqual((yield* Fiber.join(seen)).length, 1);
+            yield* recording.waitFor("auth.passkey.counterAnomaly");
+            assert.strictEqual((yield* recording.events).length, 1);
             const stored = yield* storedCredential(arranged.credentialId);
             assert.isTrue(Option.isSome(stored.counterAnomalyAt));
             assert.strictEqual(stored.counterAnomalyCount, 1);

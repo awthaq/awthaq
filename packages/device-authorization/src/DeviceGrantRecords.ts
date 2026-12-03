@@ -20,13 +20,14 @@
 
 import { Sessions, Users } from "@awthaq/core";
 import { Keyset } from "@awthaq/ports";
-import { Models as SqlModels, StoreFailure } from "@awthaq/sql";
+import { KeysetSql, Models as SqlModels, StoreFailure } from "@awthaq/sql";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as HashMap from "effect/HashMap";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
+import * as Ord from "effect/Order";
 import * as Ref from "effect/Ref";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
@@ -122,6 +123,28 @@ export class DeviceGrantRecords extends Context.Service<
   DeviceGrantRecordsShape
 >()("awthaq/device-authorization/records/DeviceGrantRecords") {}
 
+/**
+ * The one order both adapters answer `listByUser` in: oldest first, equal times by id ascending (ids are minted
+ * UUIDv7, so their code-unit order is the order on every backend).
+ */
+export const deviceGrantOrder: Keyset.Order<DeviceGrantRecord> = {
+  keys: [
+    Keyset.key({
+      column: "createdAt",
+      direction: "asc",
+      order: DateTime.Order,
+      row: (record: DeviceGrantRecord) => record.createdAt,
+    }),
+    Keyset.key({
+      column: "id",
+      direction: "asc",
+      text: "canonical",
+      order: Ord.String,
+      row: (record: DeviceGrantRecord) => record.id,
+    }),
+  ],
+};
+
 // ---- layerMemory ------------------------------------------------------------
 
 const millis = DateTime.toEpochMillis;
@@ -211,15 +234,12 @@ export const layerMemory = Layer.effect(
       listByUser: (userId) =>
         Ref.get(state).pipe(
           Effect.map((records) =>
-            HashMap.toValues(records)
-              .filter((record) => Option.exists(record.userId, (owner) => owner === userId))
-              .toSorted(
-                Keyset.chronological({
-                  createdAt: (record: DeviceGrantRecord) => record.createdAt,
-                  id: (record) => record.id,
-                  direction: "asc",
-                }),
+            Keyset.sorted(
+              deviceGrantOrder,
+              HashMap.toValues(records).filter((record) =>
+                Option.exists(record.userId, (owner) => owner === userId),
               ),
+            ),
           ),
         ),
       deleteByUser: (userId) =>
@@ -373,7 +393,7 @@ export const layerSql = Layer.effect(
       Result: Row,
       execute: (userId) => sql`
         SELECT * FROM device_authorization_grant WHERE "userId" = ${userId}
-        ORDER BY "createdAt" ASC, id ASC
+        ORDER BY ${KeysetSql.orderBy(deviceGrantOrder)(sql)}
       `,
     });
 

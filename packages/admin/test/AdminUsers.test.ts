@@ -10,14 +10,12 @@ import { assert, describe, it } from "@effect/vitest";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
-import * as Ref from "effect/Ref";
 import * as Schema from "effect/Schema";
-import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
 import * as Duration from "effect/Duration";
 import * as Admin from "../src/Admin.ts";
-import { type AdminTestEvent, adminTestEvents } from "./support/events.ts";
-import { TestAuth } from "@awthaq/test";
+import { adminTestEvents } from "./support/events.ts";
+import { TestAuth, TestEvents } from "@awthaq/test";
 
 const buildLayer = (config: Partial<Admin.AdminConfigShape>) =>
   TestAuth.layer(Auth.make([Admin.Admin]), { services: Admin.config(config) });
@@ -55,16 +53,10 @@ const seed = Effect.gen(function* () {
 });
 
 /** Collects every event published from now on. */
-const collectEvents = Effect.gen(function* () {
-  const events = yield* AuthEvents.AuthEvents;
-  const seen = yield* Ref.make<ReadonlyArray<AdminTestEvent>>([]);
-  yield* events.stream.pipe(
-    Stream.filter(AuthEvents.is(adminTestEvents)),
-    Stream.runForEach((event) => Ref.update(seen, (all) => [...all, event])),
-    Effect.forkScoped({ startImmediately: true }),
-  );
-  return seen;
-});
+const collectEvents = Effect.map(
+  TestEvents.record(AuthEvents.is(adminTestEvents)),
+  (recording) => recording.events,
+);
 
 describe("Admin user administration (BAM-005)", () => {
   it.effect("listUsers pages with a keyset cursor", () =>
@@ -117,7 +109,7 @@ describe("Admin user administration (BAM-005)", () => {
         assert.strictEqual(failure._tag, "AdminTargetNotFound");
 
         yield* TestClock.adjust(Duration.millis(10));
-        const events = (yield* Ref.get(seen)).filter((e) => e._tag === "auth.admin.userUpdated");
+        const events = (yield* seen).filter((e) => e._tag === "auth.admin.userUpdated");
         assert.strictEqual(events.length, 2);
       }).pipe(Effect.scoped, TestAuth.withoutRequest, Effect.provide(buildLayer(manageAll))),
   );
@@ -180,9 +172,7 @@ describe("Admin user administration (BAM-005)", () => {
         assert.strictEqual((yield* sessions.verify(episode.token)).session.id, episode.session.id);
 
         yield* TestClock.adjust(Duration.millis(10));
-        const revoked = (yield* Ref.get(seen)).filter(
-          (e) => e._tag === "auth.admin.sessionRevoked",
-        );
+        const revoked = (yield* seen).filter((e) => e._tag === "auth.admin.sessionRevoked");
         assert.deepStrictEqual(
           revoked.map((e) => (e._tag === "auth.admin.sessionRevoked" ? e.sessionId : "?")),
           [first.session.id, null],
@@ -288,7 +278,7 @@ describe("Admin ban / unban (BAM-005 remainder, SCP-001)", () => {
         assert.isTrue(Option.isSome(yield* users.findByEmail("target@example.com")));
 
         yield* TestClock.adjust(Duration.millis(10));
-        const events = yield* Ref.get(seen);
+        const events = yield* seen;
         const banEvent = events.find((e) => e._tag === "auth.admin.userBanned");
         assert.deepStrictEqual(
           banEvent === undefined || banEvent._tag !== "auth.admin.userBanned"

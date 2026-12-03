@@ -29,6 +29,9 @@ const fineGrained = Effect.provideService(Scheduler.MaxOpsBeforeYield, 4);
 
 const at = (millis: number) => DateTime.makeUnsafe(millis);
 
+/** A canonical, lowercase uuid-shaped id, so the declared orders' `id` keys compare the same on every backend. */
+const uuid = (n: number) => `019a8f00-0000-7000-8000-00000000000${n}`;
+
 /** Two `createdAt`s that sort (the cases run under a `TestClock`). */
 const tick = TestClock.adjust(Duration.millis(5));
 
@@ -500,42 +503,81 @@ export const webhookRecords = RecordsContract.suite(WebhookRecords.WebhookRecord
       ],
     },
     listEndpoints: {
-      read: [
-        {
-          name: "the ambient tenant's endpoints, oldest first",
-          run: Effect.gen(function* () {
-            const records = yield* WebhookRecords.WebhookRecords;
-            yield* records.createEndpoint(endpointInput("a"));
-            yield* tick;
-            yield* records.createEndpoint(endpointInput("b"));
-            yield* records.createEndpoint(endpointInput("other")).pipe(Tenant.withTenant("org-a"));
-            assert.deepStrictEqual(
-              (yield* records.listEndpoints).map((row) => row.id),
-              ["a", "b"],
-            );
-          }),
-        },
-      ],
+      list: {
+        order: WebhookRecords.endpointOrder,
+        arrange: Effect.gen(function* () {
+          const records = yield* WebhookRecords.WebhookRecords;
+          // The tied pair goes in by descending id, so insertion order cannot pass for id order, and the later row
+          // holds the smallest id, so an order by id alone cannot pass.
+          yield* records.createEndpoint(endpointInput(uuid(3)));
+          yield* records.createEndpoint(endpointInput(uuid(2)));
+          yield* records.createEndpoint(endpointInput(uuid(4))).pipe(Tenant.withTenant("org-a"));
+          yield* tick;
+          yield* records.createEndpoint(endpointInput(uuid(1)));
+          return {
+            groups: [[uuid(2), uuid(3)], [uuid(1)]],
+            listed: Effect.map(records.listEndpoints, (rows) => rows.map((row) => row.id)),
+          };
+        }),
+        cases: [
+          {
+            name: "the ambient tenant's endpoints, oldest first",
+            run: Effect.gen(function* () {
+              const records = yield* WebhookRecords.WebhookRecords;
+              yield* records.createEndpoint(endpointInput("a"));
+              yield* tick;
+              yield* records.createEndpoint(endpointInput("b"));
+              yield* records
+                .createEndpoint(endpointInput("other"))
+                .pipe(Tenant.withTenant("org-a"));
+              assert.deepStrictEqual(
+                (yield* records.listEndpoints).map((row) => row.id),
+                ["a", "b"],
+              );
+            }),
+          },
+        ],
+      },
     },
     listEnabledEndpoints: {
-      read: [
-        {
-          name: "every tenant's enabled endpoints, oldest first",
-          run: Effect.gen(function* () {
-            const records = yield* WebhookRecords.WebhookRecords;
-            yield* records.createEndpoint(endpointInput("a"));
-            yield* tick;
-            yield* records.createEndpoint(endpointInput("b")).pipe(Tenant.withTenant("org-a"));
-            yield* tick;
-            yield* records.createEndpoint(endpointInput("off"));
-            yield* records.setDisabled("off", { at: at(0), reason: "manual" });
-            assert.deepStrictEqual(
-              (yield* records.listEnabledEndpoints(relay)).map((row) => row.id),
-              ["a", "b"],
-            );
-          }),
-        },
-      ],
+      list: {
+        order: WebhookRecords.endpointOrder,
+        arrange: Effect.gen(function* () {
+          const records = yield* WebhookRecords.WebhookRecords;
+          // The tied rows go in by descending id, so insertion order cannot pass for id order.
+          yield* records.createEndpoint(endpointInput(uuid(4))).pipe(Tenant.withTenant("org-a"));
+          yield* records.createEndpoint(endpointInput(uuid(2)));
+          yield* records.createEndpoint(endpointInput(uuid(1)));
+          yield* records.createEndpoint(endpointInput(uuid(5)));
+          yield* records.setDisabled(uuid(5), { at: at(0), reason: "manual" });
+          yield* tick;
+          yield* records.createEndpoint(endpointInput(uuid(3)));
+          return {
+            groups: [[uuid(1), uuid(2), uuid(4)], [uuid(3)]],
+            listed: Effect.map(records.listEnabledEndpoints(relay), (rows) =>
+              rows.map((row) => row.id),
+            ),
+          };
+        }),
+        cases: [
+          {
+            name: "every tenant's enabled endpoints, oldest first",
+            run: Effect.gen(function* () {
+              const records = yield* WebhookRecords.WebhookRecords;
+              yield* records.createEndpoint(endpointInput("a"));
+              yield* tick;
+              yield* records.createEndpoint(endpointInput("b")).pipe(Tenant.withTenant("org-a"));
+              yield* tick;
+              yield* records.createEndpoint(endpointInput("off"));
+              yield* records.setDisabled("off", { at: at(0), reason: "manual" });
+              assert.deepStrictEqual(
+                (yield* records.listEnabledEndpoints(relay)).map((row) => row.id),
+                ["a", "b"],
+              );
+            }),
+          },
+        ],
+      },
     },
     findEndpointForDelivery: {
       read: [
@@ -1139,51 +1181,87 @@ export const webhookRecords = RecordsContract.suite(WebhookRecords.WebhookRecord
       ],
     },
     listDeliveries: {
-      read: [
-        {
-          name: "pages newest first by id and filters on status",
-          run: Effect.gen(function* () {
-            const records = yield* WebhookRecords.WebhookRecords;
-            yield* records.createEndpoint(endpointInput("a"));
-            yield* records.createEndpoint(endpointInput("b"));
-            yield* records.enqueue([
-              newDelivery("d1", "a", "e1"),
-              newDelivery("d2", "a", "e2"),
-              newDelivery("d3", "a", "e3"),
-              newDelivery("d4", "b", "e1"),
-            ]);
-            yield* records.markDead(relay, "d2", { at: at(2_000), error: "status" });
-            const page1 = yield* records.listDeliveries({ endpointId: "a", limit: 2 });
-            assert.deepStrictEqual(
-              page1.map((row) => row.id),
-              ["d3", "d2"],
+      list: {
+        order: WebhookRecords.deliveryOrder,
+        arrange: Effect.gen(function* () {
+          const records = yield* WebhookRecords.WebhookRecords;
+          yield* records.createEndpoint(endpointInput("a"));
+          yield* records.createEndpoint(endpointInput("b"));
+          yield* records.enqueue([
+            newDelivery(uuid(1), "a", "e1"),
+            newDelivery(uuid(3), "a", "e3"),
+            newDelivery(uuid(2), "a", "e2"),
+            newDelivery(uuid(4), "b", "e1"),
+          ]);
+          const page = (limit: number, before?: string) =>
+            Effect.map(records.listDeliveries({ endpointId: "a", limit, before }), (rows) =>
+              rows.map((row) => row.id),
             );
-            const page2 = yield* records.listDeliveries({
-              endpointId: "a",
-              limit: 2,
-              before: "d2",
-            });
-            assert.deepStrictEqual(
-              page2.map((row) => row.id),
-              ["d1"],
-            );
-            const dead = yield* records.listDeliveries({
-              endpointId: "a",
-              status: "dead",
-              limit: 10,
-            });
-            assert.deepStrictEqual(
-              dead.map((row) => row.id),
-              ["d2"],
-            );
-            // Another endpoint's rows never leak in.
-            assert.deepStrictEqual(
-              (yield* records.listDeliveries({ endpointId: "b", limit: 10 })).map((row) => row.id),
-              ["d4"],
-            );
-          }),
-        },
-      ],
+          return {
+            groups: [[uuid(1), uuid(2), uuid(3)]],
+            listed: page(50),
+            // Walks `before` from the last id of each page until a short page: no delivery skipped or repeated.
+            pages: (limit: number) =>
+              Effect.gen(function* () {
+                const walked: Array<string> = [];
+                let before: string | undefined;
+                for (;;) {
+                  const ids = yield* page(limit, before);
+                  walked.push(...ids);
+                  if (ids.length < limit) return walked;
+                  before = ids[ids.length - 1];
+                }
+              }),
+          };
+        }),
+        cases: [
+          {
+            name: "pages newest first by id and filters on status",
+            run: Effect.gen(function* () {
+              const records = yield* WebhookRecords.WebhookRecords;
+              yield* records.createEndpoint(endpointInput("a"));
+              yield* records.createEndpoint(endpointInput("b"));
+              yield* records.enqueue([
+                newDelivery("d1", "a", "e1"),
+                newDelivery("d2", "a", "e2"),
+                newDelivery("d3", "a", "e3"),
+                newDelivery("d4", "b", "e1"),
+              ]);
+              yield* records.markDead(relay, "d2", { at: at(2_000), error: "status" });
+              const page1 = yield* records.listDeliveries({ endpointId: "a", limit: 2 });
+              assert.deepStrictEqual(
+                page1.map((row) => row.id),
+                ["d3", "d2"],
+              );
+              const page2 = yield* records.listDeliveries({
+                endpointId: "a",
+                limit: 2,
+                before: "d2",
+              });
+              assert.deepStrictEqual(
+                page2.map((row) => row.id),
+                ["d1"],
+              );
+              const dead = yield* records.listDeliveries({
+                endpointId: "a",
+                status: "dead",
+                limit: 10,
+              });
+              assert.deepStrictEqual(
+                dead.map((row) => row.id),
+                ["d2"],
+              );
+              // Another endpoint's rows never leak in.
+              assert.deepStrictEqual(
+                (yield* records.listDeliveries({ endpointId: "b", limit: 10 })).map(
+                  (row) => row.id,
+                ),
+                ["d4"],
+              );
+            }),
+          },
+        ],
+      },
     },
     pruneFinished: {
       write: [
@@ -1213,25 +1291,47 @@ export const webhookRecords = RecordsContract.suite(WebhookRecords.WebhookRecord
       ],
     },
     listBySubject: {
-      read: [
-        {
-          name: "every tenant's deliveries about one user",
-          run: Effect.gen(function* () {
-            const records = yield* WebhookRecords.WebhookRecords;
-            yield* records.createEndpoint(endpointInput("a"));
-            yield* records.createEndpoint(endpointInput("b")).pipe(Tenant.withTenant("org-a"));
-            yield* records.enqueue([
-              newDelivery("d1", "a", "e1", at(1_000), "user-1"),
-              newDelivery("d2", "b", "e1", at(1_000), "user-1"),
-              newDelivery("d3", "b", "e2", at(1_000), "user-2"),
-            ]);
-            assert.deepStrictEqual(
-              (yield* records.listBySubject(relay, "user-1")).map((row) => row.id).sort(),
-              ["d1", "d2"],
-            );
-          }),
-        },
-      ],
+      list: {
+        order: WebhookRecords.subjectDeliveryOrder,
+        arrange: Effect.gen(function* () {
+          const records = yield* WebhookRecords.WebhookRecords;
+          const enqueue = (id: string, eventId: string, subject: string) =>
+            records.enqueue([newDelivery(id, "a", eventId, at(1_000), subject)]);
+          yield* records.createEndpoint(endpointInput("a"));
+          // The tied pair goes in by descending id, so insertion order cannot pass for id order, and the later row
+          // holds the smallest id, so an order by id alone cannot pass.
+          yield* enqueue(uuid(3), "e3", "user-1");
+          yield* enqueue(uuid(2), "e2", "user-1");
+          yield* enqueue(uuid(4), "e4", "user-2");
+          yield* tick;
+          yield* enqueue(uuid(1), "e1", "user-1");
+          return {
+            groups: [[uuid(2), uuid(3)], [uuid(1)]],
+            listed: Effect.map(records.listBySubject(relay, "user-1"), (rows) =>
+              rows.map((row) => row.id),
+            ),
+          };
+        }),
+        cases: [
+          {
+            name: "every tenant's deliveries about one user",
+            run: Effect.gen(function* () {
+              const records = yield* WebhookRecords.WebhookRecords;
+              yield* records.createEndpoint(endpointInput("a"));
+              yield* records.createEndpoint(endpointInput("b")).pipe(Tenant.withTenant("org-a"));
+              yield* records.enqueue([
+                newDelivery("d1", "a", "e1", at(1_000), "user-1"),
+                newDelivery("d2", "b", "e1", at(1_000), "user-1"),
+                newDelivery("d3", "b", "e2", at(1_000), "user-2"),
+              ]);
+              assert.deepStrictEqual(
+                (yield* records.listBySubject(relay, "user-1")).map((row) => row.id).sort(),
+                ["d1", "d2"],
+              );
+            }),
+          },
+        ],
+      },
     },
     deleteBySubject: {
       write: [

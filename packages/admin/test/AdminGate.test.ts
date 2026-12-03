@@ -20,7 +20,7 @@ import {
 import { Organization } from "@awthaq/organization";
 import { Password } from "@awthaq/password";
 import { PasswordHasher } from "@awthaq/ports";
-import { TestAuth, TestMailbox } from "@awthaq/test";
+import { TestAuth, TestEvents, TestMailbox } from "@awthaq/test";
 import { assert, describe, it } from "@effect/vitest";
 import * as DateTime from "effect/DateTime";
 import * as Duration from "effect/Duration";
@@ -29,11 +29,9 @@ import * as Layer from "effect/Layer";
 import * as LayerMap from "effect/LayerMap";
 import * as Option from "effect/Option";
 import * as Redacted from "effect/Redacted";
-import * as Ref from "effect/Ref";
-import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
 import * as Admin from "../src/Admin.ts";
-import { type AdminTestEvent, adminTestEvents } from "./support/events.ts";
+import { adminTestEvents } from "./support/events.ts";
 import * as AdminAccounts from "../src/AdminAccounts.ts";
 import * as AdminTenants from "../src/AdminTenants.ts";
 import * as ImpersonationRecords from "../src/ImpersonationRecords.ts";
@@ -309,17 +307,8 @@ const scenario = (options: {
     const accounts = yield* AdminAccounts.AdminAccounts;
     const tenants = yield* AdminTenants.AdminTenants;
     const records = yield* ImpersonationRecords.ImpersonationRecords;
-    const events = yield* AuthEvents.AuthEvents;
-    const seen = yield* Ref.make<ReadonlyArray<string>>([]);
-    yield* events.stream.pipe(
-      Stream.filter(AuthEvents.is(["auth.admin.actionDenied", "auth.admin.impersonationDenied"])),
-      Stream.runForEach((event) =>
-        Ref.update(seen, (all) => [
-          ...all,
-          event._tag === "auth.admin.actionDenied" ? event.action : event.operation,
-        ]),
-      ),
-      Effect.forkScoped({ startImmediately: true }),
+    const recording = yield* TestEvents.record(
+      AuthEvents.is(["auth.admin.actionDenied", "auth.admin.impersonationDenied"]),
     );
     const ghostUser = Users.UserId("ghost-user");
     let counter = 0;
@@ -364,7 +353,12 @@ const scenario = (options: {
       outcomes[row.name] = yield* withScope(row.run(env));
     }
     yield* TestClock.adjust(Duration.millis(10));
-    return { outcomes, denials: yield* Ref.get(seen) } satisfies Scenario;
+    return {
+      outcomes,
+      denials: (yield* recording.events).map((event) =>
+        event._tag === "auth.admin.actionDenied" ? event.action : event.operation,
+      ),
+    } satisfies Scenario;
   }).pipe(Effect.scoped, TestAuth.withoutRequest, Effect.provide(buildLayer(options.build)));
 
 const expectedFor = (row: Row, opens: boolean) => (opens ? row.passed : row.denial);
@@ -390,13 +384,7 @@ describe("the admin gate (plan 13)", () => {
 
   it.effect("BEH-EA-224: a denial names the target or organization the call named", () =>
     Effect.gen(function* () {
-      const events = yield* AuthEvents.AuthEvents;
-      const seen = yield* Ref.make<ReadonlyArray<AdminTestEvent>>([]);
-      yield* events.stream.pipe(
-        Stream.filter(AuthEvents.is(adminTestEvents)),
-        Stream.runForEach((event) => Ref.update(seen, (all) => [...all, event])),
-        Effect.forkScoped({ startImmediately: true }),
-      );
+      const recording = yield* TestEvents.record(AuthEvents.is(adminTestEvents));
       const env: Env = {
         admin: yield* Admin.Admin,
         accounts: yield* AdminAccounts.AdminAccounts,
@@ -419,7 +407,7 @@ describe("the admin gate (plan 13)", () => {
         yield* row?.run(env) ?? Effect.void;
       }
       yield* TestClock.adjust(Duration.millis(10));
-      const denied = (yield* Ref.get(seen)).flatMap((event) =>
+      const denied = (yield* recording.events).flatMap((event) =>
         event._tag === "auth.admin.actionDenied" ? [event] : [],
       );
       assert.deepStrictEqual(
@@ -443,13 +431,7 @@ describe("the admin gate (plan 13)", () => {
         const users = yield* Users.Users;
         const sessions = yield* Sessions.Sessions;
         const admin = yield* Admin.Admin;
-        const events = yield* AuthEvents.AuthEvents;
-        const seen = yield* Ref.make<ReadonlyArray<AdminTestEvent>>([]);
-        yield* events.stream.pipe(
-          Stream.filter(AuthEvents.is(adminTestEvents)),
-          Stream.runForEach((event) => Ref.update(seen, (all) => [...all, event])),
-          Effect.forkScoped({ startImmediately: true }),
-        );
+        const recording = yield* TestEvents.record(AuthEvents.is(adminTestEvents));
         const target = yield* users.create({
           identity: { _tag: "Email", email: "target@example.com" },
           name: "Target",
@@ -464,7 +446,7 @@ describe("the admin gate (plan 13)", () => {
         assert.strictEqual(failure._tag, "AdminImpersonationDenied");
         assert.strictEqual((yield* sessions.list(target.id)).length, 0);
         yield* TestClock.adjust(Duration.millis(10));
-        const denied = (yield* Ref.get(seen)).flatMap((event) =>
+        const denied = (yield* recording.events).flatMap((event) =>
           event._tag === "auth.admin.impersonationDenied" ? [event] : [],
         );
         assert.strictEqual(denied.length, 1);
@@ -481,13 +463,7 @@ describe("the admin gate (plan 13)", () => {
         const sessions = yield* Sessions.Sessions;
         const admin = yield* Admin.Admin;
         const records = yield* ImpersonationRecords.ImpersonationRecords;
-        const events = yield* AuthEvents.AuthEvents;
-        const seen = yield* Ref.make<ReadonlyArray<AdminTestEvent>>([]);
-        yield* events.stream.pipe(
-          Stream.filter(AuthEvents.is(adminTestEvents)),
-          Stream.runForEach((event) => Ref.update(seen, (all) => [...all, event])),
-          Effect.forkScoped({ startImmediately: true }),
-        );
+        const recording = yield* TestEvents.record(AuthEvents.is(adminTestEvents));
         const target = yield* users.create({
           identity: { _tag: "Email", email: "target@example.com" },
           name: "Target",
@@ -504,7 +480,7 @@ describe("the admin gate (plan 13)", () => {
         assert.strictEqual(failure._tag, "AdminImpersonationDenied");
         assert.strictEqual((yield* sessions.verify(issued.token)).session.id, issued.session.id);
         yield* TestClock.adjust(Duration.millis(10));
-        const denied = (yield* Ref.get(seen)).flatMap((event) =>
+        const denied = (yield* recording.events).flatMap((event) =>
           event._tag === "auth.admin.impersonationDenied" ? [event] : [],
         );
         assert.strictEqual(denied[0]?.operation, "forceStop");

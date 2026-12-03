@@ -23,6 +23,7 @@
 // `only` (plan 22, ADR-EA-004 rev 1.3), which a plugin's migrations are written with.
 // CoreTables.ts: the core-table catalogue (name, owner, tenancy, replication and the sealed view over
 // CoreSealedColumns), proven against the migrations by its drift guard.
+// TenancyCatalogue.ts: what plugin tenancy declarations mean (the declared list, the link-time violations, the RLS coverage), the one home of DeclaredTable, Coverage and CoverageOptions (TEN-01..03).
 // See spec/overview.md for the full package map.
 
 export * as AccountStoreSql from "./AccountStoreSql.ts";
@@ -41,6 +42,7 @@ export * as SessionStoreSql from "./SessionStoreSql.ts";
 export * as SqlDdl from "./SqlDdl.ts";
 export * as SqlStore from "./SqlStore.ts";
 export * as StoreFailure from "./StoreFailure.ts";
+export * as TenancyCatalogue from "./TenancyCatalogue.ts";
 export * as TenantScope from "./TenantScope.ts";
 export * as TenantScoped from "./TenantScoped.ts";
 export * as UserStoreSql from "./UserStoreSql.ts";

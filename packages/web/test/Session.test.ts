@@ -17,6 +17,7 @@ import { Api } from "@awthaq/api";
 import {
   AuditLog,
   AuthEvents,
+  Errors,
   Hooks,
   Persistence,
   SessionCookie,
@@ -107,6 +108,40 @@ const headersWithCookie = (cookieHeader: string | null): HeadersLike => ({
 
 const cookieHeaderFor = (token: Redacted.Redacted<string>): string =>
   `${Api.SessionCookie.key}=${Redacted.value(token)}`;
+
+/** BASE-03: every `Users` read fails with `StoreUnavailable`, the whole-store outage (Sessions still resolve). */
+const UsersDown = Layer.mock(Users.Users)({
+  findById: () => Effect.fail(new Errors.StoreUnavailable({ operation: "Users.findById" })),
+});
+
+/** `TestLayer`'s composition with the given `Users` and resolver layers substituted. */
+const outageLayer = <RU>(
+  users: Layer.Layer<Users.Users, never, RU>,
+  resolver: Layer.Layer<Credentials.PrincipalResolver>,
+) =>
+  Layer.mergeAll(
+    users,
+    Sessions.layer.pipe(Layer.provide(Persistence.memory)),
+    resolver,
+    TestClock.layer(),
+  ).pipe(
+    Layer.provideMerge(NodeCrypto.layer),
+    Layer.provideMerge(AuthEvents.layer),
+    Layer.provideMerge(AuditLog.layer.pipe(Layer.provide(Persistence.memory))),
+    Layer.provideMerge(Hooks.HooksLive),
+  );
+
+/** One composite answer, so a wrong-reason failure shows a different diff than the measured one. */
+const answerOf = (promise: Promise<unknown>) =>
+  promise.then(
+    (value) => ({ resolved: value }),
+    (error: unknown) => ({
+      rejected:
+        typeof error === "object" && error !== null && "_tag" in error
+          ? String(error._tag)
+          : String(error),
+    }),
+  );
 
 describe("makeGetSession: the injected cookie-header resolver (BO-004)", () => {
   it("routes the whole cookie header through the injected resolver, so an adapter can dedupe per render: two calls in one render verify once", () =>
@@ -470,4 +505,176 @@ describe("getSession rotation rendering (IC-001, BEH-EA-185)", () => {
       const again = await getSession(headersWithCookie(cookieHeaderFor(fresh)), runtime);
       assert.strictEqual(again?.session.id, own.session.id);
     }));
+});
+
+describe("getSession under a Users outage (BASE-03, go/no-go for RES-01)", () => {
+  // The session is issued for a user with no row: `Sessions` does not read `Users`.
+  it("rejects with StoreUnavailable when every Users read fails while the session still resolves (default PrincipalResolverLive)", () =>
+    withRuntime(outageLayer(UsersDown, Credentials.PrincipalResolverLive), async (runtime) => {
+      const issued = await runtime.runPromise(
+        Effect.gen(function* () {
+          const sessions = yield* Sessions.Sessions;
+          return yield* sessions
+            .issue({ userId: Users.UserId("ghost") })
+            .pipe(TestAuth.withoutRequest);
+        }),
+      );
+      assert.deepStrictEqual(
+        await answerOf(getSession(headersWithCookie(cookieHeaderFor(issued.token)), runtime)),
+        { rejected: "StoreUnavailable" },
+      );
+    }));
+
+  it("a valid session for a user that does not exist still answers undefined", () =>
+    withRuntime(
+      outageLayer(
+        Users.layer.pipe(Layer.provide(Persistence.memory)),
+        Credentials.PrincipalResolverLive,
+      ),
+      async (runtime) => {
+        const issued = await runtime.runPromise(
+          Effect.gen(function* () {
+            const sessions = yield* Sessions.Sessions;
+            return yield* sessions
+              .issue({ userId: Users.UserId("ghost") })
+              .pipe(TestAuth.withoutRequest);
+          }),
+        );
+        assert.deepStrictEqual(
+          await answerOf(getSession(headersWithCookie(cookieHeaderFor(issued.token)), runtime)),
+          { resolved: undefined },
+        );
+      },
+    ));
+
+  it("under PrincipalResolverWithUserFactsLive the same outage already rejects (its base resolver reads Users)", () =>
+    withRuntime(
+      outageLayer(
+        UsersDown,
+        Credentials.PrincipalResolverWithUserFactsLive.pipe(Layer.provide(UsersDown)),
+      ),
+      async (runtime) => {
+        const issued = await runtime.runPromise(
+          Effect.gen(function* () {
+            const sessions = yield* Sessions.Sessions;
+            return yield* sessions
+              .issue({ userId: Users.UserId("ghost") })
+              .pipe(TestAuth.withoutRequest);
+          }),
+        );
+        assert.deepStrictEqual(
+          await answerOf(getSession(headersWithCookie(cookieHeaderFor(issued.token)), runtime)),
+          { rejected: "StoreUnavailable" },
+        );
+      },
+    ));
+});
+
+describe("getSession delivers the settled rotation (RES-02)", () => {
+  it("W2 one rotating token in both cookies is rendered under the session cookie's name", () =>
+    withRuntime(ShortTouchLayer, async (runtime) => {
+      const own = await runtime.runPromise(
+        Effect.gen(function* () {
+          const users = yield* Users.Users;
+          const sessions = yield* Sessions.Sessions;
+          const user = yield* users.create({
+            identity: { _tag: "Email", email: "same-token-rotation@example.com" },
+            name: "Same token",
+          });
+          return yield* sessions.issue({ userId: user.id }).pipe(TestAuth.withoutRequest);
+        }),
+      );
+      await runtime.runPromise(TestClock.adjust(Duration.minutes(2)));
+      const token = Redacted.value(own.token);
+      const header = `${Api.ImpersonationCookie.key}=${token}; ${Api.SessionCookie.key}=${token}`;
+      const session = await getSession(headersWithCookie(header), runtime);
+      assert.strictEqual(session?.session.id, own.session.id);
+      assert.strictEqual(session?.rotated?.cookie.name, Api.SessionCookie.key);
+    }));
+});
+
+/** RES-03: the memory `Users` decorated to count every `findById` (one shared counter); every other member passes through. */
+const countingUsers = () => {
+  const reads = { findById: 0 };
+  const layer = Layer.effect(
+    Users.Users,
+    Effect.gen(function* () {
+      const real = yield* Users.Users;
+      return Users.Users.of({
+        ...real,
+        findById: (id) =>
+          Effect.suspend(() => {
+            reads.findById += 1;
+            return real.findById(id);
+          }),
+      });
+    }),
+  ).pipe(Layer.provide(Users.layer.pipe(Layer.provide(Persistence.memory))));
+  return { layer, reads };
+};
+
+/** `TestLayer`'s composition with one `Users` layer value feeding both the runtime and the resolver (one instance). */
+const oneUsersLayer = <RU>(
+  users: Layer.Layer<Users.Users, never, RU>,
+  resolver: Layer.Layer<Credentials.PrincipalResolver, never, Users.Users>,
+) =>
+  Layer.mergeAll(
+    resolver,
+    Sessions.layer.pipe(Layer.provide(Persistence.memory)),
+    TestClock.layer(),
+  ).pipe(
+    Layer.provideMerge(users),
+    Layer.provideMerge(NodeCrypto.layer),
+    Layer.provideMerge(AuthEvents.layer),
+    Layer.provideMerge(AuditLog.layer.pipe(Layer.provide(Persistence.memory))),
+    Layer.provideMerge(Hooks.HooksLive),
+  );
+
+/** Creates a user and a session, resets the counter, calls `getSession` once; the answer and the reads it made. */
+const readsOfOneGetSession = <R>(
+  layer: Layer.Layer<R | Users.Users | Sessions.Sessions | Credentials.PrincipalResolver>,
+  reads: { findById: number },
+) =>
+  withRuntime(layer, async (runtime) => {
+    const issued = await runtime.runPromise(
+      Effect.gen(function* () {
+        const users = yield* Users.Users;
+        const sessions = yield* Sessions.Sessions;
+        const user = yield* users.create({
+          identity: { _tag: "Email", email: "one-read@example.com" },
+          name: "One read",
+        });
+        return {
+          user,
+          issued: yield* sessions.issue({ userId: user.id }).pipe(TestAuth.withoutRequest),
+        };
+      }),
+    );
+    reads.findById = 0;
+    const session = await getSession(
+      headersWithCookie(cookieHeaderFor(issued.issued.token)),
+      runtime,
+    );
+    return { resolvedUser: session?.user.id === issued.user.id, findById: reads.findById };
+  });
+
+describe("getSession reads the user once (RES-03)", () => {
+  it("R1 under PrincipalResolverWithUserFactsLive one getSession makes exactly one findById", async () => {
+    const { layer, reads } = countingUsers();
+    assert.deepStrictEqual(
+      await readsOfOneGetSession(
+        oneUsersLayer(layer, Credentials.PrincipalResolverWithUserFactsLive),
+        reads,
+      ),
+      { resolvedUser: true, findById: 1 },
+    );
+  });
+
+  it("R2 under PrincipalResolverLive one getSession makes exactly one findById", async () => {
+    const { layer, reads } = countingUsers();
+    assert.deepStrictEqual(
+      await readsOfOneGetSession(oneUsersLayer(layer, Credentials.PrincipalResolverLive), reads),
+      { resolvedUser: true, findById: 1 },
+    );
+  });
 });

@@ -14,7 +14,7 @@ import {
 } from "@awthaq/core";
 import { HostResolver, RateLimiter } from "@awthaq/ports";
 import { SealedColumn } from "@awthaq/sql";
-import { Rendezvous } from "@awthaq/test";
+import { Rendezvous, TestEvents } from "@awthaq/test";
 import { assert, describe, it } from "@effect/vitest";
 import * as DateTime from "effect/DateTime";
 import * as Duration from "effect/Duration";
@@ -22,8 +22,6 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Redacted from "effect/Redacted";
-import * as Ref from "effect/Ref";
-import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
 import * as WebhookRecords from "../src/WebhookRecords.ts";
 import * as WebhookSecrets from "../src/WebhookSecrets.ts";
@@ -77,14 +75,8 @@ describe("the gate is fail-closed", () => {
     () =>
       Effect.gen(function* () {
         const webhooks = yield* Webhooks.Webhooks;
-        const events = yield* AuthEvents.AuthEvents;
         const records = yield* WebhookRecords.WebhookRecords;
-        const seen = yield* Ref.make<ReadonlyArray<string>>([]);
-        yield* events.stream.pipe(
-          Stream.filter(AuthEvents.is("auth.admin.actionDenied")),
-          Stream.runForEach((event) => Ref.update(seen, (all) => [...all, event.action])),
-          Effect.forkScoped({ startImmediately: true }),
-        );
+        const recording = yield* TestEvents.record(AuthEvents.is("auth.admin.actionDenied"));
         const denied = [
           yield* create().pipe(Effect.flip),
           yield* webhooks.listEndpoints(admin).pipe(Effect.flip),
@@ -98,16 +90,19 @@ describe("the gate is fail-closed", () => {
         assert.isTrue(denied.every((failure) => failure._tag === "WebhooksActionDenied"));
         assert.deepStrictEqual(yield* records.listEndpoints, []);
         yield* TestClock.adjust(Duration.millis(10));
-        assert.deepStrictEqual(yield* Ref.get(seen), [
-          "webhooks.createEndpoint",
-          "webhooks.listEndpoints",
-          "webhooks.getEndpoint",
-          "webhooks.updateEndpoint",
-          "webhooks.deleteEndpoint",
-          "webhooks.rotateSecret",
-          "webhooks.listDeliveries",
-          "webhooks.retryDelivery",
-        ]);
+        assert.deepStrictEqual(
+          (yield* recording.events).map((event) => event.action),
+          [
+            "webhooks.createEndpoint",
+            "webhooks.listEndpoints",
+            "webhooks.getEndpoint",
+            "webhooks.updateEndpoint",
+            "webhooks.deleteEndpoint",
+            "webhooks.rotateSecret",
+            "webhooks.listDeliveries",
+            "webhooks.retryDelivery",
+          ],
+        );
       }).pipe(Effect.scoped, Effect.provide(buildLayer())),
   );
 

@@ -1,7 +1,7 @@
 // @awthaq/test — the plugin contract runner (runPluginContractTests) and the schema lock's migratedSchema (spec/behaviors/25-testing-harness.md, BEH-EA-198..200, BEH-EA-334; spec/invariants.md INV-EA-016).
 import { Api } from "@awthaq/api";
 import { Auth, AuthPlugin, EventDefinition, HookPoint, Migrations } from "@awthaq/core";
-import { CoreMigrations } from "@awthaq/sql";
+import { CoreMigrations, TenancyCatalogue } from "@awthaq/sql";
 import { makeLayer, recordModes } from "./composition.ts";
 import { memoryFoundation } from "./foundation.ts";
 import * as RecordsContract from "../RecordsContract.ts";
@@ -240,7 +240,7 @@ const declarationProblems = (
   const problems: Array<string> = [];
   const has = (table: string, column: string) =>
     shape.tables[table]?.some((candidate) => candidate.name === column) === true;
-  for (const [table, { tenancy }] of Object.entries(plugin.tenancy ?? {})) {
+  for (const { table, tenancy } of TenancyCatalogue.declared([plugin])) {
     if (shape.tables[table] === undefined) {
       problems.push(`table "${table}" is declared but no migration creates it`);
       continue;

@@ -21,6 +21,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 import * as CoreMigrations from "../src/CoreMigrations.ts";
 import * as CoreStoresSql from "../src/CoreStoresSql.ts";
 import * as Models from "../src/Models.ts";
+import * as TenancyCatalogue from "../src/TenancyCatalogue.ts";
 import * as TenantScope from "../src/TenantScope.ts";
 import * as TenantScoped from "../src/TenantScoped.ts";
 
@@ -236,7 +237,7 @@ describe.skipIf(skip)("Plugin-table RLS (real Postgres)", () => {
   const probeRole = "awthaq_rls_probe";
   const grant = TenantScoped.crossTenant("test: every tenant");
 
-  const plugins: ReadonlyArray<TenantScope.DeclaredTable> = [
+  const plugins: ReadonlyArray<TenancyCatalogue.DeclaredTable> = [
     { plugin: "probe", table: "rls_parent", tenancy: TenantScoped.partitioned() },
     {
       plugin: "probe",

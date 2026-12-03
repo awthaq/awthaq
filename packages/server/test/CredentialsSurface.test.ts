@@ -1,13 +1,13 @@
 // CRED-01, architecture deepening batch 3 phase 7: freezes the Credentials namespace behind its facade, green
 // before and after the split into internal/. Values: `Object.keys` at runtime. Type names: the facade source
 // (no compiler API here, the TypeScript JS API is not a dependency), so an added `export type`, `export *` or
-// inline export fails the test. Shapes of all 12 types: type-level equality, checked by `tsc -p tsconfig.test.json`
-// (nothing runs). None of the 12 is a service tag (`PrincipalResolver` and `CredentialResolvers` are values, their
+// inline export fails the test. Shapes of all 14 types: type-level equality, checked by `tsc -p tsconfig.test.json`
+// (nothing runs). None of the 14 is a service tag (`PrincipalResolver` and `CredentialResolvers` are values, their
 // shapes are the `*Shape` interfaces pinned here), so every shape is expressible without a probe. `Tier` is generic and
 // pinned at `Api.UserPrincipal`.
 import { readFileSync } from "node:fs";
 import type { Api } from "@awthaq/api";
-import type { Sessions } from "@awthaq/core";
+import type { Sessions, Users } from "@awthaq/core";
 import { assert, it } from "@effect/vitest";
 import type * as Effect from "effect/Effect";
 import type * as Option from "effect/Option";
@@ -20,8 +20,10 @@ import type {
   CredentialResolverContribution,
   CredentialResolversShape,
   Presented,
+  PrincipalFacts,
   PrincipalResolverShape,
   Resolved,
+  ResolvedWithUser,
   Rotation,
   Scope,
   SessionCarrier,
@@ -68,6 +70,7 @@ export type ResolvedShape = Expect<
         readonly carrier: SessionCarrier;
         readonly principal: Api.UserPrincipal;
         readonly session: Sessions.SessionView;
+        readonly rotation: Option.Option<Rotation>;
       }
     | {
         readonly _tag: "Claimed";
@@ -123,6 +126,9 @@ export type PrincipalResolverShapeShape = Expect<
     {
       readonly resolve: (
         session: Sessions.SessionView,
+        facts?: {
+          readonly user: Effect.Effect<Option.Option<Users.UserRecord>, Api.StoreUnavailable>;
+        },
       ) => Effect.Effect<Api.Principal, Api.StoreUnavailable>;
     }
   >
@@ -165,6 +171,32 @@ export type CredentialResolversShapeShape = Expect<
   >
 >;
 
+export type PrincipalFactsShape = Expect<
+  Equal<
+    PrincipalFacts,
+    { readonly user: Effect.Effect<Option.Option<Users.UserRecord>, Api.StoreUnavailable> }
+  >
+>;
+
+export type ResolvedWithUserShape = Expect<
+  Equal<
+    ResolvedWithUser<Api.UserPrincipal>,
+    | {
+        readonly _tag: "Session";
+        readonly carrier: SessionCarrier;
+        readonly principal: Api.UserPrincipal;
+        readonly session: Sessions.SessionView;
+        readonly rotation: Option.Option<Rotation>;
+        readonly user: Option.Option<Users.UserRecord>;
+      }
+    | {
+        readonly _tag: "Claimed";
+        readonly carrier: ClaimCarrier;
+        readonly principal: Api.UserPrincipal;
+      }
+  >
+>;
+
 it("the Credentials value surface is exactly these 18 names", () => {
   assert.deepStrictEqual(Object.keys(Credentials).sort(), [
     "CredentialResolvers",
@@ -188,7 +220,7 @@ it("the Credentials value surface is exactly these 18 names", () => {
   ]);
 });
 
-it("the Credentials type surface is exactly these 12 names, and the facade only re-exports", () => {
+it("the Credentials type surface is exactly these 14 names, and the facade only re-exports", () => {
   // shortcut: reads the facade as text; it only holds `export [type] { ... } from "..."` lists, so a
   // regex is enough. Upgrade to the compiler API if the facade ever declares anything itself.
   const source = readFileSync(new URL("../src/Credentials.ts", import.meta.url), "utf8")
@@ -207,8 +239,10 @@ it("the Credentials type surface is exactly these 12 names, and the facade only 
     "CredentialResolverContribution",
     "CredentialResolversShape",
     "Presented",
+    "PrincipalFacts",
     "PrincipalResolverShape",
     "Resolved",
+    "ResolvedWithUser",
     "Rotation",
     "Scope",
     "SessionCarrier",

@@ -57,13 +57,14 @@ import {
   Organization,
   OrganizationActor,
   OrganizationAuthority,
-  type OrganizationConnectionLifecycle,
+  OrganizationConnectionLifecycle,
   OrganizationDeletion,
   OrganizationDirectory,
+  OrganizationLiveGate,
   OrganizationMembers,
 } from "@awthaq/organization";
 import { SessionDelivery } from "@awthaq/server";
-import { TenantScoped } from "@awthaq/sql";
+import { StoreFailure, TenantScoped } from "@awthaq/sql";
 import * as Digest from "effect/crypto/Digest";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as DateTime from "effect/DateTime";
@@ -121,14 +122,12 @@ export const providerIdOf = (organizationId: string, connectionId: string): stri
   `saml:${organizationId}:${connectionId}`;
 
 /**
- * BEH-EA-245: a connection that trusts email is trusted only for the domains it claims (BEH-EA-317), so a
- * trusting connection can never link or verify an address that belongs to another organization. An empty
- * list links nothing.
+ * BEH-EA-245: a connection that trusts email is trusted only for the domains it claims (BEH-EA-317), read from the
+ * claims (`domains`), so a trusting connection can never link or verify an address that belongs to another
+ * organization. An empty list links nothing.
  */
-const emailTrustOf = (connection: SamlRecords.ConnectionRecord) =>
-  connection.trustsEmail
-    ? FederatedIdentity.trusted(connection.emailDomains)
-    : FederatedIdentity.untrusted;
+const emailTrustOf = (connection: SamlRecords.ConnectionRecord, domains: ReadonlyArray<string>) =>
+  connection.trustsEmail ? FederatedIdentity.trusted(domains) : FederatedIdentity.untrusted;
 
 const RequestPayload = Schema.Struct({
   connectionId: Schema.String,
@@ -359,6 +358,59 @@ const samlMigrations: Migrations.Migrations = [
       }
       yield* sql`INSERT INTO organization_domain_claim (domain, "connectionId", protocol, "organizationId") SELECT d.domain, d."connectionId", 'saml', c."organizationId" FROM saml_connection_domain d JOIN saml_connection c ON c.id = d."connectionId"`;
       yield* sql`INSERT INTO organization_domain_owner (domain, "organizationId") SELECT DISTINCT x.domain, x."organizationId" FROM organization_domain_claim x WHERE NOT EXISTS (SELECT 1 FROM organization_domain_owner o WHERE o.domain = x.domain)`;
+    }),
+  },
+  // DOM-03 (BEH-EA-317): the claims become the only index of SAML email domains. Re-claim every stored domain (an
+  // idempotent re-backfill), then compare exact tuples both ways: this FAILS rather than lose or invent a route, and
+  // the operator decides which side is right (CONTEXT). Only then is the table dropped. One transaction: a failure
+  // leaves the table and inserts nothing. `dependsOn` Organization runs the organization's own drop first.
+  {
+    name: "drop_saml_connection_domain",
+    up: Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      // SQLite needs `WHERE true` before `ON CONFLICT` in an `INSERT ... SELECT`; a target-less `DO NOTHING` also
+      // skips a clash, which the verification below catches.
+      yield* sql`INSERT INTO organization_domain_claim (domain, "connectionId", protocol, "organizationId") SELECT d.domain, d."connectionId", 'saml', c."organizationId" FROM saml_connection_domain d JOIN saml_connection c ON c.id = d."connectionId" WHERE true ON CONFLICT DO NOTHING`;
+      yield* sql`INSERT INTO organization_domain_owner (domain, "organizationId") SELECT DISTINCT d.domain, c."organizationId" FROM saml_connection_domain d JOIN saml_connection c ON c.id = d."connectionId" WHERE true ON CONFLICT DO NOTHING`;
+      const missing = yield* sql<{
+        readonly domain: string;
+        readonly connectionId: string;
+      }>`SELECT d.domain AS domain, d."connectionId" AS "connectionId" FROM saml_connection_domain d JOIN saml_connection c ON c.id = d."connectionId" WHERE NOT EXISTS (SELECT 1 FROM organization_domain_claim x WHERE x.domain = d.domain AND x."connectionId" = d."connectionId" AND x.protocol = 'saml' AND x."organizationId" = c."organizationId") OR NOT EXISTS (SELECT 1 FROM organization_domain_owner o WHERE o.domain = d.domain AND o."organizationId" = c."organizationId")`;
+      const extra = yield* sql<{
+        readonly domain: string;
+        readonly connectionId: string;
+        readonly live: string | null;
+      }>`SELECT x.domain AS domain, x."connectionId" AS "connectionId", k.id AS live FROM organization_domain_claim x LEFT JOIN saml_connection k ON k.id = x."connectionId" WHERE x.protocol = 'saml' AND NOT EXISTS (SELECT 1 FROM saml_connection_domain d JOIN saml_connection c ON c.id = d."connectionId" WHERE d.domain = x.domain AND d."connectionId" = x."connectionId" AND c."organizationId" = x."organizationId")`;
+      if (missing.length > 0 || extra.length > 0) {
+        // Sorted here by code unit, never by SQL `ORDER BY` (BASE-06: collation differs per database).
+        const offenders = [
+          ...missing.map((row) => ({ ...row, what: "no claim" })),
+          ...extra.map((row) => ({
+            domain: row.domain,
+            connectionId: row.connectionId,
+            // An orphan claim (its connection row is gone) routes nowhere, so dropping the table changes no route for it.
+            what:
+              row.live === null
+                ? "claim whose connection is gone"
+                : "claim without a stored domain",
+          })),
+        ]
+          .toSorted((a, b) => {
+            const left = [a.domain, a.connectionId, a.what];
+            const right = [b.domain, b.connectionId, b.what];
+            for (const [i, part] of left.entries()) {
+              const other = right[i];
+              if (other !== undefined && part !== other) return part < other ? -1 : 1;
+            }
+            return 0;
+          })
+          .map((row) => `${row.domain} -> ${row.connectionId} (${row.what})`);
+        return yield* Defects.invariantViolation(
+          "saml.domainRouteMismatch",
+          `awthaq/saml: saml_connection_domain and the claims disagree (BEH-EA-317): ${offenders.join("; ")}. "no claim" and "claim without a stored domain" would change a SAML email route if the table were dropped; "claim whose connection is gone" routes nowhere. Nothing was changed. Fix the claims or the connection's domains so both agree, then migrate again (delete a claim whose connection is gone, and its organization_domain_owner row once no claim is left for the domain). Run this migration before the new code serves writes`,
+        );
+      }
+      yield* sql`DROP TABLE saml_connection_domain`;
     }),
   },
 ];
@@ -773,7 +825,6 @@ export class Saml extends AuthPlugin.Service<Saml, SamlShape>()("saml", {
   rateLimitRules: rules,
   tables: {
     saml_connection: AuthPlugin.Table.keyed("organizationId"),
-    saml_connection_domain: AuthPlugin.Table.derived("saml_connection", "connectionId"),
     saml_sp_key: AuthPlugin.Table.derived("saml_connection", "connectionId"),
     saml_session: AuthPlugin.Table.derived("saml_connection", "connectionId"),
   },
@@ -795,7 +846,9 @@ export class Saml extends AuthPlugin.Service<Saml, SamlShape>()("saml", {
       const verification = yield* Verification.Verification;
       const events = yield* AuthEvents.AuthEvents;
       const records = yield* SamlRecords.SamlRecords;
+      const lifecycle = yield* OrganizationConnectionLifecycle.OrganizationConnectionLifecycle;
       const directory = yield* OrganizationDirectory.OrganizationDirectory;
+      const liveGate = yield* OrganizationLiveGate.OrganizationLiveGate;
       // ADR-EA-040: the role mapping goes through the exposed members module, bounded by the connection's ceiling.
       const memberSystem = yield* OrganizationMembers.OrganizationMembers;
       const authority = yield* OrganizationAuthority.OrganizationAuthority;
@@ -1072,20 +1125,27 @@ export class Saml extends AuthPlugin.Service<Saml, SamlShape>()("saml", {
         make: Effect.succeed(
           (payload: typeof SamlContinuationPayload.Type, context: SignIn.ContinuationContext) =>
             Effect.gen(function* () {
-              if (payload.roles !== undefined) {
-                const connection = yield* usableConnection(payload.connectionId);
-                if (Option.isSome(connection)) {
-                  yield* applyRoles(connection.value, payload.roles, context.userId);
-                }
+              const connection = yield* usableConnection(payload.connectionId);
+              if (payload.roles !== undefined && Option.isSome(connection)) {
+                yield* applyRoles(connection.value, payload.roles, context.userId);
               }
-              // BEH-EA-315: remember which identity the IdP knows this session by, so a Single Logout can find it again.
-              yield* records.saveSession({
-                sessionId: context.sessionId,
-                connectionId: payload.connectionId,
-                nameId: payload.nameId,
-                nameIdFormat: payload.nameIdFormat,
-                sessionIndex: payload.sessionIndex,
-              });
+              // D-13: a gone or suspended organization, or a gone connection, skips the record; the sign-in still succeeds, as role mapping does.
+              if (Option.isSome(connection)) {
+                // BEH-EA-315: remember which identity the IdP knows this session by, so a Single Logout can find it again.
+                const inGate = liveGate.child(connection.value.organizationId);
+                yield* inGate(
+                  records.saveSession({
+                    sessionId: context.sessionId,
+                    connectionId: payload.connectionId,
+                    nameId: payload.nameId,
+                    nameIdFormat: payload.nameIdFormat,
+                    sessionIndex: payload.sessionIndex,
+                  }),
+                ).pipe(
+                  Effect.catchTag("OrganizationLiveGate/Gone", () => Effect.void),
+                  Effect.catchTag("SqlError", StoreFailure.storeUnavailable("Saml.saveSession")),
+                );
+              }
             }),
         ),
       });
@@ -1097,6 +1157,8 @@ export class Saml extends AuthPlugin.Service<Saml, SamlShape>()("saml", {
         assertion: SignedAssertion,
       ) {
         const providerId = providerIdOf(connection.organizationId, connection.id);
+        // BEH-EA-245: trust is never widened or defaulted on an outage; a failed read fails the sign-in (StoreUnavailable).
+        const trusted = connection.trustsEmail ? yield* lifecycle.domainsOf(connection.id) : [];
         // ADR-EA-043: which local user is this NameID is core's `FederatedIdentity` (the anchor, a trusted email
         // match within the connection's claimed domains, or a sign-up through `SignUp`); a lost race signs in
         // as the user the winner linked. Both refusals stay the uniform rejection.
@@ -1116,7 +1178,7 @@ export class Saml extends AuthPlugin.Service<Saml, SamlShape>()("saml", {
               image: Option.none(),
               tokens: Option.none(),
             },
-            emailTrustOf(connection),
+            emailTrustOf(connection, trusted),
           )
           .pipe(
             Effect.catchTags({

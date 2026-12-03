@@ -5,7 +5,7 @@
 import { AuditLog, Auth, Users } from "@awthaq/core";
 import { StoreFailure } from "@awthaq/sql";
 import type { SqlTransaction } from "@awthaq/ports";
-import { TestAuth } from "@awthaq/test";
+import { RecordsContract, TestAuth } from "@awthaq/test";
 import { assert, describe, it } from "@effect/vitest";
 import * as Data from "effect/Data";
 import * as Effect from "effect/Effect";
@@ -15,10 +15,15 @@ import * as Organization from "../src/Organization.ts";
 import * as OrganizationActor from "../src/OrganizationActor.ts";
 import * as OrganizationConnectionLifecycle from "../src/OrganizationConnectionLifecycle.ts";
 import * as OrganizationDirectory from "../src/OrganizationDirectory.ts";
+import * as OrganizationLiveGate from "../src/OrganizationLiveGate.ts";
 
-class Refused extends Data.TaggedError("Refused")<{ readonly reason: string }> {}
+class Refused extends Data.TaggedError("Refused")<{
+  readonly reason: string;
+}> {}
 class Taken extends Data.TaggedError("Taken")<{ readonly domain: string }> {}
-class WriteFailed extends Data.TaggedError("WriteFailed")<{ readonly step: string }> {}
+class WriteFailed extends Data.TaggedError("WriteFailed")<{
+  readonly step: string;
+}> {}
 class NotFound extends Data.TaggedError("NotFound")<{ readonly id: string }> {}
 
 const protocol: OrganizationConnectionLifecycle.ConnectionProtocol<Refused, Taken> = {
@@ -42,12 +47,21 @@ const sqlLive = TestAuth.layer(built, {
 
 const makeOrganization = (slug: string) =>
   Effect.flatMap(OrganizationDirectory.OrganizationDirectory, (directory) =>
-    directory.create(application, { owner: Users.UserId(`owner-${slug}`), name: slug, slug }),
+    directory.create(application, {
+      owner: Users.UserId(`owner-${slug}`),
+      name: slug,
+      slug,
+    }),
   );
 
 const suspend = (organizationId: string) =>
   Effect.flatMap(OrganizationDirectory.OrganizationDirectory, (directory) =>
     directory.suspend(admin, { organizationId }),
+  );
+
+const deleteOrganization = (organizationId: string) =>
+  Effect.flatMap(OrganizationDirectory.OrganizationDirectory, (directory) =>
+    directory.delete(application, { organizationId }),
   );
 
 /** Whether `organizationId` can claim `domain` now (nobody else holds it). */
@@ -76,6 +90,7 @@ type Needs =
   | DomainClaims.DomainClaims
   | OrganizationConnectionLifecycle.OrganizationConnectionLifecycle
   | OrganizationDirectory.OrganizationDirectory
+  | OrganizationLiveGate.OrganizationLiveGate
   | SqlTransaction.SqlTransaction;
 
 const suite = <E>(leg: string, Live: Layer.Layer<Needs, E>) => {
@@ -226,6 +241,45 @@ const suite = <E>(leg: string, Live: Layer.Layer<Needs, E>) => {
           }),
         ),
     );
+
+    it.effect(
+      "an organization deleted by prepare itself is refused, with no claim held and the write not run",
+      () =>
+        run(
+          Effect.gen(function* () {
+            const lifecycle =
+              yield* OrganizationConnectionLifecycle.OrganizationConnectionLifecycle;
+            const a = yield* makeOrganization("a");
+            const b = yield* makeOrganization("b");
+            let wrote = false;
+            const failure = yield* lifecycle
+              .create(
+                protocol,
+                a.id,
+                Effect.as(deleteOrganization(a.id), {
+                  connectionId: "c1",
+                  domains: ["gone.example"],
+                  write: Effect.sync(() => {
+                    wrote = true;
+                  }),
+                }),
+              )
+              .pipe(Effect.flip);
+            assert.deepStrictEqual(
+              {
+                refusal: failure,
+                canClaim: yield* canClaim(b.id, "gone.example"),
+                wrote,
+              },
+              {
+                refusal: new Refused({ reason: GONE }),
+                canClaim: true,
+                wrote: false,
+              },
+            );
+          }),
+        ),
+    );
   });
 
   describe(`update (${leg})`, () => {
@@ -259,7 +313,6 @@ const suite = <E>(leg: string, Live: Layer.Layer<Needs, E>) => {
                   return {
                     connectionId: "c1",
                     domains: undefined,
-                    previous: [],
                     write: Effect.void,
                   };
                 }),
@@ -285,7 +338,6 @@ const suite = <E>(leg: string, Live: Layer.Layer<Needs, E>) => {
             Effect.succeed({
               connectionId: "c1",
               domains: undefined,
-              previous: ["kept.example"],
               write: Effect.succeed("renamed"),
             }),
           );
@@ -293,6 +345,126 @@ const suite = <E>(leg: string, Live: Layer.Layer<Needs, E>) => {
           assert.isFalse(yield* canClaim(b.id, "kept.example"));
         }),
       ),
+    );
+
+    // D-11 (14.1-04): `gated` puts a no-domain update's write under the live gate; claims stay untouched.
+    it.effect(
+      "a gated update naming no domain is refused when prepare itself deleted the organization, write not run",
+      () =>
+        run(
+          Effect.gen(function* () {
+            const lifecycle =
+              yield* OrganizationConnectionLifecycle.OrganizationConnectionLifecycle;
+            const a = yield* makeOrganization("a");
+            let wrote = false;
+            const failure = yield* lifecycle
+              .update(
+                protocol,
+                a.id,
+                Effect.as(deleteOrganization(a.id), {
+                  connectionId: "c1",
+                  domains: undefined,
+                  gated: true,
+                  write: Effect.sync(() => {
+                    wrote = true;
+                  }),
+                }),
+              )
+              .pipe(Effect.flip);
+            assert.deepStrictEqual(
+              { failure, wrote },
+              { failure: new Refused({ reason: GONE }), wrote: false },
+            );
+          }),
+        ),
+    );
+
+    it.effect(
+      "a gated update naming no domain is refused when prepare itself suspended the organization, write not run",
+      () =>
+        run(
+          Effect.gen(function* () {
+            const lifecycle =
+              yield* OrganizationConnectionLifecycle.OrganizationConnectionLifecycle;
+            const a = yield* makeOrganization("a");
+            let wrote = false;
+            const failure = yield* lifecycle
+              .update(
+                protocol,
+                a.id,
+                Effect.as(suspend(a.id), {
+                  connectionId: "c1",
+                  domains: undefined,
+                  gated: true,
+                  write: Effect.sync(() => {
+                    wrote = true;
+                  }),
+                }),
+              )
+              .pipe(Effect.flip);
+            assert.deepStrictEqual(
+              { failure, wrote },
+              { failure: new Refused({ reason: GONE }), wrote: false },
+            );
+          }),
+        ),
+    );
+
+    it.effect(
+      "a gated update naming no domain on a live organization runs its write once and leaves the claims",
+      () =>
+        run(
+          Effect.gen(function* () {
+            const lifecycle =
+              yield* OrganizationConnectionLifecycle.OrganizationConnectionLifecycle;
+            const a = yield* makeOrganization("a");
+            const b = yield* makeOrganization("b");
+            yield* connect(a.id, "c1", ["kept.example"]);
+            let writes = 0;
+            const value = yield* lifecycle.update(
+              protocol,
+              a.id,
+              Effect.succeed({
+                connectionId: "c1",
+                domains: undefined,
+                gated: true,
+                write: Effect.sync(() => {
+                  writes += 1;
+                  return "gated";
+                }),
+              }),
+            );
+            assert.deepStrictEqual(
+              { value, writes, held: !(yield* canClaim(b.id, "kept.example")) },
+              { value: "gated", writes: 1, held: true },
+            );
+          }),
+        ),
+    );
+
+    it.effect(
+      "an update naming no domain without gated runs its write even when prepare deleted the organization (pin)",
+      () =>
+        run(
+          Effect.gen(function* () {
+            const lifecycle =
+              yield* OrganizationConnectionLifecycle.OrganizationConnectionLifecycle;
+            const a = yield* makeOrganization("a");
+            let wrote = false;
+            yield* lifecycle.update(
+              protocol,
+              a.id,
+              Effect.as(deleteOrganization(a.id), {
+                connectionId: "c1",
+                domains: undefined,
+                write: Effect.sync(() => {
+                  wrote = true;
+                }),
+              }),
+            );
+            assert.isTrue(wrote);
+          }),
+        ),
     );
 
     it.effect("new domains another organization owns are taken, and the previous claim stays", () =>
@@ -310,7 +482,6 @@ const suite = <E>(leg: string, Live: Layer.Layer<Needs, E>) => {
               Effect.succeed({
                 connectionId: "c1",
                 domains: ["new.example", "theirs.example"],
-                previous: ["old.example"],
                 write: Effect.void,
               }),
             )
@@ -336,7 +507,6 @@ const suite = <E>(leg: string, Live: Layer.Layer<Needs, E>) => {
               Effect.succeed({
                 connectionId: "c1",
                 domains: ["new.example"],
-                previous: ["old.example"],
                 write: Effect.fail(new WriteFailed({ step: "row" })),
               }),
             )
@@ -346,6 +516,86 @@ const suite = <E>(leg: string, Live: Layer.Layer<Needs, E>) => {
           assert.isTrue(yield* canClaim(b.id, "new.example"));
         }),
       ),
+    );
+
+    it.effect(
+      "an organization deleted by prepare itself is refused, with no claim taken and the write not run",
+      () =>
+        run(
+          Effect.gen(function* () {
+            const lifecycle =
+              yield* OrganizationConnectionLifecycle.OrganizationConnectionLifecycle;
+            const a = yield* makeOrganization("a");
+            const b = yield* makeOrganization("b");
+            yield* connect(a.id, "c1", ["old.example"]);
+            let wrote = false;
+            const failure = yield* lifecycle
+              .update(
+                protocol,
+                a.id,
+                Effect.as(deleteOrganization(a.id), {
+                  connectionId: "c1",
+                  domains: ["new.example"],
+                  write: Effect.sync(() => {
+                    wrote = true;
+                  }),
+                }),
+              )
+              .pipe(Effect.flip);
+            assert.deepStrictEqual(
+              {
+                refusal: failure,
+                canClaim: yield* canClaim(b.id, "new.example"),
+                wrote,
+              },
+              {
+                refusal: new Refused({ reason: GONE }),
+                canClaim: true,
+                wrote: false,
+              },
+            );
+          }),
+        ),
+    );
+
+    it.effect(
+      "an organization suspended by prepare itself is refused, with no claim taken and the write not run",
+      () =>
+        run(
+          Effect.gen(function* () {
+            const lifecycle =
+              yield* OrganizationConnectionLifecycle.OrganizationConnectionLifecycle;
+            const a = yield* makeOrganization("a");
+            const b = yield* makeOrganization("b");
+            yield* connect(a.id, "c1", ["old.example"]);
+            let wrote = false;
+            const failure = yield* lifecycle
+              .update(
+                protocol,
+                a.id,
+                Effect.as(suspend(a.id), {
+                  connectionId: "c1",
+                  domains: ["new.example"],
+                  write: Effect.sync(() => {
+                    wrote = true;
+                  }),
+                }),
+              )
+              .pipe(Effect.flip);
+            assert.deepStrictEqual(
+              {
+                refusal: failure,
+                canClaim: yield* canClaim(b.id, "new.example"),
+                wrote,
+              },
+              {
+                refusal: new Refused({ reason: GONE }),
+                canClaim: true,
+                wrote: false,
+              },
+            );
+          }),
+        ),
     );
   });
 
@@ -369,7 +619,6 @@ const suite = <E>(leg: string, Live: Layer.Layer<Needs, E>) => {
                 Effect.succeed({
                   connectionId: "c1",
                   domains: ["new.example"],
-                  previous: ["old.example"],
                   // The concurrent removal: it releases every claim of the connection and deletes its row.
                   write: Effect.andThen(
                     Effect.flatMap(DomainClaims.DomainClaims, (claims) =>
@@ -403,7 +652,6 @@ const suite = <E>(leg: string, Live: Layer.Layer<Needs, E>) => {
                 Effect.succeed({
                   connectionId: "c1",
                   domains: ["new.example"],
-                  previous: ["old.example"],
                   write: Effect.fail(new NotFound({ id: "c1" })),
                 }),
               )
@@ -423,7 +671,7 @@ const suite = <E>(leg: string, Live: Layer.Layer<Needs, E>) => {
           const b = yield* makeOrganization("b");
           // The first removal has released the claims and deleted the row; this one finds neither.
           const failure = yield* lifecycle
-            .remove(protocol, a.id, "c1", ["held.example"], Effect.fail(new NotFound({ id: "c1" })))
+            .remove(protocol, a.id, "c1", Effect.fail(new NotFound({ id: "c1" })))
             .pipe(Effect.flip);
           assert.deepStrictEqual(failure, new NotFound({ id: "c1" }));
           assert.isTrue(yield* canClaim(b.id, "held.example"));
@@ -473,7 +721,6 @@ const suite = <E>(leg: string, Live: Layer.Layer<Needs, E>) => {
             Effect.succeed({
               connectionId: "c1",
               domains: ["new.example"],
-              previous: ["old.example"],
               write,
             }),
           )
@@ -499,7 +746,9 @@ const suite = <E>(leg: string, Live: Layer.Layer<Needs, E>) => {
       "a store outage in the write skips the compensation and is the failure returned",
       () => {
         const { calls, withSpy } = spied(undefined);
-        const outage = new StoreFailure.StoreUnavailable({ operation: "write" });
+        const outage = new StoreFailure.StoreUnavailable({
+          operation: "write",
+        });
         return withSpy(updateWith(Effect.fail(outage))).pipe(
           Effect.tap((failure) =>
             Effect.sync(() => {
@@ -567,7 +816,9 @@ const suite = <E>(leg: string, Live: Layer.Layer<Needs, E>) => {
             .refresh(
               protocol,
               a.id,
-              Effect.succeed({ write: Effect.fail(new WriteFailed({ step: "row" })) }),
+              Effect.succeed({
+                write: Effect.fail(new WriteFailed({ step: "row" })),
+              }),
             )
             .pipe(Effect.flip);
           assert.deepStrictEqual(failure, new WriteFailed({ step: "row" }));
@@ -594,7 +845,6 @@ const suite = <E>(leg: string, Live: Layer.Layer<Needs, E>) => {
               protocol,
               a.id,
               "c1",
-              ["gone.example"],
               Effect.suspend(() => canClaim(b.id, "gone.example")),
             );
             assert.isTrue(freeInsideWrite);
@@ -610,18 +860,204 @@ const suite = <E>(leg: string, Live: Layer.Layer<Needs, E>) => {
           const b = yield* makeOrganization("b");
           yield* claimFor(a.id, "c1", ["held.example"]);
           const failure = yield* lifecycle
-            .remove(
-              protocol,
-              a.id,
-              "c1",
-              ["held.example"],
-              Effect.fail(new WriteFailed({ step: "row" })),
-            )
+            .remove(protocol, a.id, "c1", Effect.fail(new WriteFailed({ step: "row" })))
             .pipe(Effect.flip);
           assert.deepStrictEqual(failure, new WriteFailed({ step: "row" }));
           assert.isFalse(yield* canClaim(b.id, "held.example"));
         }),
       ),
+    );
+  });
+
+  describe(`read side (${leg})`, () => {
+    it.effect(
+      "a created connection's domains and routes read back, and nothing after its removal",
+      () =>
+        run(
+          Effect.gen(function* () {
+            const lifecycle =
+              yield* OrganizationConnectionLifecycle.OrganizationConnectionLifecycle;
+            const a = yield* makeOrganization("a");
+            yield* lifecycle.create(
+              protocol,
+              a.id,
+              Effect.succeed({
+                connectionId: "c1",
+                domains: ["b.example", "a.example"],
+                write: Effect.void,
+              }),
+            );
+            assert.deepStrictEqual(yield* lifecycle.domainsOf("c1"), ["a.example", "b.example"]);
+            assert.deepStrictEqual(yield* lifecycle.routes("a.example"), [
+              { connectionId: "c1", organizationId: a.id, protocol: "test" },
+            ]);
+            assert.deepStrictEqual(yield* lifecycle.routes("none.example"), []);
+            yield* lifecycle.remove(protocol, a.id, "c1", Effect.void);
+            assert.deepStrictEqual(yield* lifecycle.domainsOf("c1"), []);
+            assert.deepStrictEqual(yield* lifecycle.routes("a.example"), []);
+          }),
+        ),
+    );
+  });
+
+  // The domain-taken races the connection records stop carrying (plans 10-04, 10-05): proven here, on the unit that
+  // owns the claim, so deleting them from the records contracts loses no property.
+  describe(`domain races (${leg})`, () => {
+    const many = <A>(make: (n: number) => A) =>
+      Array.from({ length: RecordsContract.CONCURRENCY }, (_, n) => make(n));
+
+    /** The attempt's error, or `"ok"`; a loser that is not `Taken` (a StoreUnavailable, say) fails the deepStrictEqual. */
+    const outcome = <E>(attempt: Effect.Effect<unknown, E>) =>
+      Effect.match(attempt, {
+        onSuccess: () => "ok" as const,
+        onFailure: (error) => error,
+      });
+
+    // Replaces test/contract/ConnectionRecords.ts "8 connections racing for one domain: exactly one holds it" and
+    // saml/test/contract/SamlRecords.ts "BEH-EA-241: 8 creates claiming one domain store exactly one connection...".
+    it.effect("8 creates in one organization on one domain write exactly one connection", () =>
+      run(
+        Effect.gen(function* () {
+          const lifecycle = yield* OrganizationConnectionLifecycle.OrganizationConnectionLifecycle;
+          const a = yield* makeOrganization("a");
+          let writes = 0;
+          const outcomes = yield* Effect.all(
+            many((n) =>
+              outcome(
+                lifecycle.create(
+                  protocol,
+                  a.id,
+                  Effect.succeed({
+                    connectionId: `c-${n}`,
+                    domains: ["contested.example"],
+                    write: Effect.sync(() => {
+                      writes += 1;
+                    }),
+                  }),
+                ),
+              ),
+            ),
+            { concurrency: "unbounded" },
+          );
+          assert.strictEqual(outcomes.filter((result) => result === "ok").length, 1);
+          assert.deepStrictEqual(
+            outcomes.filter((result) => result !== "ok"),
+            many(() => new Taken({ domain: "contested.example" })).slice(1),
+          );
+          assert.strictEqual(writes, 1);
+          const winner = outcomes.findIndex((result) => result === "ok");
+          assert.deepStrictEqual(yield* lifecycle.routes("contested.example"), [
+            {
+              connectionId: `c-${winner}`,
+              organizationId: a.id,
+              protocol: "test",
+            },
+          ]);
+        }),
+      ),
+    );
+
+    // Replaces the same two records cases, across organizations (the records raced one organization per attempt).
+    it.effect("8 creates in 8 organizations on one domain write exactly one connection", () =>
+      run(
+        Effect.gen(function* () {
+          const lifecycle = yield* OrganizationConnectionLifecycle.OrganizationConnectionLifecycle;
+          const organizations = yield* Effect.all(many((n) => makeOrganization(`o-${n}`)));
+          let writes = 0;
+          const outcomes = yield* Effect.all(
+            organizations.map((organization, n) =>
+              outcome(
+                lifecycle.create(
+                  protocol,
+                  organization.id,
+                  Effect.succeed({
+                    connectionId: `c-${n}`,
+                    domains: ["contested.example"],
+                    write: Effect.sync(() => {
+                      writes += 1;
+                    }),
+                  }),
+                ),
+              ),
+            ),
+            { concurrency: "unbounded" },
+          );
+          assert.strictEqual(outcomes.filter((result) => result === "ok").length, 1);
+          assert.deepStrictEqual(
+            outcomes.filter((result) => result !== "ok"),
+            many(() => new Taken({ domain: "contested.example" })).slice(1),
+          );
+          assert.strictEqual(writes, 1);
+          const winner = outcomes.findIndex((result) => result === "ok");
+          assert.deepStrictEqual(yield* lifecycle.routes("contested.example"), [
+            {
+              connectionId: `c-${winner}`,
+              organizationId: organizations[winner]!.id,
+              protocol: "test",
+            },
+          ]);
+        }),
+      ),
+    );
+
+    // Replaces saml/test/contract/SamlRecords.ts "8 connections moving onto one domain: exactly one holds it, the
+    // others keep their own sets".
+    it.effect(
+      "8 connections moving onto one domain: exactly one holds it, the others keep their own sets",
+      () =>
+        run(
+          Effect.gen(function* () {
+            const lifecycle =
+              yield* OrganizationConnectionLifecycle.OrganizationConnectionLifecycle;
+            const a = yield* makeOrganization("a");
+            for (const n of many((index) => index)) {
+              yield* lifecycle.create(
+                protocol,
+                a.id,
+                Effect.succeed({
+                  connectionId: `c-${n}`,
+                  domains: [`own-${n}.example`],
+                  write: Effect.void,
+                }),
+              );
+            }
+            const outcomes = yield* Effect.all(
+              many((n) =>
+                outcome(
+                  lifecycle.update(
+                    protocol,
+                    a.id,
+                    Effect.succeed({
+                      connectionId: `c-${n}`,
+                      domains: ["shared.example", `next-${n}.example`],
+                      write: Effect.void,
+                    }),
+                  ),
+                ),
+              ),
+              { concurrency: "unbounded" },
+            );
+            assert.strictEqual(outcomes.filter((result) => result === "ok").length, 1);
+            assert.deepStrictEqual(
+              outcomes.filter((result) => result !== "ok"),
+              many(() => new Taken({ domain: "shared.example" })).slice(1),
+            );
+            const winner = outcomes.findIndex((result) => result === "ok");
+            assert.deepStrictEqual(yield* lifecycle.routes("shared.example"), [
+              {
+                connectionId: `c-${winner}`,
+                organizationId: a.id,
+                protocol: "test",
+              },
+            ]);
+            for (const n of many((index) => index)) {
+              assert.deepStrictEqual(
+                yield* lifecycle.domainsOf(`c-${n}`),
+                n === winner ? [`next-${n}.example`, "shared.example"] : [`own-${n}.example`],
+              );
+            }
+          }),
+        ),
     );
   });
 
@@ -708,7 +1144,11 @@ const suite = <E>(leg: string, Live: Layer.Layer<Needs, E>) => {
           yield* lifecycle.create(
             protocol,
             a.id,
-            Effect.succeed({ connectionId: "c1", domains: ["quiet.example"], write: Effect.void }),
+            Effect.succeed({
+              connectionId: "c1",
+              domains: ["quiet.example"],
+              write: Effect.void,
+            }),
           );
           yield* lifecycle.update(
             protocol,
@@ -716,11 +1156,10 @@ const suite = <E>(leg: string, Live: Layer.Layer<Needs, E>) => {
             Effect.succeed({
               connectionId: "c1",
               domains: ["quieter.example"],
-              previous: ["quiet.example"],
               write: Effect.void,
             }),
           );
-          yield* lifecycle.remove(protocol, a.id, "c1", ["quieter.example"], Effect.void);
+          yield* lifecycle.remove(protocol, a.id, "c1", Effect.void);
           for (const eventTag of [
             "auth.organization.connectionCreated",
             "auth.organization.connectionUpdated",

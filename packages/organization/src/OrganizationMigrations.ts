@@ -486,4 +486,93 @@ export const organizationMigrations: Migrations.Migrations = [
       yield* sql`INSERT INTO organization_domain_owner (domain, "organizationId") SELECT DISTINCT domain, "organizationId" FROM organization_domain_claim`;
     }),
   },
+  // DOM-01 (BEH-EA-317): one protocol routes a domain to one connection of an organization. The stored claims
+  // cannot hold such a duplicate through the stores, so this expects to pass; when one exists it FAILS naming it
+  // rather than choose, because which connection keeps the route is the operator's decision. Nothing is deleted.
+  {
+    name: "organization_domain_claim_unique_domain_protocol",
+    up: Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      const rows = yield* sql<{
+        readonly domain: string;
+        readonly protocol: string;
+        readonly connectionId: string;
+      }>`SELECT c.domain, c.protocol, c."connectionId" FROM organization_domain_claim c JOIN (SELECT domain, protocol FROM organization_domain_claim GROUP BY domain, protocol HAVING COUNT(*) > 1) d ON d.domain = c.domain AND d.protocol = c.protocol`;
+      // Grouped and sorted here, by code unit, never by SQL `ORDER BY` (BASE-06: collation differs per database).
+      const groups = new Map<string, { domain: string; protocol: string; ids: Array<string> }>();
+      for (const row of rows) {
+        const key = JSON.stringify([row.domain, row.protocol]);
+        const group = groups.get(key) ?? { domain: row.domain, protocol: row.protocol, ids: [] };
+        group.ids.push(row.connectionId);
+        groups.set(key, group);
+      }
+      if (groups.size > 0) {
+        const named = [...groups.values()]
+          .toSorted((a, b) =>
+            a.domain + "\0" + a.protocol < b.domain + "\0" + b.protocol ? -1 : 1,
+          )
+          .map(
+            (group) => `${group.domain} (${group.protocol}): ${group.ids.toSorted().join(", ")}`,
+          );
+        return yield* Defects.invariantViolation(
+          "organization.domainClaimDuplicate",
+          `awthaq/organization: these email domains are claimed twice over one protocol (BEH-EA-317): ${named.join("; ")}. Keep one connection per domain and protocol, remove the domain from the others, then migrate again`,
+        );
+      }
+      yield* sql`CREATE UNIQUE INDEX organization_domain_claim_domain_protocol ON organization_domain_claim (domain, protocol)`;
+    }),
+  },
+  // DOM-03 (BEH-EA-317): the claims become the only index of OIDC email domains. Re-claim every stored domain (an
+  // idempotent re-backfill), then compare exact tuples both ways: this FAILS rather than lose or invent a route, and
+  // the operator decides which side is right (CONTEXT). Only then is the table dropped. One transaction: a failure
+  // leaves the table and inserts nothing.
+  {
+    name: "drop_organization_oauth_connection_domain",
+    up: Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      // SQLite needs `WHERE true` before `ON CONFLICT` in an `INSERT ... SELECT`; a target-less `DO NOTHING` also
+      // skips a clash, which the verification below catches.
+      yield* sql`INSERT INTO organization_domain_claim (domain, "connectionId", protocol, "organizationId") SELECT d.domain, d."connectionId", 'oauth', c."organizationId" FROM organization_oauth_connection_domain d JOIN organization_oauth_connection c ON c.id = d."connectionId" WHERE true ON CONFLICT DO NOTHING`;
+      yield* sql`INSERT INTO organization_domain_owner (domain, "organizationId") SELECT DISTINCT d.domain, c."organizationId" FROM organization_oauth_connection_domain d JOIN organization_oauth_connection c ON c.id = d."connectionId" WHERE true ON CONFLICT DO NOTHING`;
+      const missing = yield* sql<{
+        readonly domain: string;
+        readonly connectionId: string;
+      }>`SELECT d.domain AS domain, d."connectionId" AS "connectionId" FROM organization_oauth_connection_domain d JOIN organization_oauth_connection c ON c.id = d."connectionId" WHERE NOT EXISTS (SELECT 1 FROM organization_domain_claim x WHERE x.domain = d.domain AND x."connectionId" = d."connectionId" AND x.protocol = 'oauth' AND x."organizationId" = c."organizationId") OR NOT EXISTS (SELECT 1 FROM organization_domain_owner o WHERE o.domain = d.domain AND o."organizationId" = c."organizationId")`;
+      const extra = yield* sql<{
+        readonly domain: string;
+        readonly connectionId: string;
+        readonly live: string | null;
+      }>`SELECT x.domain AS domain, x."connectionId" AS "connectionId", k.id AS live FROM organization_domain_claim x LEFT JOIN organization_oauth_connection k ON k.id = x."connectionId" WHERE x.protocol = 'oauth' AND NOT EXISTS (SELECT 1 FROM organization_oauth_connection_domain d JOIN organization_oauth_connection c ON c.id = d."connectionId" WHERE d.domain = x.domain AND d."connectionId" = x."connectionId" AND c."organizationId" = x."organizationId")`;
+      if (missing.length > 0 || extra.length > 0) {
+        // Sorted here by code unit, never by SQL `ORDER BY` (BASE-06: collation differs per database).
+        const offenders = [
+          ...missing.map((row) => ({ ...row, what: "no claim" })),
+          ...extra.map((row) => ({
+            domain: row.domain,
+            connectionId: row.connectionId,
+            // An orphan claim (its connection row is gone) routes nowhere, so dropping the table changes no route for it.
+            what:
+              row.live === null
+                ? "claim whose connection is gone"
+                : "claim without a stored domain",
+          })),
+        ]
+          .toSorted((a, b) => {
+            const left = [a.domain, a.connectionId, a.what];
+            const right = [b.domain, b.connectionId, b.what];
+            for (const [i, part] of left.entries()) {
+              const other = right[i];
+              if (other !== undefined && part !== other) return part < other ? -1 : 1;
+            }
+            return 0;
+          })
+          .map((row) => `${row.domain} -> ${row.connectionId} (${row.what})`);
+        return yield* Defects.invariantViolation(
+          "organization.oauthDomainRouteMismatch",
+          `awthaq/organization: organization_oauth_connection_domain and the claims disagree (BEH-EA-317): ${offenders.join("; ")}. "no claim" and "claim without a stored domain" would change an OIDC email route if the table were dropped; "claim whose connection is gone" routes nowhere. Nothing was changed. Fix the claims or the connection's domains so both agree, then migrate again (delete a claim whose connection is gone, and its organization_domain_owner row once no claim is left for the domain). Run this migration before the new code serves writes`,
+        );
+      }
+      yield* sql`DROP TABLE organization_oauth_connection_domain`;
+    }),
+  },
 ];

@@ -29,14 +29,12 @@ import * as LayerMap from "effect/LayerMap";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as Redacted from "effect/Redacted";
-import * as Ref from "effect/Ref";
 import { SqlError, UnknownError } from "effect/sql/SqlError";
-import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
 import * as Admin from "../src/Admin.ts";
-import { type AdminTestEvent, adminTestEvents } from "./support/events.ts";
+import { adminTestEvents } from "./support/events.ts";
 import * as AdminAccounts from "../src/AdminAccounts.ts";
-import { TestAuth, TestMailbox } from "@awthaq/test";
+import { TestAuth, TestEvents, TestMailbox } from "@awthaq/test";
 import { createHash } from "node:crypto";
 
 const failingMailer = Layer.mock(Mailer.Mailer)({
@@ -130,16 +128,10 @@ const seed = Effect.gen(function* () {
   };
 });
 
-const collectEvents = Effect.gen(function* () {
-  const events = yield* AuthEvents.AuthEvents;
-  const seen = yield* Ref.make<ReadonlyArray<AdminTestEvent>>([]);
-  yield* events.stream.pipe(
-    Stream.filter(AuthEvents.is(adminTestEvents)),
-    Stream.runForEach((event) => Ref.update(seen, (all) => [...all, event])),
-    Effect.forkScoped({ startImmediately: true }),
-  );
-  return seen;
-});
+const collectEvents = Effect.map(
+  TestEvents.record(AuthEvents.is(adminTestEvents)),
+  (recording) => recording.events,
+);
 
 describe("AdminAccounts: deleteUser (BAM-005)", () => {
   it.effect(
@@ -164,7 +156,7 @@ describe("AdminAccounts: deleteUser (BAM-005)", () => {
         const verify = yield* sessions.verify(session.token).pipe(Effect.flip);
         assert.strictEqual(verify._tag, "Sessions/NotFound");
         yield* TestClock.adjust(Duration.millis(10));
-        const events = yield* Ref.get(seen);
+        const events = yield* seen;
         assert.isTrue(
           events.some(
             (e) =>
@@ -251,7 +243,7 @@ describe("AdminAccounts: setUserEmail (BAM-005/BAM-009)", () => {
       );
       yield* TestClock.adjust(Duration.millis(10));
       assert.isTrue(
-        (yield* Ref.get(seen)).some(
+        (yield* seen).some(
           (e) => e._tag === "auth.admin.userEmailChangeRequested" && e.userId === targetId,
         ),
       );
@@ -317,9 +309,7 @@ describe("AdminAccounts: setUserEmail (BAM-005/BAM-009)", () => {
           .pipe(Effect.flip);
         assert.strictEqual(failure._tag, "AdminEmailDeliveryFailed");
         yield* TestClock.adjust(Duration.millis(10));
-        assert.isFalse(
-          (yield* Ref.get(seen)).some((e) => e._tag === "auth.admin.userEmailChangeRequested"),
-        );
+        assert.isFalse((yield* seen).some((e) => e._tag === "auth.admin.userEmailChangeRequested"));
       }).pipe(
         Effect.scoped,
         TestAuth.withoutRequest,
@@ -378,7 +368,7 @@ describe("AdminAccounts: setUserPassword (BAM-005)", () => {
           assert.strictEqual(failure._tag, "Sessions/NotFound");
         }
         yield* TestClock.adjust(Duration.millis(10));
-        const events = yield* Ref.get(seen);
+        const events = yield* seen;
         assert.isTrue(
           events.some((e) => e._tag === "auth.password.changed" && e.userId === targetId),
         );

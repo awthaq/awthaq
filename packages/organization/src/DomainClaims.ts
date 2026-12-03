@@ -1,13 +1,16 @@
 // @awthaq/organization — DomainClaims
 //
 // Plan 10 item 7 (BEH-EA-317): one email domain belongs to one organization, whatever protocol routes it.
-// `organization_oauth_connection_domain` (OIDC/OAuth2) and `saml_connection_domain` (SAML) are each unique
-// only within themselves, so organization B could claim `acme.com` over SAML while the real Acme routes it
-// over OIDC, and `Sso.discover` (default `preferred: "saml"`) would send every `@acme.com` sign-in to B's IdP.
-// This store is the one place a connection's domains are claimed. The rule:
+// Before phase 10 each protocol's own domain table was unique only within itself, so organization B could claim
+// `acme.com` over SAML while the real Acme routes it over OIDC, and `Sso.discover` (default `preferred: "saml"`)
+// would send every `@acme.com` sign-in to B's IdP. Since then `organization_domain_claim`, keyed (domain, protocol),
+// is the one index of email routes: one owner organization per domain, one connection per protocol, read through
+// `OrganizationConnectionLifecycle` (`routes`, `domainsOf`). This store is the one place a connection's domains are
+// claimed. The rule:
 //
 //   - a domain has at most one *owner organization*; another organization claiming it is `DomainClaimTaken`;
-//   - the owner may route it over both protocols, and over several connections (`Sso.preferred` picks);
+//   - the owner may route it over both protocols, and over several connections (`Sso.preferred` picks), but one
+//     protocol routes it to one connection within the organization (DOM-01): a second is `DomainClaimTaken`;
 //   - a claim lives and dies with its connection (`release`), and with its organization.
 //
 // Domains are still asserted, not verified (no DNS proof); this is the place a `verifiedAt` column would go.
@@ -15,7 +18,7 @@
 // Two tables: `organization_domain_claim` (one row per connection and domain, so a release knows what is
 // left) and `organization_domain_owner` (one row per domain). The owner table's primary key is what makes a
 // first claim atomic on every database: two organizations racing for the same unclaimed domain cannot both
-// insert its owner row. The per-protocol tables keep their own uniqueness as defence in depth.
+// insert its owner row.
 //
 // Every statement reads across organizations by nature (that is the rule), so the module presents one
 // `CrossTenant` witness for the claim read; the writes are keyed by the claiming organization.
@@ -55,6 +58,13 @@ export interface DomainClaim {
   readonly domains: ReadonlyArray<string>;
 }
 
+/** One protocol that routes a domain: at most one per protocol (DOM-01). `protocol` is the stored value, mapped nowhere. */
+export interface DomainRoute {
+  readonly connectionId: string;
+  readonly organizationId: string;
+  readonly protocol: string;
+}
+
 export interface DomainClaimsShape {
   /**
    * Sets the domains `connectionId` claims for its organization (the whole set: a domain it no longer names is
@@ -72,6 +82,22 @@ export interface DomainClaimsShape {
   readonly releaseAllForOrganization: (
     organizationId: string,
   ) => Effect.Effect<void, StoreFailure.StoreUnavailable>;
+  /**
+   * The routes of one already normalised domain, across organizations: at most one per protocol, `protocol`
+   * ascending. Takes no lock: one read.
+   */
+  readonly routes: (
+    grant: TenantScoped.CrossTenant,
+    domain: string,
+  ) => Effect.Effect<ReadonlyArray<DomainRoute>, StoreFailure.StoreUnavailable>;
+  /**
+   * The domains one connection claims, ascending in JS code-unit order, across organizations (a connection id is
+   * unique). Takes no lock: one read.
+   */
+  readonly domainsOf: (
+    grant: TenantScoped.CrossTenant,
+    connectionId: string,
+  ) => Effect.Effect<ReadonlyArray<string>, StoreFailure.StoreUnavailable>;
 }
 
 export class DomainClaims extends Context.Service<DomainClaims, DomainClaimsShape>()(
@@ -80,7 +106,11 @@ export class DomainClaims extends Context.Service<DomainClaims, DomainClaimsShap
 
 const taken = (domain: string): DomainClaimTaken => new DomainClaimTaken({ domain });
 
-/** The one cross-organization read this module makes (the owner row of the domain being claimed). */
+/** Code-unit order, never the database collation (BASE-06). */
+const byProtocol = (a: DomainRoute, b: DomainRoute): number =>
+  a.protocol < b.protocol ? -1 : a.protocol > b.protocol ? 1 : 0;
+
+/** The cross-organization read of the claim check (the owner row of the domain being claimed); `routes` and `domainsOf` take their witness from the caller. */
 const claimGrant = TenantScoped.crossTenant(
   "domain claims: a domain has one owner organization, so the claim check reads every organization's owner row",
 );
@@ -109,6 +139,16 @@ export const layerMemory = Layer.effect(
             ),
           );
           if (foreign !== undefined) return [Result.fail(taken(foreign)), rows] as const;
+          const duplicate = input.domains.find((domain) =>
+            rows.some(
+              (row) =>
+                row.domain === domain &&
+                row.protocol === input.protocol &&
+                row.organizationId === input.organizationId &&
+                row.connectionId !== input.connectionId,
+            ),
+          );
+          if (duplicate !== undefined) return [Result.fail(taken(duplicate)), rows] as const;
           const kept = rows.filter(
             (row) =>
               !(
@@ -137,7 +177,27 @@ export const layerMemory = Layer.effect(
       organizationId,
     ) => Ref.update(state, (rows) => rows.filter((row) => row.organizationId !== organizationId));
 
-    return { claim, release, releaseAllForOrganization };
+    const routes: DomainClaimsShape["routes"] = (_grant, domain) =>
+      Effect.map(Ref.get(state), (rows) =>
+        rows
+          .filter((row) => row.domain === domain)
+          .map(({ connectionId, organizationId, protocol }): DomainRoute => ({
+            connectionId,
+            organizationId,
+            protocol,
+          }))
+          .toSorted(byProtocol),
+      );
+
+    const domainsOf: DomainClaimsShape["domainsOf"] = (_grant, connectionId) =>
+      Effect.map(Ref.get(state), (rows) =>
+        rows
+          .filter((row) => row.connectionId === connectionId)
+          .map((row) => row.domain)
+          .toSorted(),
+      );
+
+    return { claim, release, releaseAllForOrganization, routes, domainsOf };
   }),
 );
 
@@ -183,9 +243,21 @@ export const layerSql = Layer.effect(
               return yield* Effect.fail(taken(domain));
             }
           }
+          // One protocol routes a domain to one connection; checked after the foreign loop so a foreign domain is still named first.
+          for (const domain of input.domains) {
+            const duplicate =
+              yield* sql`SELECT 1 FROM organization_domain_claim WHERE domain = ${domain} AND protocol = ${input.protocol} AND "organizationId" = ${input.organizationId} AND "connectionId" <> ${input.connectionId} LIMIT 1`;
+            if (duplicate.length > 0) return yield* Effect.fail(taken(domain));
+          }
           yield* sql`DELETE FROM organization_domain_claim WHERE "connectionId" = ${input.connectionId} AND "organizationId" = ${input.organizationId}`;
           for (const domain of input.domains) {
-            yield* sql`INSERT INTO organization_domain_claim (domain, "connectionId", protocol, "organizationId") VALUES (${domain}, ${input.connectionId}, ${input.protocol}, ${input.organizationId})`;
+            yield* sql`INSERT INTO organization_domain_claim (domain, "connectionId", protocol, "organizationId") VALUES (${domain}, ${input.connectionId}, ${input.protocol}, ${input.organizationId})`.pipe(
+              // The `UNIQUE (domain, protocol)` index is the backstop; a plain predicate keeps the other `SqlError`s in the channel.
+              Effect.catchIf(
+                (error) => StoreFailure.isUniqueViolation(error),
+                () => Effect.fail(taken(domain)),
+              ),
+            );
           }
           yield* dropOrphanOwners(input.organizationId);
         }),
@@ -215,6 +287,39 @@ export const layerSql = Layer.effect(
         }),
       ).pipe(unavailable("releaseAllForOrganization"));
 
-    return { claim, release, releaseAllForOrganization };
+    const routesOf = SqlSchema.findAll({
+      Request: Schema.String,
+      Result: Schema.Struct({
+        connectionId: Schema.String,
+        organizationId: Schema.String,
+        protocol: Schema.String,
+      }),
+      execute: (domain) =>
+        sql`SELECT "connectionId", "organizationId", protocol FROM organization_domain_claim WHERE domain = ${domain}`,
+    });
+
+    const routes: DomainClaimsShape["routes"] = (grant, domain) =>
+      routesOf(domain).pipe(
+        TenantScoped.liftOn(sql, grant),
+        Effect.map((rows) => rows.toSorted(byProtocol)),
+        unavailable("routes"),
+      );
+
+    const domainsOfConnection = SqlSchema.findAll({
+      Request: Schema.String,
+      Result: Schema.Struct({ domain: Schema.String }),
+      execute: (connectionId) =>
+        sql`SELECT domain FROM organization_domain_claim WHERE "connectionId" = ${connectionId}`,
+    });
+
+    const domainsOf: DomainClaimsShape["domainsOf"] = (grant, connectionId) =>
+      domainsOfConnection(connectionId).pipe(
+        TenantScoped.liftOn(sql, grant),
+        // Never SQL ORDER BY for an answer: Postgres collation is not code-unit order (BASE-06).
+        Effect.map((rows) => rows.map((row) => row.domain).toSorted()),
+        unavailable("domainsOf"),
+      );
+
+    return { claim, release, releaseAllForOrganization, routes, domainsOf };
   }),
 );

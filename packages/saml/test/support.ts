@@ -101,6 +101,26 @@ export const SamlLive = <
     ...(clientAddress === undefined ? {} : { clientAddress }),
   });
 
+/**
+ * The same composition over SQL (SQLite `:memory:`; a per-suite Postgres schema under `AWTHAQ_POSTGRES_URL`), for
+ * atomicity and race cases: `SamlLive` without `SamlRecords.layerMemory`, so the bundle's SQL records are used.
+ */
+export const SamlLiveSql = (
+  suite: string,
+  samlConfig: Partial<Omit<Saml.SamlConfigInput, "baseUrl">> = {},
+) =>
+  TestAuth.layer(built, {
+    records: "sql",
+    suite,
+    services: Layer.mergeAll(
+      Saml.config({ baseUrl: BASE_URL, ...samlConfig }),
+      Organization.config({}),
+      XmlSignatureNode.layer,
+      fakeFetcher({}).layer,
+      RateLimiter.layerPermissive,
+    ),
+  });
+
 export const ownerPrincipal = CurrentUser.of(
   new Api.UserPrincipal({
     ref: new Api.PrincipalRef({ type: "user", id: "owner-1" }),

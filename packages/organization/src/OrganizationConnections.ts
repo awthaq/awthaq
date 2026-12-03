@@ -38,7 +38,7 @@ import { OAuthConnections, OAuthProvider } from "@awthaq/oauth";
 import { Claims } from "@awthaq/oauth/presets";
 import { AuthEvents } from "@awthaq/core";
 import { OutboundUrl } from "@awthaq/ports";
-import { SealedColumn, StoreFailure, TenantScoped } from "@awthaq/sql";
+import { SealedColumn, StoreFailure } from "@awthaq/sql";
 import * as Config from "effect/Config";
 import * as Context from "effect/Context";
 import * as SecureRandom from "effect/crypto/SecureRandom";
@@ -213,11 +213,6 @@ export const oauthConnections = Layer.effect(
 
 // ---- the store ---------------------------------------------------------------------
 
-/** Home-realm discovery is deliberately cross-organization: a domain routes to exactly one connection. */
-const discoveryGrant = TenantScoped.crossTenant(
-  "organization: home-realm discovery routes an email domain to exactly one connection, across organizations",
-);
-
 /** The connection a caller sees: never the secret, only whether one is stored. */
 export interface ConnectionView {
   readonly id: string;
@@ -390,7 +385,11 @@ const validate = (fields: {
     : Effect.fail(new InvalidConnection({ reason: problems.join("; ") }));
 };
 
-const toView = (record: ConnectionRecords.ConnectionRecord): ConnectionView => ({
+// The claims are the one index of a connection's domains; JS code-unit order (BASE-06).
+const toView = (
+  record: ConnectionRecords.ConnectionRecord,
+  emailDomains: ReadonlyArray<string>,
+): ConnectionView => ({
   id: record.id,
   organizationId: record.organizationId,
   providerId: providerIdOf(record.organizationId, record.id),
@@ -405,7 +404,7 @@ const toView = (record: ConnectionRecords.ConnectionRecord): ConnectionView => (
   clientId: record.clientId,
   hasClientSecret: Option.isSome(record.clientSecret),
   scopes: record.scopes,
-  emailDomains: record.emailDomains,
+  emailDomains,
   createdAt: record.createdAt,
   updatedAt: record.updatedAt,
 });
@@ -425,7 +424,7 @@ export const layerStore = Layer.effect(
 
     const create: OrganizationConnectionStoreShape["create"] = Effect.fnUntraced(
       function* (actor, input) {
-        const record = yield* lifecycle.create(
+        const { record, emailDomains } = yield* lifecycle.create(
           oauthProtocol,
           input.organizationId,
           Effect.gen(function* () {
@@ -460,22 +459,23 @@ export const layerStore = Layer.effect(
             return {
               connectionId: id,
               domains: emailDomains,
-              write: records.create({
-                id,
-                organizationId: input.organizationId,
-                kind: input.kind,
-                name: input.name.trim(),
-                issuer: input.issuer,
-                discoveryUrl: input.discoveryUrl,
-                authorizationEndpoint: input.authorizationEndpoint,
-                tokenEndpoint: input.tokenEndpoint,
-                jwksUri: input.jwksUri,
-                userinfoEndpoint: input.userinfoEndpoint,
-                clientId: input.clientId,
-                clientSecret,
-                scopes,
-                emailDomains,
-              }),
+              write: records
+                .create({
+                  id,
+                  organizationId: input.organizationId,
+                  kind: input.kind,
+                  name: input.name.trim(),
+                  issuer: input.issuer,
+                  discoveryUrl: input.discoveryUrl,
+                  authorizationEndpoint: input.authorizationEndpoint,
+                  tokenEndpoint: input.tokenEndpoint,
+                  jwksUri: input.jwksUri,
+                  userinfoEndpoint: input.userinfoEndpoint,
+                  clientId: input.clientId,
+                  clientSecret,
+                  scopes,
+                })
+                .pipe(Effect.map((created) => ({ record: created, emailDomains }))),
             };
           }),
         );
@@ -485,13 +485,13 @@ export const layerStore = Layer.effect(
           connectionId: record.id,
           actorUserId: OrganizationActor.userIdOf(actor),
         });
-        return toView(record);
+        return toView(record, emailDomains.toSorted());
       },
     );
 
     const update: OrganizationConnectionStoreShape["update"] = Effect.fnUntraced(
       function* (actor, organizationId, connectionId, patch) {
-        const record = yield* lifecycle.update(
+        const { record, viewDomains } = yield* lifecycle.update(
           oauthProtocol,
           organizationId,
           Effect.gen(function* () {
@@ -531,23 +531,26 @@ export const layerStore = Layer.effect(
               patch.clientSecret === undefined || patch.clientSecret === null
                 ? patch.clientSecret
                 : yield* records.sealSecret(connectionId, patch.clientSecret);
+            // An update naming no domains leaves them as they are: read them here, before the write, so a read
+            // outage fails the call before anything commits or emits.
+            const viewDomains = emailDomains ?? (yield* lifecycle.domainsOf(connectionId));
             return {
               connectionId,
               domains: emailDomains,
-              previous: current.emailDomains,
-              write: records.update(organizationId, connectionId, {
-                ...(patch.name === undefined ? {} : { name: patch.name.trim() }),
-                issuer: patch.issuer,
-                discoveryUrl: patch.discoveryUrl,
-                authorizationEndpoint: patch.authorizationEndpoint,
-                tokenEndpoint: patch.tokenEndpoint,
-                jwksUri: patch.jwksUri,
-                userinfoEndpoint: patch.userinfoEndpoint,
-                clientId: patch.clientId,
-                clientSecret,
-                scopes: patch.scopes,
-                emailDomains,
-              }),
+              write: records
+                .update(organizationId, connectionId, {
+                  ...(patch.name === undefined ? {} : { name: patch.name.trim() }),
+                  issuer: patch.issuer,
+                  discoveryUrl: patch.discoveryUrl,
+                  authorizationEndpoint: patch.authorizationEndpoint,
+                  tokenEndpoint: patch.tokenEndpoint,
+                  jwksUri: patch.jwksUri,
+                  userinfoEndpoint: patch.userinfoEndpoint,
+                  clientId: patch.clientId,
+                  clientSecret,
+                  scopes: patch.scopes,
+                })
+                .pipe(Effect.map((updated) => ({ record: updated, viewDomains }))),
             };
           }),
         );
@@ -560,7 +563,7 @@ export const layerStore = Layer.effect(
           ),
           actorUserId: OrganizationActor.userIdOf(actor),
         });
-        return toView(record);
+        return toView(record, viewDomains.toSorted());
       },
     );
 
@@ -574,7 +577,6 @@ export const layerStore = Layer.effect(
           oauthProtocol,
           organizationId,
           connectionId,
-          existing.value.emailDomains,
           records.remove(organizationId, connectionId),
         );
         yield* map.invalidate(organizationId);
@@ -587,7 +589,15 @@ export const layerStore = Layer.effect(
     );
 
     const list: OrganizationConnectionStoreShape["list"] = (organizationId) =>
-      records.listByOrganization(organizationId).pipe(Effect.map((rows) => rows.map(toView)));
+      records
+        .listByOrganization(organizationId)
+        .pipe(
+          Effect.flatMap((rows) =>
+            Effect.forEach(rows, (row) =>
+              Effect.map(lifecycle.domainsOf(row.id), (domains) => toView(row, domains)),
+            ),
+          ),
+        );
 
     const discover: OrganizationConnectionStoreShape["discover"] = ({ organizationId, email }) =>
       Effect.gen(function* () {
@@ -596,16 +606,15 @@ export const layerStore = Layer.effect(
           const first = rows[0];
           if (first !== undefined) return Option.some(providerIdOf(organizationId, first.id));
         }
-        const at = email?.lastIndexOf("@") ?? -1;
-        if (email === undefined || at < 0) return Option.none<string>();
-        const found = yield* records.findByEmailDomain(
-          discoveryGrant,
-          email
-            .slice(at + 1)
-            .trim()
-            .toLowerCase(),
+        const domain = OrganizationConnectionLifecycle.emailDomainOf(email);
+        if (Option.isNone(domain)) return Option.none<string>();
+        const route = (yield* lifecycle.routes(domain.value)).find(
+          (found) => found.protocol === oauthProtocol.protocol,
         );
-        return Option.map(found, (row) => providerIdOf(row.organizationId, row.id));
+        if (route === undefined) return Option.none<string>();
+        // Confirms the connection exists, as the JOIN did.
+        const row = yield* records.findById(route.organizationId, route.connectionId);
+        return Option.map(row, (found) => providerIdOf(found.organizationId, found.id));
       });
 
     return OrganizationConnectionStore.of({ create, update, remove, list, discover });

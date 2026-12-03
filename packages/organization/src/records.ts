@@ -15,7 +15,7 @@
 //   organization_invitation                   OrganizationInvitations (Directory cascade, erasure)
 //   organization_role                         OrganizationRoles (Directory cascade)
 //   organization_active_context               OrganizationActiveContext (cascades)
-//   organization_oauth_connection(+_domain)   OrganizationConnectionStore (OrganizationDeletion contribution)
+//   organization_oauth_connection             OrganizationConnectionStore (OrganizationDeletion contribution)
 //   organization_domain_owner / _claim         OrganizationConnectionLifecycle (BEH-EA-317)
 
 export * as ActiveContextRecords from "./ActiveContextRecords.ts";

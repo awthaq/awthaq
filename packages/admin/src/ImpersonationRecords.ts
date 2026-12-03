@@ -180,7 +180,7 @@ const notFound = (sessionId: string): ImpersonationRecordNotFound =>
   });
 
 /** Newest first: the one order memory windows with and SQL seeks with, `(startedAt, id)` descending, `id` by code unit. */
-const pageOrder: Keyset.Declaration<ImpersonationRecord, ImpersonationCursor> = {
+export const pageOrder: Keyset.Declaration<ImpersonationRecord, ImpersonationCursor> = {
   keys: [
     Keyset.key({
       column: "startedAt",
@@ -192,6 +192,7 @@ const pageOrder: Keyset.Declaration<ImpersonationRecord, ImpersonationCursor> = 
     Keyset.key({
       column: "id",
       direction: "desc",
+      text: "canonical",
       order: Order.String,
       row: (record) => record.id,
       cursor: (cursor) => cursor.id,

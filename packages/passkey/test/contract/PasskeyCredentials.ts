@@ -19,6 +19,9 @@ const userB = Users.UserId("user-b");
 
 type NewCredential = Parameters<PasskeyCredentials.PasskeyCredentialsShape["create"]>[0];
 
+/** The BASE-06 credential ids: one instant, ordered among themselves by each backend's own comparison. */
+const tied = ["key-1", "Key-1", "key_1", "KEY1", "key10"] as const;
+
 const seed = (id: string, userId: Users.UserId = userA, counter = 0): NewCredential => ({
   id,
   userId,
@@ -119,20 +122,37 @@ export const passkeyCredentials = RecordsContract.suite(PasskeyCredentials.Passk
       ],
     },
     listByUser: {
-      read: [
-        {
-          name: "lists only that user's own credentials",
-          run: Effect.gen(function* () {
-            const credentials = yield* PasskeyCredentials.PasskeyCredentials;
-            yield* credentials.create(seed("cred-a1", userA));
-            yield* credentials.create(seed("cred-a2", userA));
-            yield* credentials.create(seed("cred-b1", userB));
-            const listed = yield* credentials.listByUser(userA);
-            assert.deepStrictEqual(listed.map((row) => row.id).sort(), ["cred-a1", "cred-a2"]);
-            assert.deepStrictEqual(yield* credentials.listByUser(Users.UserId("nobody")), []);
-          }),
-        },
-      ],
+      list: {
+        order: PasskeyCredentials.credentialOrder,
+        // The five tied ids come back together, the same way twice; `A-later` is a millisecond newer and sorts below every tied name, so it comes last.
+        arrange: Effect.gen(function* () {
+          const credentials = yield* PasskeyCredentials.PasskeyCredentials;
+          for (const id of tied) yield* credentials.create(seed(id));
+          yield* credentials.create(seed("other-user", userB));
+          yield* TestClock.adjust(Duration.millis(1));
+          yield* credentials.create(seed("A-later"));
+          return {
+            groups: [[...tied], ["A-later"]],
+            listed: Effect.map(credentials.listByUser(userA), (listed) =>
+              listed.map((row) => row.id),
+            ),
+          };
+        }),
+        cases: [
+          {
+            name: "lists only that user's own credentials",
+            run: Effect.gen(function* () {
+              const credentials = yield* PasskeyCredentials.PasskeyCredentials;
+              yield* credentials.create(seed("cred-a1", userA));
+              yield* credentials.create(seed("cred-a2", userA));
+              yield* credentials.create(seed("cred-b1", userB));
+              const listed = yield* credentials.listByUser(userA);
+              assert.deepStrictEqual(listed.map((row) => row.id).sort(), ["cred-a1", "cred-a2"]);
+              assert.deepStrictEqual(yield* credentials.listByUser(Users.UserId("nobody")), []);
+            }),
+          },
+        ],
+      },
     },
     recordUsage: {
       atomic: [

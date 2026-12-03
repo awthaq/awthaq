@@ -2,7 +2,7 @@
 // `change-email` token to the NEW address and changes nothing; confirming it replaces the
 // address, marks it verified and tells the old address, all in one transaction with the
 // token's consumption.
-import { TestAuth, TestMailbox } from "@awthaq/test";
+import { TestAuth, TestEvents, TestMailbox } from "@awthaq/test";
 import { AuthEvents, Sessions, Users } from "@awthaq/core";
 import { Mailer, RateLimiter } from "@awthaq/ports";
 import { assert, describe, it } from "@effect/vitest";
@@ -12,8 +12,6 @@ import * as Exit from "effect/Exit";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Redacted from "effect/Redacted";
-import * as Ref from "effect/Ref";
-import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
 import * as Password from "../src/Password.ts";
 import { email, makeTestLayer, strongPassword } from "./harness.ts";
@@ -108,15 +106,7 @@ describe("BAM-009: confirm", () => {
         const password = yield* Password.Password;
         const users = yield* Users.Users;
         const box = yield* TestMailbox.Mailbox;
-        const events = yield* AuthEvents.AuthEvents;
-        const seen = yield* Ref.make<ReadonlyArray<string>>([]);
-        const subscription = yield* events.subscribe;
-        yield* Effect.forkScoped(
-          subscription.pipe(
-            Stream.runForEach((event) => Ref.update(seen, (all) => [...all, event._tag])),
-          ),
-          { startImmediately: true },
-        );
+        const recording = yield* TestEvents.record();
         const user = yield* signedUpUser();
         yield* requestChange(user.id, newEmail);
         const token = Redacted.make(TestMailbox.secret(yield* box.mail.waitFor(changeEmail)));
@@ -130,7 +120,10 @@ describe("BAM-009: confirm", () => {
         assert.strictEqual(Option.getOrThrow(Users.emailOf(changed)), newEmail);
         assert.isTrue(Users.isEmailVerified(changed));
         assert.isTrue(Option.isNone(yield* users.findByEmail(email)));
-        assert.include(yield* Ref.get(seen), "auth.user.emailChanged");
+        assert.include(
+          (yield* recording.events).map((event) => event._tag),
+          "auth.user.emailChanged",
+        );
         assert.strictEqual(notice.to, email);
         assert.isUndefined(notice.data);
       }).pipe(Effect.scoped, TestAuth.withoutRequest, Effect.provide(makeTestLayer())),
@@ -144,16 +137,7 @@ describe("BAM-009: confirm", () => {
       const password = yield* Password.Password;
       const sessions = yield* Sessions.Sessions;
       const box = yield* TestMailbox.Mailbox;
-      const events = yield* AuthEvents.AuthEvents;
-      const seen = yield* Ref.make<ReadonlyArray<AuthEvents.AuthEvent>>([]);
-      const subscription = yield* events.subscribe;
-      yield* Effect.forkScoped(
-        subscription.pipe(
-          Stream.filter(AuthEvents.is(AuthEvents.eventTags)),
-          Stream.runForEach((event) => Ref.update(seen, (all) => [...all, event])),
-        ),
-        { startImmediately: true },
-      );
+      const recording = yield* TestEvents.record(AuthEvents.is(AuthEvents.eventTags));
       const users = yield* Users.Users;
       // The sign-up session is the live one (sign-in would need the mailbox verified first).
       const signedIn = yield* password.signUp({
@@ -171,7 +155,7 @@ describe("BAM-009: confirm", () => {
       const stale = yield* sessions.verify(signedIn.token).pipe(Effect.flip);
       assert.strictEqual(stale._tag, "Sessions/NotFound");
       assert.deepStrictEqual(yield* sessions.list(user.id), []);
-      const revoked = (yield* Ref.get(seen)).filter(
+      const revoked = (yield* recording.events).filter(
         (event) => event._tag === "auth.session.revoked" && event.reason === "emailChanged",
       );
       assert.isAbove(revoked.length, 0);

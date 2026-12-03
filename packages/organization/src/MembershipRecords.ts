@@ -7,7 +7,7 @@
 
 import { Defects, Users } from "@awthaq/core";
 import { Keyset } from "@awthaq/ports";
-import { Models as SqlModels, SqlStore, StoreFailure, TenantScoped } from "@awthaq/sql";
+import { KeysetSql, Models as SqlModels, SqlStore, StoreFailure, TenantScoped } from "@awthaq/sql";
 import * as Brand from "effect/Brand";
 import * as Context from "effect/Context";
 import * as SecureRandom from "effect/crypto/SecureRandom";
@@ -17,6 +17,7 @@ import * as Effect from "effect/Effect";
 import * as HashMap from "effect/HashMap";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
+import * as Ord from "effect/Order";
 import * as Ref from "effect/Ref";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
@@ -189,20 +190,27 @@ export class MembershipRecords extends Context.Service<MembershipRecords, Member
 const notFound = (userId: Users.UserId, organizationId: string): MembershipRecordNotFound =>
   new MembershipRecordNotFound({ userId, organizationId });
 
-/** `(createdAt, id)` ascending, flipped for `desc`: the SQL adapter's `ORDER BY` (plan 24 R1/R2). */
-const applySort = (
-  records: ReadonlyArray<MembershipRecord>,
-  input?: ListMembersInput,
-): ReadonlyArray<MembershipRecord> => {
-  const direction = input?.sortDirection ?? "asc";
-  return [...records].sort(
-    Keyset.chronological({
-      createdAt: (record: MembershipRecord) => record.createdAt,
-      id: (record) => record.id,
-      direction,
+/** The one order a membership listing answers in on every adapter: `(createdAt, id)` ascending, `id` by code unit. */
+export const membershipOrder: Keyset.Order<MembershipRecord> = {
+  keys: [
+    Keyset.key({
+      column: "createdAt",
+      direction: "asc",
+      order: DateTime.Order,
+      row: (record) => record.createdAt,
     }),
-  );
+    Keyset.key({
+      column: "id",
+      direction: "asc",
+      text: "canonical",
+      order: Ord.String,
+      row: (record) => record.id,
+    }),
+  ],
 };
+
+/** `sortDirection: "desc"`: every key of `membershipOrder` flipped, on both adapters. */
+const descendingMembership = Keyset.reverse(membershipOrder);
 
 const applyPage = (
   records: ReadonlyArray<MembershipRecord>,
@@ -324,12 +332,25 @@ export const layerMemory = Layer.effect(
         Effect.map((s) =>
           Array.from(HashMap.values(s)).filter((row) => row.organizationId === organizationId),
         ),
-        Effect.map((rows) => applyPage(applySort(rows, input), input)),
+        Effect.map((rows) =>
+          applyPage(
+            Keyset.sorted(
+              input?.sortDirection === "desc" ? descendingMembership : membershipOrder,
+              rows,
+            ),
+            input,
+          ),
+        ),
       );
 
     const listByUser: MembershipRecordsShape["listByUser"] = (_grant, userId) =>
       Ref.get(state).pipe(
-        Effect.map((s) => Array.from(HashMap.values(s)).filter((row) => row.userId === userId)),
+        Effect.map((s) =>
+          Keyset.sorted(
+            membershipOrder,
+            Array.from(HashMap.values(s)).filter((row) => row.userId === userId),
+          ),
+        ),
       );
 
     const countByOrganization: MembershipRecordsShape["countByOrganization"] = (organizationId) =>
@@ -479,7 +500,7 @@ export const layerSql = Layer.effect(
         sql`SELECT * FROM organization_membership WHERE "userId" = ${r.userId} AND "organizationId" = ${r.organizationId}`,
     });
 
-    // Plan 24 R1/R2: ordered and paged in SQL, by `("createdAt", id)` in the requested direction.
+    // Plan 24 R1/R2: ordered by the declared order (reversed for `desc`), then paged, in one statement.
     const listByOrganizationQuery = SqlSchema.findAll({
       Request: Schema.Struct({
         organizationId: Schema.String,
@@ -489,17 +510,17 @@ export const layerSql = Layer.effect(
       }),
       Result: MembershipRow,
       execute: (r) =>
-        r.descending
-          ? sql`SELECT * FROM organization_membership WHERE "organizationId" = ${r.organizationId}
-              ORDER BY "createdAt" DESC, id DESC LIMIT ${r.limit} OFFSET ${r.offset}`
-          : sql`SELECT * FROM organization_membership WHERE "organizationId" = ${r.organizationId}
-              ORDER BY "createdAt" ASC, id ASC LIMIT ${r.limit} OFFSET ${r.offset}`,
+        sql`SELECT * FROM organization_membership WHERE "organizationId" = ${r.organizationId}
+              ORDER BY ${KeysetSql.orderBy(r.descending ? descendingMembership : membershipOrder)(sql)}
+              LIMIT ${r.limit} OFFSET ${r.offset}`,
     });
 
     const listByUserQuery = SqlSchema.findAll({
       Request: Schema.String,
       Result: MembershipRow,
-      execute: (userId) => sql`SELECT * FROM organization_membership WHERE "userId" = ${userId}`,
+      execute: (userId) =>
+        sql`SELECT * FROM organization_membership WHERE "userId" = ${userId}
+              ORDER BY ${KeysetSql.orderBy(membershipOrder)(sql)}`,
     });
 
     const updateRoleQuery = SqlSchema.findOneOption({
@@ -670,8 +691,8 @@ export const layerSql = Layer.effect(
      * BEH-EA-285: one transaction that first takes the organization's membership lock, then reads the target,
      * counts the owners and writes. On Postgres the lock is what makes it atomic: under READ COMMITTED two
      * transactions would each count two owners and each remove one. It is transaction-scoped, so inside a caller's
-     * transaction (`OrganizationMembers.remove`'s cascade) it is held until that transaction ends. SQLite already
-     * serializes writers.
+     * transaction (`OrganizationMembers.remove`'s cascade) it is held until that transaction ends when this unit
+     * succeeds; a failed unit rolls back its savepoint and releases the lock. SQLite already serializes writers.
      */
     const lockedForOrganization = <A, E, R>(
       organizationId: string,

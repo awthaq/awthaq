@@ -118,10 +118,20 @@ const MAX_NAME = 255;
 const adminGrant = TenantScoped.crossTenant(
   "saml admin: a connection is named by its own id; the caller is authorized against its organization",
 );
-/** Home-realm discovery routes an email domain to exactly one connection, across organizations. */
+/** Home-realm discovery reads the connection its domain routes to by its id, across organizations. */
 const discoveryGrant = TenantScoped.crossTenant(
-  "saml: home-realm discovery routes an email domain to exactly one connection, across organizations",
+  "saml: home-realm discovery reads the connection an email domain routes to by its id, across organizations",
 );
+
+/** A connection as the store answers it: its record and the domains it claims, ascending in code-unit order (BASE-06). */
+export interface SamlConnectionView extends SamlRecords.ConnectionRecord {
+  readonly emailDomains: ReadonlyArray<string>;
+}
+
+const viewOf = (
+  record: SamlRecords.ConnectionRecord,
+  emailDomains: ReadonlyArray<string>,
+): SamlConnectionView => ({ ...record, emailDomains });
 
 export interface SamlConnectionStoreShape {
   readonly create: (input: {
@@ -141,15 +151,15 @@ export interface SamlConnectionStoreShape {
     /** BEH-EA-316. */
     readonly roleMapping?: SamlRecords.RoleMapping | undefined;
   }) => Effect.Effect<
-    SamlRecords.ConnectionRecord,
+    SamlConnectionView,
     InvalidSamlConnection | SamlRecords.SamlDomainTaken | Api.StoreUnavailable
   >;
   readonly get: (
     id: string,
-  ) => Effect.Effect<SamlRecords.ConnectionRecord, SamlConnectionNotFound | Api.StoreUnavailable>;
+  ) => Effect.Effect<SamlConnectionView, SamlConnectionNotFound | Api.StoreUnavailable>;
   readonly list: (
     organizationId: string,
-  ) => Effect.Effect<ReadonlyArray<SamlRecords.ConnectionRecord>, Api.StoreUnavailable>;
+  ) => Effect.Effect<ReadonlyArray<SamlConnectionView>, Api.StoreUnavailable>;
   /** Fields left out are unchanged; `certificates`, when given, REPLACES the trust set (that is how a rotation retires the old key). */
   readonly update: (
     id: string,
@@ -168,7 +178,7 @@ export interface SamlConnectionStoreShape {
       readonly roleMapping?: SamlRecords.RoleMapping | undefined;
     },
   ) => Effect.Effect<
-    SamlRecords.ConnectionRecord,
+    SamlConnectionView,
     | InvalidSamlConnection
     | SamlConnectionNotFound
     | SamlRecords.SamlDomainTaken
@@ -183,7 +193,7 @@ export interface SamlConnectionStoreShape {
     id: string,
     metadataXml: string,
   ) => Effect.Effect<
-    SamlRecords.ConnectionRecord,
+    SamlConnectionView,
     InvalidSamlConnection | SamlConnectionNotFound | Api.StoreUnavailable
   >;
   readonly remove: (
@@ -280,7 +290,11 @@ export const layerStore = Layer.effect(
         ...new Set([...mapping.rules.flatMap((rule) => rule.roles), ...mapping.defaultRoles]),
       ];
       const verdict = yield* authority
-        .checkRoleCeiling({ organizationId, roles: conferred, ceiling: mapping.ceiling })
+        .checkRoleCeiling({
+          organizationId,
+          roles: conferred,
+          ceiling: mapping.ceiling,
+        })
         .pipe(
           Effect.catchTag("OrganizationNotFound", () =>
             Effect.fail(invalid("the organization does not exist")),
@@ -312,7 +326,7 @@ export const layerStore = Layer.effect(
         : Effect.void;
 
     const create: SamlConnectionStoreShape["create"] = Effect.fnUntraced(function* (input) {
-      const created = yield* lifecycle.create(
+      const { record: created, emailDomains } = yield* lifecycle.create(
         samlProtocol,
         input.organizationId,
         Effect.gen(function* () {
@@ -357,32 +371,36 @@ export const layerStore = Layer.effect(
           return {
             connectionId: id,
             domains: emailDomains,
-            write: records.create({
-              id,
-              organizationId: input.organizationId,
-              name,
-              idpEntityId: idp.entityId.trim(),
-              ssoUrl,
-              idpCertificates,
-              emailDomains,
-              trustsEmail: input.trustsEmail ?? false,
-              authnRequestsSigned: input.authnRequestsSigned ?? idp.wantsSignedRequests,
-              sloUrl,
-              sloBinding:
-                input.sloBinding ??
-                (sloUrl === idp.sloUrl ? idp.sloBinding : undefined) ??
-                "redirect",
-              metadataUrl: input.metadataUrl,
-              roleMapping,
-            }),
+            write: records
+              .create({
+                id,
+                organizationId: input.organizationId,
+                name,
+                idpEntityId: idp.entityId.trim(),
+                ssoUrl,
+                idpCertificates,
+                trustsEmail: input.trustsEmail ?? false,
+                authnRequestsSigned: input.authnRequestsSigned ?? idp.wantsSignedRequests,
+                sloUrl,
+                sloBinding:
+                  input.sloBinding ??
+                  (sloUrl === idp.sloUrl ? idp.sloBinding : undefined) ??
+                  "redirect",
+                metadataUrl: input.metadataUrl,
+                roleMapping,
+              })
+              .pipe(
+                Effect.tap((record) => ensureSigningKey(record)),
+                Effect.map((record) => ({ record, emailDomains })),
+              ),
           };
         }),
       );
-      yield* ensureSigningKey(created);
-      return created;
+      return viewOf(created, emailDomains.toSorted());
     });
 
-    const get: SamlConnectionStoreShape["get"] = (id) =>
+    /** The row alone: the write paths only need its organization and fields. */
+    const recordOf = (id: string) =>
       records.findById(adminGrant, id).pipe(
         Effect.flatMap(
           Option.match({
@@ -392,9 +410,14 @@ export const layerStore = Layer.effect(
         ),
       );
 
+    const get: SamlConnectionStoreShape["get"] = (id) =>
+      Effect.flatMap(recordOf(id), (record) =>
+        Effect.map(lifecycle.domainsOf(id), (domains) => viewOf(record, domains)),
+      );
+
     const update: SamlConnectionStoreShape["update"] = Effect.fnUntraced(function* (id, patch) {
-      const current = yield* get(id);
-      const updated = yield* lifecycle.update(
+      const current = yield* recordOf(id);
+      const { record: updated, viewDomains } = yield* lifecycle.update(
         samlProtocol,
         current.organizationId,
         Effect.gen(function* () {
@@ -422,13 +445,15 @@ export const layerStore = Layer.effect(
             patch.roleMapping === undefined
               ? undefined
               : yield* validatedRoleMapping(current.organizationId, patch.roleMapping);
+          // An update naming no domains leaves them as they are: read them before the write, so a read outage
+          // fails the call before anything commits.
+          const viewDomains = emailDomains ?? (yield* lifecycle.domainsOf(id));
           const write = records
             .update(current.organizationId, id, {
               name: patch.name?.trim(),
               idpEntityId: patch.entityId?.trim(),
               ssoUrl,
               idpCertificates,
-              emailDomains,
               trustsEmail: patch.trustsEmail,
               authnRequestsSigned: patch.authnRequestsSigned,
               sloUrl,
@@ -440,18 +465,25 @@ export const layerStore = Layer.effect(
               Effect.catchTag("SamlRecordNotFound", () =>
                 Effect.fail(new SamlConnectionNotFound({ id })),
               ),
+              Effect.tap((record) => ensureSigningKey(record)),
+              Effect.map((record) => ({ record, viewDomains })),
             );
-          return { connectionId: id, domains: emailDomains, previous: current.emailDomains, write };
+          // D-11: a signing connection may get a key in this write, so the write takes the live gate even when it names no domain.
+          return {
+            connectionId: id,
+            domains: emailDomains,
+            write,
+            gated: (patch.authnRequestsSigned ?? current.authnRequestsSigned) === true,
+          };
         }),
       );
-      yield* ensureSigningKey(updated);
-      return updated;
+      return viewOf(updated, viewDomains.toSorted());
     });
 
     const refreshMetadata: SamlConnectionStoreShape["refreshMetadata"] = Effect.fnUntraced(
       function* (id, metadataXml) {
-        const current = yield* get(id);
-        return yield* lifecycle.refresh(
+        const current = yield* recordOf(id);
+        const { record: refreshed, viewDomains } = yield* lifecycle.refresh(
           samlProtocol,
           current.organizationId,
           Effect.gen(function* () {
@@ -467,6 +499,8 @@ export const layerStore = Layer.effect(
             const sloUrl =
               metadata.slo === undefined ? null : yield* validatedUrl("sloUrl", metadata.slo.url);
             const idpCertificates = yield* certificatesOf(metadata.certificates);
+            // Read before the write, so a read outage fails the call before anything commits.
+            const viewDomains = yield* lifecycle.domainsOf(id);
             const write = records
               .refresh(current.organizationId, id, {
                 ssoUrl,
@@ -478,10 +512,12 @@ export const layerStore = Layer.effect(
                 Effect.catchTag("SamlRecordNotFound", () =>
                   Effect.fail(new SamlConnectionNotFound({ id })),
                 ),
+                Effect.map((record) => ({ record, viewDomains })),
               );
             return { write };
           }),
         );
+        return viewOf(refreshed, viewDomains);
       },
     );
 
@@ -490,25 +526,41 @@ export const layerStore = Layer.effect(
         const [first] = yield* records.listByOrganization(hint.organizationId);
         if (first !== undefined) return Option.some(first.id);
       }
-      const domain = hint.email?.split("@")[1]?.trim().toLowerCase();
-      if (domain === undefined || domain === "") return Option.none<string>();
-      return Option.map(yield* records.findByDomain(discoveryGrant, domain), (record) => record.id);
+      const domain = OrganizationConnectionLifecycle.emailDomainOf(hint.email);
+      if (Option.isNone(domain)) return Option.none<string>();
+      const route = (yield* lifecycle.routes(domain.value)).find(
+        (found) => found.protocol === samlProtocol.protocol,
+      );
+      if (route === undefined) return Option.none<string>();
+      // Confirms the connection exists, as the JOIN did.
+      return Option.map(
+        yield* records.findById(discoveryGrant, route.connectionId),
+        (record) => record.id,
+      );
     });
 
     return SamlConnectionStore.of({
       create,
       get,
-      list: records.listByOrganization,
+      list: (organizationId) =>
+        records
+          .listByOrganization(organizationId)
+          .pipe(
+            Effect.flatMap((rows) =>
+              Effect.forEach(rows, (row) =>
+                Effect.map(lifecycle.domainsOf(row.id), (domains) => viewOf(row, domains)),
+              ),
+            ),
+          ),
       update,
       refreshMetadata,
       remove: (id) =>
-        get(id).pipe(
+        recordOf(id).pipe(
           Effect.flatMap((current) =>
             lifecycle.remove(
               samlProtocol,
               current.organizationId,
               id,
-              current.emailDomains,
               // Mapped inside the unit, where the lifecycle needs to see the connection is gone.
               records
                 .remove(current.organizationId, id)

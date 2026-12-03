@@ -7,6 +7,7 @@
 // run on the `Ref`, SQLite and Postgres adapters; the SQL adapter's own failure mapping is
 // `packages/sql/test/AuditLogStoreSql.test.ts`.
 import * as TestEncryption from "../../test/src/TestEncryption.ts";
+import * as TestEvents from "../../test/src/TestEvents.ts";
 import { AuditLogStore } from "@awthaq/ports";
 import { CoreMigrations } from "@awthaq/sql";
 import * as SqliteClient from "@effect/sql-sqlite-node/SqliteClient";
@@ -884,14 +885,14 @@ describe("AuditLog infrastructure failures (MA-004)", () => {
     () =>
       Effect.gen(function* () {
         const events = yield* AuthEvents.AuthEvents;
-        const subscription = yield* events.subscribe;
+        const recording = yield* TestEvents.record();
         const failures = Metric.withAttributes(Observability.auditWriteFailures, {
           tag: "auth.user.created",
         });
         const before = (yield* Metric.value(failures)).count;
         yield* events.publish({ _tag: "auth.user.created", userId });
-        const delivered = yield* Stream.runHead(subscription);
-        assert.strictEqual(Option.getOrUndefined(delivered)?._tag, "auth.user.created");
+        const delivered = yield* recording.waitFor("auth.user.created");
+        assert.strictEqual(delivered._tag, "auth.user.created");
         assert.strictEqual((yield* Metric.value(failures)).count - before, 1);
       }).pipe(
         Effect.scoped,

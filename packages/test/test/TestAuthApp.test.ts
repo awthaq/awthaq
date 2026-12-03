@@ -18,7 +18,7 @@ import { Password } from "@awthaq/password";
 import { Pins } from "./support/Pins.ts";
 
 describe("TestAuth.app (BEH-EA-T3)", () => {
-  it("BEH-EA-359: a mail the handler's request fiber sends is waited for through `run`", async () => {
+  it("BEH-EA-354: a mail the handler's request fiber sends is waited for through `run`", async () => {
     await TestAuth.withApp(
       TestAuth.layer(Auth.make([Password.Password]), { services: TestAuth.httpClient.noBreach }),
       undefined,

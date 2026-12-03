@@ -45,6 +45,9 @@ const refusal = <A, E extends { readonly _tag: string }>(exit: Exit.Exit<A, E>) 
       })
     : "";
 
+/** A UUIDv7-shaped id: what the services mint, so the canonical text keys hold. */
+const uuid = (n: number) => `019a8f00-0000-7000-8000-00000000000${n}`;
+
 const connection = (id: string, organizationId: string) => ({
   id,
   organizationId,
@@ -243,22 +246,41 @@ export const scimRecords = RecordsContract.suite(ScimRecords.ScimRecords, {
       ],
     },
     listConnections: {
-      read: [
-        {
-          name: "per organization, oldest first",
-          run: Effect.gen(function* () {
-            const records = yield* ScimRecords.ScimRecords;
-            yield* records.createConnection(connection("c2", "org-1"));
-            yield* TestClock.adjust(Duration.millis(5));
-            yield* records.createConnection(connection("c1", "org-1"));
-            yield* records.createConnection(connection("c3", "org-2"));
-            assert.deepStrictEqual(
-              (yield* records.listConnections("org-1")).map((row) => row.id),
-              ["c2", "c1"],
-            );
-          }),
-        },
-      ],
+      list: {
+        order: ScimRecords.connectionOrder,
+        arrange: Effect.gen(function* () {
+          const records = yield* ScimRecords.ScimRecords;
+          // The tied pair goes in by descending id, so insertion order cannot pass for id order, and the later row
+          // holds the smallest id, so an order by id alone cannot pass.
+          yield* records.createConnection(connection(uuid(3), "org-1"));
+          yield* records.createConnection(connection(uuid(2), "org-1"));
+          yield* records.createConnection(connection(uuid(4), "org-2"));
+          yield* TestClock.adjust(Duration.millis(1));
+          yield* records.createConnection(connection(uuid(1), "org-1"));
+          return {
+            groups: [[uuid(2), uuid(3)], [uuid(1)]],
+            listed: Effect.map(records.listConnections("org-1"), (rows) =>
+              rows.map((row) => row.id),
+            ),
+          };
+        }),
+        cases: [
+          {
+            name: "per organization, oldest first",
+            run: Effect.gen(function* () {
+              const records = yield* ScimRecords.ScimRecords;
+              yield* records.createConnection(connection("c2", "org-1"));
+              yield* TestClock.adjust(Duration.millis(5));
+              yield* records.createConnection(connection("c1", "org-1"));
+              yield* records.createConnection(connection("c3", "org-2"));
+              assert.deepStrictEqual(
+                (yield* records.listConnections("org-1")).map((row) => row.id),
+                ["c2", "c1"],
+              );
+            }),
+          },
+        ],
+      },
     },
     revokeConnection: {
       atomic: [
@@ -503,35 +525,74 @@ export const scimRecords = RecordsContract.suite(ScimRecords.ScimRecords, {
       ],
     },
     list: {
-      read: [
-        {
-          name: "pages oldest first per connection and kind, and reports the total",
-          run: Effect.gen(function* () {
-            const records = yield* ScimRecords.ScimRecords;
-            for (const n of [1, 2, 3, 4]) {
+      list: {
+        order: ScimRecords.linkOrder,
+        arrange: Effect.gen(function* () {
+          const records = yield* ScimRecords.ScimRecords;
+          const link = (connectionId: string, kind: "User" | "Group", resourceId: string) =>
+            records.link({ connectionId, kind, resourceId, name: `n-${resourceId}` });
+          // The tied pair goes in by descending id, so insertion order cannot pass for id order, and the later link
+          // holds the smallest id, so an order by id alone cannot pass.
+          yield* link("c1", "User", uuid(3));
+          yield* link("c1", "User", uuid(2));
+          yield* link("c1", "Group", uuid(5));
+          yield* link("c2", "User", uuid(4));
+          yield* TestClock.adjust(Duration.millis(1));
+          yield* link("c1", "User", uuid(1));
+          const page = (offset: number, limit: number) =>
+            Effect.map(records.list("c1", "User", { offset, limit }), (found) =>
+              found.items.map((row) => row.resourceId),
+            );
+          return {
+            groups: [[uuid(2), uuid(3)], [uuid(1)]],
+            listed: page(0, 200),
+            // Walks `offset` by `limit` until an empty page: no link skipped or repeated, tie groups included.
+            pages: (limit: number) =>
+              Effect.gen(function* () {
+                const walked: Array<string> = [];
+                for (let offset = 0; ; offset += limit) {
+                  const items = yield* page(offset, limit);
+                  if (items.length === 0) return walked;
+                  walked.push(...items);
+                }
+              }),
+          };
+        }),
+        cases: [
+          {
+            name: "pages oldest first per connection and kind, and reports the total",
+            run: Effect.gen(function* () {
+              const records = yield* ScimRecords.ScimRecords;
+              for (const n of [1, 2, 3, 4]) {
+                yield* records.link({
+                  connectionId: "c1",
+                  kind: "User",
+                  resourceId: `u${n}`,
+                  name: `n${n}`,
+                });
+                yield* TestClock.adjust(Duration.millis(5));
+              }
+              yield* records.link({ connectionId: "c1", kind: "Group", resourceId: "g1" });
               yield* records.link({
-                connectionId: "c1",
+                connectionId: "c2",
                 kind: "User",
-                resourceId: `u${n}`,
-                name: `n${n}`,
+                resourceId: "x1",
+                name: "x",
               });
-              yield* TestClock.adjust(Duration.millis(5));
-            }
-            yield* records.link({ connectionId: "c1", kind: "Group", resourceId: "g1" });
-            yield* records.link({ connectionId: "c2", kind: "User", resourceId: "x1", name: "x" });
-            const page = yield* records.list("c1", "User", { offset: 1, limit: 2 });
-            assert.strictEqual(page.total, 4);
-            assert.deepStrictEqual(
-              page.items.map((row) => row.resourceId),
-              ["u2", "u3"],
-            );
-            assert.strictEqual(
-              (yield* records.list("c1", "Group", { offset: 0, limit: 10 })).total,
-              1,
-            );
-          }),
-        },
-      ],
+              const page = yield* records.list("c1", "User", { offset: 1, limit: 2 });
+              assert.strictEqual(page.total, 4);
+              assert.deepStrictEqual(
+                page.items.map((row) => row.resourceId),
+                ["u2", "u3"],
+              );
+              assert.strictEqual(
+                (yield* records.list("c1", "Group", { offset: 0, limit: 10 })).total,
+                1,
+              );
+            }),
+          },
+        ],
+      },
     },
     setExternalId: {
       atomic: [
@@ -621,22 +682,56 @@ export const scimRecords = RecordsContract.suite(ScimRecords.ScimRecords, {
       ],
     },
     linksOfResource: {
-      read: [
-        {
-          name: "ADR-EA-031: every link to a resource of a kind, across connections",
-          run: Effect.gen(function* () {
-            const records = yield* ScimRecords.ScimRecords;
-            yield* records.link({ connectionId: "c1", kind: "User", resourceId: "u1", name: "a" });
-            yield* records.link({ connectionId: "c2", kind: "User", resourceId: "u1", name: "a" });
-            yield* records.link({ connectionId: "c1", kind: "Group", resourceId: "u1" });
-            assert.deepStrictEqual(
-              (yield* records.linksOfResource(grant, "User", "u1")).map((row) => row.connectionId),
-              ["c1", "c2"],
-            );
-            assert.deepStrictEqual(yield* records.linksOfResource(grant, "User", "nobody"), []);
-          }),
-        },
-      ],
+      list: {
+        order: ScimRecords.resourceLinkOrder,
+        arrange: Effect.gen(function* () {
+          const records = yield* ScimRecords.ScimRecords;
+          const link = (connectionId: string, kind: "User" | "Group", resourceId: string) =>
+            records.link({ connectionId, kind, resourceId, name: `n-${connectionId}` });
+          // The tied pair goes in by descending connection id, so insertion order cannot pass for id order, and the
+          // later link holds the smallest connection id, so an order by id alone cannot pass.
+          yield* link(uuid(3), "User", "u1");
+          yield* link(uuid(2), "User", "u1");
+          yield* link(uuid(4), "Group", "u1");
+          yield* link(uuid(5), "User", "other");
+          yield* TestClock.adjust(Duration.millis(1));
+          yield* link(uuid(1), "User", "u1");
+          return {
+            groups: [[uuid(2), uuid(3)], [uuid(1)]],
+            listed: Effect.map(records.linksOfResource(grant, "User", "u1"), (rows) =>
+              rows.map((row) => row.connectionId),
+            ),
+          };
+        }),
+        cases: [
+          {
+            name: "ADR-EA-031: every link to a resource of a kind, across connections",
+            run: Effect.gen(function* () {
+              const records = yield* ScimRecords.ScimRecords;
+              yield* records.link({
+                connectionId: "c1",
+                kind: "User",
+                resourceId: "u1",
+                name: "a",
+              });
+              yield* records.link({
+                connectionId: "c2",
+                kind: "User",
+                resourceId: "u1",
+                name: "a",
+              });
+              yield* records.link({ connectionId: "c1", kind: "Group", resourceId: "u1" });
+              assert.deepStrictEqual(
+                (yield* records.linksOfResource(grant, "User", "u1")).map(
+                  (row) => row.connectionId,
+                ),
+                ["c1", "c2"],
+              );
+              assert.deepStrictEqual(yield* records.linksOfResource(grant, "User", "nobody"), []);
+            }),
+          },
+        ],
+      },
     },
     unlinkResource: {
       write: [

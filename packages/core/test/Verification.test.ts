@@ -8,6 +8,7 @@
 // are SQL compositions: the protocol of `redeem` (ADR-EA-039) over `VerificationStoreSql`, per
 // spec/decisions/016-verification-sql-claiming.md (ADR-EA-016).
 import * as TestEncryption from "../../test/src/TestEncryption.ts";
+import * as TestEvents from "../../test/src/TestEvents.ts";
 import { SqlTransaction, VerificationStore } from "@awthaq/ports";
 import { CoreMigrations } from "@awthaq/sql";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
@@ -22,7 +23,6 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Predicate from "effect/Predicate";
 import * as Redacted from "effect/Redacted";
-import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
 import * as Migrator from "effect/sql/Migrator";
 import * as SqlClient from "effect/sql/SqlClient";
@@ -142,21 +142,8 @@ const suite = (
 
     it.effect("BEH-EA-059: every failed consumption publishes auth.token.replay", () =>
       Effect.gen(function* () {
-        const events = yield* AuthEvents.AuthEvents;
         const verification = yield* Verification.Verification;
-        // `startImmediately` runs the forked fiber synchronously up to its own
-        // first suspension point (inside the PubSub subscribe, waiting for a
-        // published item) before this call returns — without it, the fork is
-        // merely scheduled, and publishing below could race a subscription
-        // that hasn't registered with the PubSub yet.
-        const replayed = yield* Effect.forkChild(
-          events.stream.pipe(
-            Stream.filter(AuthEvents.is("auth.token.replay")),
-            Stream.take(2),
-            Stream.runCollect,
-          ),
-          { startImmediately: true },
-        );
+        const recording = yield* TestEvents.record(AuthEvents.is("auth.token.replay"));
 
         const { value } = yield* verification.issue({
           identifier: "verify-email:user-5",
@@ -168,9 +155,10 @@ const suite = (
         // Never existed at all: also a replay, per BEH-EA-059's uniform treatment.
         yield* verification.consume("verify-email:nobody", Redacted.make("x")).pipe(Effect.ignore);
 
-        const collected = yield* Fiber.join(replayed);
-        assert.strictEqual(collected.length, 2);
-      }).pipe(Effect.provide(layer)),
+        yield* recording.waitFor(() => true, { nth: 2 });
+        // two equal-tag events are two entries
+        assert.strictEqual((yield* recording.events).length, 2);
+      }).pipe(Effect.scoped, Effect.provide(layer)),
     );
 
     it.effect("BEH-EA-061: an expired token is refused even though the row hasn't been swept", () =>
@@ -237,17 +225,9 @@ const suite = (
     it.effect("BEH-EA-062: two concurrent consumes of one token yield exactly one success", () =>
       Effect.gen(function* () {
         const verification = yield* Verification.Verification;
-        const events = yield* AuthEvents.AuthEvents;
         const identifier = "verify-email:user-14";
         const { value } = yield* verification.issue({ identifier, ttl: Duration.minutes(10) });
-        const replays = yield* Effect.forkChild(
-          events.stream.pipe(
-            Stream.filter(AuthEvents.is("auth.token.replay")),
-            Stream.take(1),
-            Stream.runCollect,
-          ),
-          { startImmediately: true },
-        );
+        const recording = yield* TestEvents.record(AuthEvents.is("auth.token.replay"));
         const outcomes = yield* Effect.all(
           [
             verification.consume(identifier, value).pipe(Effect.exit),
@@ -257,9 +237,9 @@ const suite = (
         );
         assert.strictEqual(outcomes.filter((exit) => exit._tag === "Success").length, 1);
         assert.strictEqual(outcomes.filter((exit) => exit._tag === "Failure").length, 1);
-        const published = yield* Fiber.join(replays);
-        assert.strictEqual(published.length, 1);
-      }).pipe(Effect.provide(layer)),
+        yield* recording.waitFor(() => true);
+        assert.strictEqual((yield* recording.events).length, 1);
+      }).pipe(Effect.scoped, Effect.provide(layer)),
     );
 
     it.effect("BEH-EA-063: reserve is true only for the first caller while unexpired", () =>
@@ -514,18 +494,6 @@ const suite = (
         ),
       );
 
-    const collectReplays = (take: number) =>
-      Effect.flatMap(AuthEvents.AuthEvents, (events) =>
-        Effect.forkChild(
-          events.stream.pipe(
-            Stream.filter(AuthEvents.is("auth.token.replay")),
-            Stream.take(take),
-            Stream.runCollect,
-          ),
-          { startImmediately: true },
-        ),
-      );
-
     it.effect(
       "ADR-EA-039: redeem runs use with the claimed token and spends it; a second redeem misses with TokenConsumed",
       () =>
@@ -661,7 +629,7 @@ const suite = (
       () =>
         Effect.gen(function* () {
           const verification = yield* Verification.Verification;
-          const replays = yield* collectReplays(1);
+          const recording = yield* TestEvents.record(AuthEvents.is("auth.token.replay"));
           let ran = false;
           const failure = yield* verification
             .redeem({
@@ -675,37 +643,28 @@ const suite = (
             .pipe(Effect.flip);
           assert.strictEqual(failure._tag, "Verification/TokenConsumed");
           assert.isFalse(ran);
-          const published = yield* Fiber.join(replays);
-          assert.strictEqual(published.length, 1);
-        }).pipe(Effect.provide(layer)),
+          yield* recording.waitFor(() => true);
+          assert.strictEqual((yield* recording.events).length, 1);
+        }).pipe(Effect.scoped, Effect.provide(layer)),
     );
 
     it.effect("ADR-EA-039/BEH-EA-059: a rolled-back use publishes no auth.token.replay", () =>
       Effect.gen(function* () {
         const verification = yield* Verification.Verification;
-        const events = yield* AuthEvents.AuthEvents;
         const identifier = "reset-password:redeem-7";
         const { value } = yield* issueOne(identifier);
-        const replays = yield* Effect.forkChild(
-          events.stream.pipe(
-            Stream.filter(AuthEvents.is("auth.token.replay")),
-            Stream.take(1),
-            Stream.runCollect,
-          ),
-          { startImmediately: true },
-        );
+        const recording = yield* TestEvents.record(AuthEvents.is("auth.token.replay"));
         yield* verification
           .redeem({ identifier, value, use: () => Effect.fail("refused" as const) })
           .pipe(Effect.flip);
         yield* verification.redeem({ identifier, value, use: () => Effect.void });
         // The one replay is the one we cause now, so the rollback published none before it.
         yield* verification.redeem({ identifier, value, use: () => Effect.void }).pipe(Effect.flip);
-        const published = yield* Fiber.join(replays);
-        assert.strictEqual(published.length, 1);
-        const [event] = published;
-        assert.strictEqual(event?._tag, "auth.token.replay");
-        assert.strictEqual(event?._tag === "auth.token.replay" ? event.identifier : "", identifier);
-      }).pipe(Effect.provide(layer)),
+        const event = yield* recording.waitFor(() => true);
+        assert.strictEqual((yield* recording.events).length, 1);
+        assert.strictEqual(event._tag, "auth.token.replay");
+        assert.strictEqual(event.identifier, identifier);
+      }).pipe(Effect.scoped, Effect.provide(layer)),
     );
 
     it.effect(

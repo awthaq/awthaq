@@ -26,7 +26,7 @@
 
 import { Keyset, SqlTransaction } from "@awthaq/ports";
 import { Users } from "@awthaq/core";
-import { Models as SqlModels, SqlStore, StoreFailure, TenantScoped } from "@awthaq/sql";
+import { KeysetSql, Models as SqlModels, SqlStore, StoreFailure, TenantScoped } from "@awthaq/sql";
 import * as Brand from "effect/Brand";
 import * as Context from "effect/Context";
 import * as SecureRandom from "effect/crypto/SecureRandom";
@@ -36,6 +36,7 @@ import * as Effect from "effect/Effect";
 import * as HashMap from "effect/HashMap";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
+import * as Ord from "effect/Order";
 import * as Ref from "effect/Ref";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
@@ -122,6 +123,8 @@ export interface TeamRecordsShape {
    */
   readonly createTeam: (
     input: {
+      /** The team's id when the caller generated it ahead (team create runs its roster vetoes with it); generated here otherwise. */
+      readonly id?: string | undefined;
       readonly organizationId: string;
       readonly name: string;
       readonly parentId?: string | undefined;
@@ -279,6 +282,90 @@ const teamNotFound = (id: string): TeamRecordNotFound => new TeamRecordNotFound(
 const teamMembershipNotFound = (teamId: string, userId: string): TeamMembershipRecordNotFound =>
   new TeamMembershipRecordNotFound({ teamId, userId });
 
+/**
+ * The one order a team listing answers in on every adapter: `(createdAt, id)` ascending, `id` by code unit. The
+ * columns are qualified so the join statement and the aliased single-table statement read the same ones.
+ */
+export const teamOrder: Keyset.Order<TeamRecord> = {
+  keys: [
+    Keyset.key({
+      column: "t.createdAt",
+      direction: "asc",
+      order: DateTime.Order,
+      row: (team) => team.createdAt,
+    }),
+    Keyset.key({
+      column: "t.id",
+      direction: "asc",
+      text: "canonical",
+      order: Ord.String,
+      row: (team) => team.id,
+    }),
+  ],
+};
+
+/** `listTeamMembers`' order: `(createdAt, id)` ascending, `id` by code unit. */
+export const teamMemberOrder: Keyset.Order<TeamMembershipRecord> = {
+  keys: [
+    Keyset.key({
+      column: "createdAt",
+      direction: "asc",
+      order: DateTime.Order,
+      row: (member) => member.createdAt,
+    }),
+    Keyset.key({
+      column: "id",
+      direction: "asc",
+      text: "canonical",
+      order: Ord.String,
+      row: (member) => member.id,
+    }),
+  ],
+};
+
+/** A team and its closure depth from the team asked about: `0` for that team, `1` for a parent or child, and so on. */
+export interface Positioned {
+  readonly team: TeamRecord;
+  readonly depth: number;
+}
+
+/** `getAncestors`' order: nearest first. A chain has one ancestor per depth, so the one key is total. */
+export const ancestorOrder: Keyset.Order<Positioned> = {
+  keys: [
+    Keyset.key({
+      column: "c.depth",
+      direction: "asc",
+      order: Ord.Number,
+      row: (position) => position.depth,
+    }),
+  ],
+};
+
+/** `getDescendants`' and `getSubtree`' order: by depth, then `(createdAt, id)` ascending within a depth. */
+export const descendantOrder: Keyset.Order<Positioned> = {
+  keys: [
+    Keyset.key({
+      column: "c.depth",
+      direction: "asc",
+      order: Ord.Number,
+      row: (position) => position.depth,
+    }),
+    Keyset.key({
+      column: "t.createdAt",
+      direction: "asc",
+      order: DateTime.Order,
+      row: (position) => position.team.createdAt,
+    }),
+    Keyset.key({
+      column: "t.id",
+      direction: "asc",
+      text: "canonical",
+      order: Ord.String,
+      row: (position) => position.team.id,
+    }),
+  ],
+};
+
 // ---- layerMemory ------------------------------------------------------------
 
 interface State {
@@ -299,7 +386,7 @@ export const layerMemory = Layer.effect(
     const createTeam: TeamRecordsShape["createTeam"] = Effect.fnUntraced(
       function* (input, options) {
         const within = options?.within;
-        const id = yield* random.uuidV7();
+        const id = input.id ?? (yield* random.uuidV7());
         const now = yield* DateTime.now;
         const record: TeamRecord = {
           id,
@@ -348,35 +435,29 @@ export const layerMemory = Layer.effect(
 
     // OHS-001: derived from parent pointers; the SQL layer reads its closure table instead.
     const ancestorsIn = (teams: HashMap.HashMap<string, TeamRecord>, start: TeamRecord) => {
-      const chain: Array<TeamRecord> = [];
+      const chain: Array<Positioned> = [];
       const seen = new Set<string>([start.id]);
       let cursor = start.parentId;
       while (Option.isSome(cursor) && !seen.has(cursor.value)) {
         const next = HashMap.get(teams, cursor.value);
         if (Option.isNone(next)) break;
         seen.add(next.value.id);
-        chain.push(next.value);
+        chain.push({ team: next.value, depth: chain.length + 1 });
         cursor = next.value.parentId;
       }
       return chain;
     };
 
     const descendantsIn = (teams: HashMap.HashMap<string, TeamRecord>, start: TeamRecord) => {
-      const all = Array.from(HashMap.values(teams)).sort(
-        Keyset.chronological({
-          createdAt: (team: TeamRecord) => team.createdAt,
-          id: (team) => team.id,
-          direction: "asc",
-        }),
-      );
-      const out: Array<TeamRecord> = [];
+      const all = Array.from(HashMap.values(teams));
+      const out: Array<Positioned> = [];
       let level: ReadonlyArray<string> = [start.id];
-      while (level.length > 0) {
+      for (let depth = 1; level.length > 0; depth++) {
         const parents = new Set(level);
         const next = all.filter(
           (row) => Option.isSome(row.parentId) && parents.has(row.parentId.value),
         );
-        out.push(...next);
+        out.push(...next.map((team) => ({ team, depth })));
         level = next.map((row) => row.id);
       }
       return out;
@@ -387,7 +468,7 @@ export const layerMemory = Layer.effect(
         Effect.map((s) => {
           const team = HashMap.get(s.teams, id);
           return Option.isSome(team) && team.value.organizationId === organizationId
-            ? ancestorsIn(s.teams, team.value)
+            ? Keyset.sorted(ancestorOrder, ancestorsIn(s.teams, team.value)).map((row) => row.team)
             : [];
         }),
       );
@@ -397,7 +478,9 @@ export const layerMemory = Layer.effect(
         Effect.map((s) => {
           const team = HashMap.get(s.teams, id);
           return Option.isSome(team) && team.value.organizationId === organizationId
-            ? descendantsIn(s.teams, team.value)
+            ? Keyset.sorted(descendantOrder, descendantsIn(s.teams, team.value)).map(
+                (row) => row.team,
+              )
             : [];
         }),
       );
@@ -407,7 +490,10 @@ export const layerMemory = Layer.effect(
         Effect.map((s) => {
           const team = HashMap.get(s.teams, id);
           return Option.isSome(team) && team.value.organizationId === organizationId
-            ? [team.value, ...descendantsIn(s.teams, team.value)]
+            ? Keyset.sorted(descendantOrder, [
+                { team: team.value, depth: 0 },
+                ...descendantsIn(s.teams, team.value),
+              ]).map((row) => row.team)
             : [];
         }),
       );
@@ -435,7 +521,7 @@ export const layerMemory = Layer.effect(
               }
               const cyclic =
                 parentId === input.id ||
-                descendantsIn(s.teams, team.value).some((row) => row.id === parentId);
+                descendantsIn(s.teams, team.value).some((row) => row.team.id === parentId);
               if (cyclic) {
                 return [
                   Result.fail(new TeamHierarchyCycle({ id: input.id, parentId })),
@@ -467,15 +553,12 @@ export const layerMemory = Layer.effect(
     const listTeamsByOrganization: TeamRecordsShape["listTeamsByOrganization"] = (organizationId) =>
       Ref.get(state).pipe(
         Effect.map((s) =>
-          Array.from(HashMap.values(s.teams))
-            .filter((row) => row.organizationId === organizationId)
-            .sort(
-              Keyset.chronological({
-                createdAt: (row: TeamRecord) => row.createdAt,
-                id: (row) => row.id,
-                direction: "asc",
-              }),
+          Keyset.sorted(
+            teamOrder,
+            Array.from(HashMap.values(s.teams)).filter(
+              (row) => row.organizationId === organizationId,
             ),
+          ),
         ),
       );
 
@@ -708,7 +791,10 @@ export const layerMemory = Layer.effect(
     const listTeamMembers: TeamRecordsShape["listTeamMembers"] = (teamId) =>
       Ref.get(state).pipe(
         Effect.map((s) =>
-          Array.from(HashMap.values(s.memberships)).filter((row) => row.teamId === teamId),
+          Keyset.sorted(
+            teamMemberOrder,
+            Array.from(HashMap.values(s.memberships)).filter((row) => row.teamId === teamId),
+          ),
         ),
       );
 
@@ -720,8 +806,11 @@ export const layerMemory = Layer.effect(
               .filter((row) => row.userId === userId)
               .map((row) => row.teamId),
           );
-          return Array.from(HashMap.values(s.teams)).filter(
-            (row) => row.organizationId === organizationId && teamIds.has(row.id),
+          return Keyset.sorted(
+            teamOrder,
+            Array.from(HashMap.values(s.teams)).filter(
+              (row) => row.organizationId === organizationId && teamIds.has(row.id),
+            ),
           );
         }),
       );
@@ -842,13 +931,13 @@ export const layerSql = Layer.effect(
                 INNER JOIN organization_team_closure c ON c."ancestorId" = t.id
                 WHERE c."descendantId" = ${r.id} AND c.depth >= ${minDepth}
                   AND t."organizationId" = ${r.organizationId}
-                ORDER BY c.depth ASC`
+                ORDER BY ${KeysetSql.orderBy(ancestorOrder)(sql)}`
             : sql`
                 SELECT t.* FROM organization_team t
                 INNER JOIN organization_team_closure c ON c."descendantId" = t.id
                 WHERE c."ancestorId" = ${r.id} AND c.depth >= ${minDepth}
                   AND t."organizationId" = ${r.organizationId}
-                ORDER BY c.depth ASC, t."createdAt" ASC, t.id ASC`,
+                ORDER BY ${KeysetSql.orderBy(descendantOrder)(sql)}`,
       });
     const ancestorsQuery = closureRelatives("ancestors", 1);
     const descendantsQuery = closureRelatives("descendants", 1);
@@ -908,7 +997,7 @@ export const layerSql = Layer.effect(
       Request: Schema.String,
       Result: TeamRow,
       execute: (organizationId) =>
-        sql`SELECT * FROM organization_team WHERE "organizationId" = ${organizationId} ORDER BY "createdAt" ASC, id ASC`,
+        sql`SELECT * FROM organization_team t WHERE t."organizationId" = ${organizationId} ORDER BY ${KeysetSql.orderBy(teamOrder)(sql)}`,
     });
 
     const updateTeamQuery = SqlSchema.findOneOption({
@@ -970,7 +1059,7 @@ export const layerSql = Layer.effect(
       Request: Schema.String,
       Result: TeamMembershipRow,
       execute: (teamId) =>
-        sql`SELECT * FROM organization_team_membership WHERE "teamId" = ${teamId}`,
+        sql`SELECT * FROM organization_team_membership WHERE "teamId" = ${teamId} ORDER BY ${KeysetSql.orderBy(teamMemberOrder)(sql)}`,
     });
 
     const deleteTeamMembershipQuery = SqlSchema.findOneOption({
@@ -987,6 +1076,7 @@ export const layerSql = Layer.effect(
           SELECT t.* FROM organization_team t
           INNER JOIN organization_team_membership tm ON tm."teamId" = t.id
           WHERE t."organizationId" = ${r.organizationId} AND tm."userId" = ${r.userId}
+          ORDER BY ${KeysetSql.orderBy(teamOrder)(sql)}
         `,
     });
 
@@ -1019,7 +1109,7 @@ export const layerSql = Layer.effect(
 
     const createTeam: TeamRecordsShape["createTeam"] = Effect.fnUntraced(
       function* (input, options) {
-        const id = yield* random.uuidV7();
+        const id = input.id ?? (yield* random.uuidV7());
         const now = yield* DateTime.now;
         const within = options?.within;
         return yield* forest(input.organizationId)(
@@ -1196,10 +1286,13 @@ export const layerSql = Layer.effect(
           ) {
             return yield* Effect.fail(new TeamRecordLastTeam({ organizationId }));
           }
-          const row = yield* deleteTeamQuery({ organizationId, id });
-          if (Option.isNone(row)) return yield* Effect.fail(teamNotFound(id));
+          // D-14: memberships and closure before the team row, the order member removal, erasure and deletion use (F8).
           yield* sql`DELETE FROM organization_team_membership WHERE "teamId" = ${id}`;
           yield* sql`DELETE FROM organization_team_closure WHERE "descendantId" = ${id} OR "ancestorId" = ${id}`;
+          const row = yield* deleteTeamQuery({ organizationId, id });
+          if (Option.isNone(row)) return yield* Effect.fail(teamNotFound(id));
+          // P9: an add that committed after the first delete held the team row until its commit; this sweep removes its membership.
+          yield* sql`DELETE FROM organization_team_membership WHERE "teamId" = ${id}`;
         }),
       ).pipe(
         Effect.catchTags({
@@ -1209,10 +1302,11 @@ export const layerSql = Layer.effect(
         }),
       );
 
+    // D-07: deletion takes the team-forest key, so removeTeam and moveTeam serialize with its team deletes (F2, F3).
     const removeAllTeamsForOrganization: TeamRecordsShape["removeAllTeamsForOrganization"] = (
       organizationId,
     ) =>
-      SqlTransaction.transactional(sql)(
+      forest(organizationId)(
         Effect.gen(function* () {
           yield* sql`
               DELETE FROM organization_team_membership

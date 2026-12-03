@@ -194,6 +194,7 @@ export const pageOrder: Keyset.Declaration<StoredUser, UserCursor> = {
     Keyset.key({
       column: "id",
       direction: "asc",
+      text: "canonical",
       order: Order.String,
       row: (user) => user.id,
       cursor: (cursor) => cursor.id,

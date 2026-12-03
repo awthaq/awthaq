@@ -6,7 +6,8 @@
     "add_saml_connection_signing_logout_roles",
     "create_saml_sp_key",
     "create_saml_session",
-    "claim_saml_connection_domains"
+    "claim_saml_connection_domains",
+    "drop_saml_connection_domain"
   ],
   "schema": {
     "tables": {
@@ -303,29 +304,6 @@
         },
         {
           "name": "updatedAt",
-          "type": "text",
-          "notNull": true,
-          "hasDefault": false,
-          "primaryKey": false
-        }
-      ],
-      "organization_oauth_connection_domain": [
-        {
-          "name": "domain",
-          "type": "text",
-          "notNull": true,
-          "hasDefault": false,
-          "primaryKey": false
-        },
-        {
-          "name": "connectionId",
-          "type": "text",
-          "notNull": true,
-          "hasDefault": false,
-          "primaryKey": false
-        },
-        {
-          "name": "organizationId",
           "type": "text",
           "notNull": true,
           "hasDefault": false,
@@ -645,22 +623,6 @@
           "primaryKey": false
         }
       ],
-      "saml_connection_domain": [
-        {
-          "name": "domain",
-          "type": "text",
-          "notNull": true,
-          "hasDefault": false,
-          "primaryKey": true
-        },
-        {
-          "name": "connectionId",
-          "type": "text",
-          "notNull": true,
-          "hasDefault": false,
-          "primaryKey": false
-        }
-      ],
       "saml_session": [
         {
           "name": "sessionId",
@@ -784,6 +746,16 @@
         "partial": false
       },
       {
+        "name": "organization_domain_claim_domain_protocol",
+        "table": "organization_domain_claim",
+        "columns": [
+          "domain",
+          "protocol"
+        ],
+        "unique": true,
+        "partial": false
+      },
+      {
         "name": "organization_domain_claim_organization_id",
         "table": "organization_domain_claim",
         "columns": [
@@ -866,15 +838,6 @@
         "partial": false
       },
       {
-        "name": "organization_oauth_connection_domain_connection_id",
-        "table": "organization_oauth_connection_domain",
-        "columns": [
-          "connectionId"
-        ],
-        "unique": false,
-        "partial": false
-      },
-      {
         "name": "organization_oauth_connection_organization_id",
         "table": "organization_oauth_connection",
         "columns": [
@@ -925,15 +888,6 @@
         "table": "organization_team",
         "columns": [
           "parentId"
-        ],
-        "unique": false,
-        "partial": false
-      },
-      {
-        "name": "saml_connection_domain_connection_id",
-        "table": "saml_connection_domain",
-        "columns": [
-          "connectionId"
         ],
         "unique": false,
         "partial": false

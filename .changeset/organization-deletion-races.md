@@ -1,0 +1,5 @@
+---
+"@awthaq/organization": patch
+---
+
+Races between an organization deletion and other writes now answer the sequential answer instead of a deadlock or a stale row. A team removal or move that races an organization deletion waits for it and answers `TeamNotFound` (before: a deadlock surfacing as `StoreUnavailable`, or closure rows left for a deleted team), because the deletion now takes the team-forest key for its team deletes. Account erasure no longer fails against a concurrent organization deletion, because the organization part of the erasure removes organization memberships before team memberships, the order the deletion locks them in; the rows erasure removes are unchanged. `setActive` racing an organization deletion now writes its pointer under the organization's live gate and answers `MembershipNotFound`, the answer a non-member or a suspended organization already gets, and leaves no pointer to the deleted organization. Unraced answers are unchanged. No wire, schema or index change.

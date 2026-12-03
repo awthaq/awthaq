@@ -14,7 +14,7 @@
 
 import { AuthEvents, Errors, HookPoint, Users } from "@awthaq/core";
 import { SqlTransaction, Tenant } from "@awthaq/ports";
-import { TenantScoped } from "@awthaq/sql";
+import { StoreFailure, TenantScoped } from "@awthaq/sql";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -28,6 +28,7 @@ import * as OrganizationDirectory from "./OrganizationDirectory.ts";
 import * as OrganizationErrors from "./OrganizationErrors.ts";
 import * as OrganizationEvents from "./OrganizationEvents.ts";
 import * as OrganizationHooks from "./OrganizationHooks.ts";
+import * as OrganizationLiveGate from "./OrganizationLiveGate.ts";
 import * as PermissionEngine from "./PermissionEngine.ts";
 import * as TeamRecords from "./TeamRecords.ts";
 import { requireWithin } from "./internal/bound.ts";
@@ -144,6 +145,7 @@ export class OrganizationMembers extends Context.Service<
       const teams = yield* TeamRecords.TeamRecords;
       const authority = yield* OrganizationAuthority.OrganizationAuthority;
       const sqlTransaction = yield* SqlTransaction.SqlTransaction;
+      const liveGate = yield* OrganizationLiveGate.OrganizationLiveGate;
       const configNow = yield* Tenant.inForce(OrganizationConfigScoped);
       const beforeAdd = yield* OrganizationHooks.BeforeAddMember;
       const afterAdd = yield* OrganizationHooks.AfterAddMember;
@@ -229,18 +231,27 @@ export class OrganizationMembers extends Context.Service<
         // MTI-003: never overwrite or duplicate an existing membership: a role change is `setRoles`.
         const existing = yield* members.findByUserAndOrg(userId, organizationId);
         if (Option.isSome(existing)) return yield* new OrganizationErrors.AlreadyMember();
-        const membership = yield* members
-          .create({ userId, organizationId, role: vetoed.role }, { within: membershipLimit })
-          .pipe(
-            Effect.catchTags({
-              MembershipRecordAlreadyExists: () =>
-                Effect.fail(new OrganizationErrors.AlreadyMember()),
-              "MembershipRecords/LimitReached": () =>
-                Effect.fail(new OrganizationErrors.MembershipLimitReached()),
-              // No `ownedWithin` was asked for.
-              "MembershipRecords/OwnedLimitReached": Effect.die,
-            }),
-          );
+        // LIVE-01: only the record write sits under the gate (vetoes, limits, events stay outside); a gone or
+        // suspended organization in the lock answers what the early check answers.
+        const inGate = liveGate.child(organizationId);
+        const membership = yield* inGate(
+          members.create(
+            { userId, organizationId, role: vetoed.role },
+            { within: membershipLimit },
+          ),
+        ).pipe(
+          Effect.catchTags({
+            MembershipRecordAlreadyExists: () =>
+              Effect.fail(new OrganizationErrors.AlreadyMember()),
+            "MembershipRecords/LimitReached": () =>
+              Effect.fail(new OrganizationErrors.MembershipLimitReached()),
+            // No `ownedWithin` was asked for.
+            "MembershipRecords/OwnedLimitReached": Effect.die,
+            "OrganizationLiveGate/Gone": () =>
+              Effect.fail(new OrganizationErrors.OrganizationNotFound()),
+            SqlError: StoreFailure.storeUnavailable("OrganizationMembers.add"),
+          }),
+        );
         yield* events.emit(OrganizationEvents.OrganizationMemberAddedEvent, {
           actorUserId: OrganizationActor.userIdOf(actor),
           organizationId,

@@ -45,9 +45,9 @@ import {
 import {
   Organization,
   OrganizationActor,
-  type OrganizationConnectionLifecycle,
   OrganizationDeletion,
   OrganizationDirectory,
+  type OrganizationLiveGate,
   OrganizationMembers,
   OrganizationTeams,
 } from "@awthaq/organization";
@@ -640,8 +640,8 @@ export const scimExport = DataExport.contribute({
 /** Named so the class's inferred `layer` type can be emitted (TS2883 needs the namespace of the absorbed connection store's requirement in scope). */
 export type ConnectionStoreRequirement = OrganizationDirectory.OrganizationDirectory;
 
-/** Named so the plugin layer's inferred type can be emitted (TS2883 needs the `OrganizationConnectionLifecycle` namespace in scope). */
-export type ConnectionLifecycle = OrganizationConnectionLifecycle.OrganizationConnectionLifecycle;
+/** Named so the plugin layer's inferred type can be emitted (TS2883 needs the `OrganizationLiveGate` namespace in scope). */
+export type ConnectionLiveGate = OrganizationLiveGate.OrganizationLiveGate;
 
 export class Scim extends AuthPlugin.Service<Scim, ScimShape>()("scim", {
   apiVersion: 1,
@@ -1271,7 +1271,11 @@ export class Scim extends AuthPlugin.Service<Scim, ScimShape>()("scim", {
       const applyRoster = (
         connection: Connection,
         teamId: string,
-        change: { readonly add: ReadonlyArray<string>; readonly remove: ReadonlyArray<string> },
+        change: {
+          readonly add: ReadonlyArray<string>;
+          readonly remove: ReadonlyArray<string>;
+          readonly name?: string | undefined;
+        },
       ) =>
         teams
           .applyRoster(actorOf(connection), {
@@ -1279,6 +1283,7 @@ export class Scim extends AuthPlugin.Service<Scim, ScimShape>()("scim", {
             teamId,
             add: change.add.map(Users.UserId),
             remove: change.remove.map(Users.UserId),
+            name: change.name,
             // The deployment configured this directory: the roster role is not bounded by a caller.
             bound: OrganizationActor.Bound.Unbounded(),
           })
@@ -1461,7 +1466,8 @@ export class Scim extends AuthPlugin.Service<Scim, ScimShape>()("scim", {
       /**
        * PUT and PATCH share one vet-then-apply sequence. Every refusal that needs no write comes first (a memory
        * backend cannot roll back); then, in one unit: the roster (its refusals are the likeliest, and
-       * `applyRoster` vets before it writes), the name, the mapping (its only refusal is pre-read here).
+       * `applyRoster` vets before it writes), the name, the mapping (its only refusal is pre-read here). When the roster
+       * changes, the rename rides in `applyRoster` so its veto runs before the gate and no veto runs under it (LIVE-04).
        */
       const applyGroupChanges = Effect.fnUntraced(function* (
         operation: string,
@@ -1482,16 +1488,30 @@ export class Scim extends AuthPlugin.Service<Scim, ScimShape>()("scim", {
           Effect.gen(function* () {
             const id = owned.team.id;
             const roster = settleRoster(changes.roster, yield* provisionedMembers(connection, id));
-            if (roster.add.length > 0 || roster.remove.length > 0) {
-              yield* applyRoster(connection, id, roster);
-            }
-            const team = yield* Option.match(changes.displayName, {
-              onNone: () => Effect.succeed(owned.team),
-              onSome: (name) =>
-                name === owned.team.name
-                  ? Effect.succeed(owned.team)
-                  : renameGroup(connection, owned.team, name),
-            });
+            const renameTo = Option.filter(changes.displayName, (name) => name !== owned.team.name);
+            const team =
+              roster.add.length > 0 || roster.remove.length > 0
+                ? yield* applyRoster(connection, id, {
+                    ...roster,
+                    name: Option.getOrUndefined(renameTo),
+                  }).pipe(
+                    Effect.flatMap(() =>
+                      Option.isNone(renameTo)
+                        ? Effect.succeed(owned.team)
+                        : teams.find(connection.organizationId, id).pipe(
+                            Effect.flatMap(
+                              Option.match({
+                                onNone: () => Effect.fail(ScimApi.notFound()),
+                                onSome: Effect.succeed,
+                              }),
+                            ),
+                          ),
+                    ),
+                  )
+                : yield* Option.match(renameTo, {
+                    onNone: () => Effect.succeed(owned.team),
+                    onSome: (name) => renameGroup(connection, owned.team, name),
+                  });
             const link = yield* Option.match(changes.externalId, {
               onNone: () => Effect.succeed(owned.link),
               onSome: (externalId) =>

@@ -35,6 +35,7 @@ const users: Keyset.Declaration<UserRow, UserCursor> = {
     Keyset.key({
       column: "id",
       direction: "asc",
+      text: "canonical",
       order: Order.String,
       row: (user) => user.id,
       cursor: (cursor) => cursor.id,
@@ -55,6 +56,7 @@ const episodes: Keyset.Declaration<EpisodeRow, EpisodeCursor> = {
     Keyset.key({
       column: "id",
       direction: "desc",
+      text: "canonical",
       order: Order.String,
       row: (episode) => episode.id,
       cursor: (cursor) => cursor.id,
@@ -67,6 +69,7 @@ const episodes: Keyset.Declaration<EpisodeRow, EpisodeCursor> = {
 Keyset.key<UserRow, UserCursor, string>({
   column: "createdAt",
   direction: "asc",
+  text: "canonical",
   order: Order.String,
   // @ts-expect-error a DateTime.Utc is not the string the order compares
   row: (user) => user.createdAt,

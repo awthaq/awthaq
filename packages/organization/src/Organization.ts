@@ -126,7 +126,6 @@ export class Organization extends AuthPlugin.Service<Organization, OrganizationS
       organization_role: AuthPlugin.Table.keyed("organizationId"),
       organization_active_context: AuthPlugin.Table.derived("sessions", "sessionId"),
       organization_oauth_connection: AuthPlugin.Table.keyed("organizationId"),
-      organization_oauth_connection_domain: AuthPlugin.Table.keyed("organizationId"),
       organization_domain_owner: AuthPlugin.Table.keyed("organizationId"),
       organization_domain_claim: AuthPlugin.Table.keyed("organizationId"),
     },

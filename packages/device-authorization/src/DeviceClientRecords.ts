@@ -7,13 +7,14 @@
 // client may ask for; an unregistered or revoked `client_id` is refused at `POST /device/code`.
 
 import { Keyset } from "@awthaq/ports";
-import { Models as SqlModels, StoreFailure } from "@awthaq/sql";
+import { KeysetSql, Models as SqlModels, StoreFailure } from "@awthaq/sql";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as HashMap from "effect/HashMap";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
+import * as Ord from "effect/Order";
 import * as Ref from "effect/Ref";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
@@ -51,16 +52,29 @@ export class DeviceClientRecords extends Context.Service<
   DeviceClientRecordsShape
 >()("awthaq/device-authorization/records/DeviceClientRecords") {}
 
-// ---- layerMemory ------------------------------------------------------------
-
-const oldestFirst = (records: ReadonlyArray<DeviceClientRecord>) =>
-  records.toSorted(
-    Keyset.chronological({
-      createdAt: (record: DeviceClientRecord) => record.createdAt,
-      id: (record) => record.clientId,
+/**
+ * The one order both adapters answer `listByOwner` in: oldest first, equal times by client id ascending. A
+ * client id is caller-supplied text, so equal-time ties follow each backend's own comparison of it.
+ */
+export const deviceClientOrder: Keyset.Order<DeviceClientRecord> = {
+  keys: [
+    Keyset.key({
+      column: "createdAt",
       direction: "asc",
+      order: DateTime.Order,
+      row: (record: DeviceClientRecord) => record.createdAt,
     }),
-  );
+    Keyset.key({
+      column: "clientId",
+      direction: "asc",
+      text: "collation",
+      order: Ord.String,
+      row: (record: DeviceClientRecord) => record.clientId,
+    }),
+  ],
+};
+
+// ---- layerMemory ------------------------------------------------------------
 
 export const layerMemory = Layer.effect(
   DeviceClientRecords,
@@ -74,7 +88,9 @@ export const layerMemory = Layer.effect(
             : ([true, HashMap.set(records, record.clientId, record)] as const),
         ),
       findById: (clientId) => Ref.get(state).pipe(Effect.map(HashMap.get(clientId))),
-      list: Ref.get(state).pipe(Effect.map((records) => oldestFirst(HashMap.toValues(records)))),
+      list: Ref.get(state).pipe(
+        Effect.map((records) => Keyset.sorted(deviceClientOrder, HashMap.toValues(records))),
+      ),
       revoke: (clientId, at) =>
         Ref.modify(state, (records) => {
           const found = HashMap.get(records, clientId);
@@ -139,7 +155,7 @@ export const layerSql = Layer.effect(
       Request: Schema.Void,
       Result: Row,
       execute: () =>
-        sql`SELECT * FROM device_authorization_client ORDER BY "createdAt" ASC, "clientId" ASC`,
+        sql`SELECT * FROM device_authorization_client ORDER BY ${KeysetSql.orderBy(deviceClientOrder)(sql)}`,
     });
 
     const revokeQuery = SqlSchema.findOneOption({

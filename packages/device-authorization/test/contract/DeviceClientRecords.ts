@@ -12,6 +12,9 @@ import * as DeviceClientRecords from "../../src/DeviceClientRecords.ts";
 
 const at = (millis: number) => DateTime.makeUnsafe(millis);
 
+/** The BASE-06 client ids: one instant, ordered among themselves by each backend's own comparison. */
+const tied = ["key-1", "Key-1", "key_1", "KEY1", "key10"] as const;
+
 /** A client as `DeviceAuthorization.registerClient` would build it. */
 const client = (
   clientId: string,
@@ -112,25 +115,38 @@ export const deviceClientRecords = RecordsContract.suite(DeviceClientRecords.Dev
       ],
     },
     list: {
-      read: [
-        {
-          name: "every client, revoked ones too, oldest first, equal times by client id ascending",
-          run: Effect.gen(function* () {
-            const records = yield* DeviceClientRecords.DeviceClientRecords;
-            assert.deepStrictEqual(yield* records.list, []);
-            yield* records.insert(client("c", { createdAt: at(2_000) }));
-            yield* records.insert(client("b", { createdAt: at(2_000) }));
-            yield* records.insert(client("d", { createdAt: at(3_000) }));
-            yield* records.insert(
-              client("a", { createdAt: at(1_000), revokedAt: Option.some(at(4_000)) }),
-            );
-            assert.deepStrictEqual(
-              (yield* records.list).map((record) => record.clientId),
-              ["a", "b", "c", "d"],
-            );
-          }),
-        },
-      ],
+      list: {
+        order: DeviceClientRecords.deviceClientOrder,
+        // The five tied ids come back together, the same way twice; `A-later` is newer and sorts below every tied name, so it comes last.
+        arrange: Effect.gen(function* () {
+          const records = yield* DeviceClientRecords.DeviceClientRecords;
+          for (const id of tied) yield* records.insert(client(id, { createdAt: at(1_000) }));
+          yield* records.insert(client("A-later", { createdAt: at(1_001) }));
+          return {
+            groups: [[...tied], ["A-later"]],
+            listed: Effect.map(records.list, (listed) => listed.map((record) => record.clientId)),
+          };
+        }),
+        cases: [
+          {
+            name: "every client, revoked ones too, oldest first, equal times by client id ascending",
+            run: Effect.gen(function* () {
+              const records = yield* DeviceClientRecords.DeviceClientRecords;
+              assert.deepStrictEqual(yield* records.list, []);
+              yield* records.insert(client("c", { createdAt: at(2_000) }));
+              yield* records.insert(client("b", { createdAt: at(2_000) }));
+              yield* records.insert(client("d", { createdAt: at(3_000) }));
+              yield* records.insert(
+                client("a", { createdAt: at(1_000), revokedAt: Option.some(at(4_000)) }),
+              );
+              assert.deepStrictEqual(
+                (yield* records.list).map((record) => record.clientId),
+                ["a", "b", "c", "d"],
+              );
+            }),
+          },
+        ],
+      },
     },
     revoke: {
       atomic: [
