@@ -48,7 +48,7 @@ Full phase detail: `.planning/milestones/v1.0-ROADMAP.md`. Requirements: `.plann
 - [x] **Phase 11: Live-organization write gate** - Organization child writes and SCIM run under one shared advisory gate that deletion takes exclusively (shrinks to the SCIM tidy-up if the Phase 8 race stays green) (completed 2026-12-02)
 - [x] **Phase 12: Tenancy catalogue** - One catalogue in `@awthaq/sql` validates declarations and derives coverage; `Auth.make` only maps its violations (completed 2026-12-02)
 - [x] **Phase 13: One declared order per Records listing** - Each listing declares its order once and both the memory sort and the SQL `ORDER BY` derive from it, with the contract refusing an undeclared order (completed 2026-12-03)
-- [ ] **Phase 14: Credentials one-call resolution (droppable)** - `getSession` stops hiding a `Users` outage (RES-01, always lands), then one rotation rule and one call that resolves a whole request (RES-02..04, droppable)
+- [x] **Phase 14: Credentials one-call resolution (droppable)** - `getSession` stops hiding a `Users` outage (RES-01, always lands), then one rotation rule and one call that resolves a whole request (RES-02..04, droppable) (completed 2026-12-03)
 
 ## Phase Details
 
@@ -254,7 +254,7 @@ Plans:
   2. (Droppable) Only the rotation of the resolved session is delivered, by one rule in shared code, on both the HTTP path and web, pinned by a test per path, with rotations still delivered at verify time when a later step fails.
   3. (Droppable) Credentials resolves a request in one call returning principal, session, optional user facts and the rotation to deliver, with one user read concurrent with principal resolution, and `@awthaq/web` no longer decorates `PrincipalResolver`.
   4. (Droppable) Path A keeps one `step` per declared scheme, the `CredentialsSurface` type pins pass under `tsc -b` (and the test tsconfig) in every plan, and ADR-EA-042 is revised additively, not reopened.
-**Plans**: 8/8 plans executed
+**Plans**: 8/8 plans complete
 
 Plans:
 **Wave 1**
@@ -295,4 +295,4 @@ Phases execute in numeric order: 8 → 9 → 10 → 11 → 12 → 13 → 14
 | 11. Live-organization write gate | v1.1 | 8/8 | Complete    | 2026-12-02 |
 | 12. Tenancy catalogue | v1.1 | 4/4 | Complete    | 2026-12-02 |
 | 13. One declared order per Records listing | v1.1 | 12/12 | Complete    | 2026-12-03 |
-| 14. Credentials one-call resolution (droppable) | v1.1 | 8/8 | In Progress | - |
+| 14. Credentials one-call resolution (droppable) | v1.1 | 8/8 | Complete    | 2026-12-03 |
