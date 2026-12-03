@@ -254,7 +254,32 @@ Plans:
   2. (Droppable) Only the rotation of the resolved session is delivered, by one rule in shared code, on both the HTTP path and web, pinned by a test per path, with rotations still delivered at verify time when a later step fails.
   3. (Droppable) Credentials resolves a request in one call returning principal, session, optional user facts and the rotation to deliver, with one user read concurrent with principal resolution, and `@awthaq/web` no longer decorates `PrincipalResolver`.
   4. (Droppable) Path A keeps one `step` per declared scheme, the `CredentialsSurface` type pins pass under `tsc -b` (and the test tsconfig) in every plan, and ADR-EA-042 is revised additively, not reopened.
-**Plans**: TBD
+**Plans**: 8 plans
+
+Plans:
+**Wave 1**
+- [ ] 14-01-PLAN.md — baseline, then RES-01 alone (fix + flipped BASE-03, `@awthaq/web` patch changeset, BEH-EA-185 1.4), kept-cases and pin-neutral checks (pin and declaration sides) (wave 1)
+
+**Wave 2** *(blocked on Wave 1 completion)*
+- [ ] 14-02-PLAN.md — RES-02 pins first: held P1/P2/P4 (HTTP), E1/E2/E3/E5 (engine), W2 (web), passing P5 and E4, each shown red unwrapped (wave 2)
+
+**Wave 3** *(blocked on Wave 2 completion)*
+- [ ] 14-03-PLAN.md — tracer: settle-then-deliver in `Resolution.ts` with the eight pins flipped; web id filter removed; PIL-005 1.13 and every delivery-timing comment (wave 3)
+
+**Wave 4** *(blocked on Wave 3 completion)*
+- [ ] 14-04-PLAN.md — RES-03 types and pins first: `Pin change:` commits for `Resolved.rotation` and `facts?`; held web one-read pin (wave 4)
+
+**Wave 5** *(blocked on Wave 4 completion)*
+- [ ] 14-05-PLAN.md — tracer: `resolve(..., { user: true })` with lazy `PrincipalFacts`; web one call, one user read; facade exports 14 type names (wave 5)
+
+**Wave 6** *(blocked on Wave 5 completion)*
+- [ ] 14-06-PLAN.md — `Variant.users`, one-read matrix U1-U11 (outage with rotation included), `Credentials.types.test.ts` (wave 6)
+
+**Wave 7** *(blocked on Wave 6 completion)*
+- [ ] 14-07-PLAN.md — Path A structural guard, ADR-EA-042 1.3 (decision 10), BEH-EA-069 and BEH-EA-185, traceability, `@awthaq/server` minor changeset, READMEs (wave 7)
+
+**Wave 8** *(blocked on Wave 7 completion)*
+- [ ] 14-08-PLAN.md — every gate against the baseline, one full `pnpm test:pg`, requirement map, CI confirmation open (wave 8)
 **Research**: design pass first for `PrincipalResolver.resolve(session, facts?)` and which call sites besides web use `PrincipalResolverWithUserFactsLive`. Cut order if scope must shrink: RES-02..04 first, RES-01 stays.
 
 ## Progress

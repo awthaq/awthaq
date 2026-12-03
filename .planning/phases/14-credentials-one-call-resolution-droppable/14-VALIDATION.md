@@ -54,6 +54,31 @@ Filled by the planner per task; requirement-level map from 14-RESEARCH.md (Valid
 | RES-04 | Path A one `step` per scheme | structural + BDD | `pnpm exec vitest run packages/server/test/Authentication.test.ts`; `pnpm test:bdd` | ❌ W0 guard | ⬜ pending |
 | RES-04 | ADR-EA-042 revised additively; spec checks | script | `pnpm spec:verify:strict` | ✅ | ⬜ pending |
 
+Per task (planner, 2026-12-03):
+
+| Task ID | Plan | Wave | Requirement | Threat Ref | Test Type | Automated Command | File Exists | Status |
+|---------|------|------|-------------|------------|-----------|-------------------|-------------|--------|
+| 14-01-T1 | 01 | 1 | RES-04 (baseline) | T-14-02, T-14-04 | gates | every gate + full `pnpm test:pg` into `14-BASELINE.md` | ❌ W0 | ⬜ pending |
+| 14-01-T2 | 01 | 1 | RES-01 | T-14-01 | unit | `pnpm exec vitest run packages/web/test packages/next/test packages/server/test/CredentialsSurface.test.ts`; `pnpm spec:verify:strict` | ✅ (flip `it.fails`) | ⬜ pending |
+| 14-01-T3 | 01 | 1 | RES-04 (checks) | T-14-02 | script | `bash .planning/phases/14-credentials-one-call-resolution-droppable/14-cases-kept.sh`; `14-pin-neutral.sh f672b050` exits 1; `14-pin-neutral.sh --src` on the negated admission check exits 1 (`UNDECLARED`) | ❌ W0 | ⬜ pending |
+| 14-02-T1 | 02 | 2 | RES-02 | T-14-08, T-14-23 | unit (router) | `npx tsc -p tsconfig.test.json && pnpm exec vitest run packages/server/test/Authentication.test.ts`; `14-cases-kept.sh` | ❌ W0 (P1, P2, P4 held; P5) | ⬜ pending |
+| 14-02-T2 | 02 | 2 | RES-02 | T-14-08, T-14-23 | unit (engine, web) | `pnpm exec vitest run packages/server/test/Credentials.test.ts packages/server/test/CredentialsSurface.test.ts packages/server/test/Authentication.test.ts packages/web/test packages/next/test`; `14-cases-kept.sh` | ❌ W0 (E1, E2, E3, E5, W2 held; E4) | ⬜ pending |
+| 14-03-T1 | 03 | 3 | RES-02 | T-14-05, T-14-06, T-14-07, T-14-09 | unit (router, engine, web) | `pnpm exec vitest run packages/server/test/Authentication.test.ts packages/server/test/Credentials.test.ts packages/web/test …`; `14-cases-kept.sh`; `pnpm test:bdd` | ✅ (eight held pins flip) | ⬜ pending |
+| 14-03-T2 | 03 | 3 | RES-02 | T-14-05 | unit (web) | `npx oxlint packages/server/src packages/web/src`; `pnpm exec vitest run packages/web/test packages/next/test`; `14-cases-kept.sh` | ✅ | ⬜ pending |
+| 14-03-T3 | 03 | 3 | RES-02 | T-14-24 | script | `pnpm spec:verify:strict`; reworded-comment greps in `SessionDelivery.ts`, `internal/SessionCookie.ts` | ✅ | ⬜ pending |
+| 14-04-T1 | 04 | 4 | RES-03, RES-04 | T-14-13 | type | `npx tsc -p tsconfig.test.json`; `pnpm exec vitest run packages/server/test/CredentialsSurface.test.ts …`; `14-pin-neutral.sh <hash>` (`neutral`, `declared`) | ✅ (Pin change) | ⬜ pending |
+| 14-04-T2 | 04 | 4 | RES-03, RES-04 | T-14-13 | type | `npx tsc -p tsconfig.test.json`; `pnpm exec vitest run packages/server/test packages/web/test packages/qadi/test`; `14-pin-neutral.sh <hash>` (`neutral`, `declared`) | ✅ (Pin change) | ⬜ pending |
+| 14-04-T3 | 04 | 4 | RES-03 | T-14-25 | unit (web) | `npx tsc -p tsconfig.test.json && pnpm exec vitest run packages/web/test packages/next/test`; `14-cases-kept.sh` | ❌ W0 (web one-read describe, R1 held) | ⬜ pending |
+| 14-05-T1 | 05 | 5 | RES-03 | T-14-10, T-14-11, T-14-12, T-14-14 | unit + type | `npx tsc -p tsconfig.test.json`; `npx oxlint packages/server/src packages/web/src`; `pnpm exec vitest run packages/web/test packages/next/test packages/server/test …`; `14-cases-kept.sh`; `pnpm test:bdd` | ✅ (R1 flips) | ⬜ pending |
+| 14-05-T2 | 05 | 5 | RES-03, RES-04 | T-14-26 | type | `npx tsc -p tsconfig.test.json`; `pnpm exec vitest run packages/server/test/CredentialsSurface.test.ts`; `14-pin-neutral.sh <hash>`; knip filter | ✅ (Pin change) | ⬜ pending |
+| 14-06-T1 | 06 | 6 | RES-03, RES-02 | T-14-15, T-14-16 | unit | `pnpm exec vitest run packages/server/test/Credentials.test.ts …` (U1-U11) | ❌ W0 (`Variant.users`) | ⬜ pending |
+| 14-06-T2 | 06 | 6 | RES-03 | T-14-17 | type | `npx tsc -p tsconfig.test.json && pnpm exec vitest run packages/server/test/Credentials.types.test.ts` | ❌ W0 | ⬜ pending |
+| 14-07-T1 | 07 | 7 | RES-04 | T-14-18 | structural | `pnpm exec vitest run packages/server/test/Authentication.test.ts` (Path A guard) | ❌ W0 guard | ⬜ pending |
+| 14-07-T2 | 07 | 7 | RES-04 | T-14-19 | script | `pnpm spec:verify:strict`; ADR-EA-042 additivity diff | ✅ | ⬜ pending |
+| 14-07-T3 | 07 | 7 | RES-02, RES-03 | T-14-20 | script | `pnpm check:readmes` | ✅ | ⬜ pending |
+| 14-08-T1 | 08 | 8 | all | T-14-21, T-14-22 | gates | full suite command + one full `pnpm test:pg` | ✅ | ⬜ pending |
+| 14-08-T2 | 08 | 8 | all | T-14-21 | record | `grep -q 'CI confirmation open' …/14-08-SUMMARY.md` | n/a | ⬜ pending |
+
 *Status: ⬜ pending · ✅ green · ❌ red · ⚠️ flaky*
 
 ---
@@ -62,7 +87,8 @@ Filled by the planner per task; requirement-level map from 14-RESEARCH.md (Valid
 
 - [ ] `14-BASELINE.md` — gate numbers at the Phase 14 base before any `src` change, expected movement named
 - [ ] `Variant.users` (counting/gated `Users`) in `packages/server/test/support/CredentialTable.ts`
-- [ ] held `it.fails` pins for P1/P2/P4 (HTTP) and W2 (web), flipped in the settle commit
+- [ ] held `it.fails` pins for P1/P2/P4 (HTTP), E1/E2/E3/E5 (engine) and W2 (web), committed in 14-02, flipped in 14-03's settle commit
+- [ ] held web one-read pin R1, committed in 14-04, flipped in 14-05's one-call commit
 - [ ] `Authentication.ts` structural guard test (one `step` per declared scheme)
 
 ---
