@@ -118,6 +118,97 @@ Every other hit-set-A line, with Phase 8's reasons, re-pointed to the HEAD lines
 | ORD13-O15 | TestSql.ts:329 | `packages/test/src/TestSql.ts`, unique-key introspection | exempt: test harness schema introspection, no store contract |
 | ORD13-O16 | contractRunner.ts:190 | `packages/test/src/internal/contractRunner.ts`, `sqlite_master` read | exempt: test harness schema snapshot, no store contract |
 
+## Adopted order sites
+
+The rows above cite the lines at the Phase 13 base. Adoption moved them: each adopted listing now writes its memory order as `Keyset.sorted(<declaration>, rows)` and its SQL as `ORDER BY ${KeysetSql.orderBy(<declaration>)(sql)}` (or `seek.orderBy`, `deliverySeek.orderBy` for a paged one). This table cites each of those lines at the end-state HEAD, with the operation row it belongs to; the operation rows keep the base record.
+
+| Id | file:line | Operation | Row | Derived from | Phase 13 status |
+|----|-----------|-----------|-----|--------------|-----------------|
+| E1 | ApiKeyClientRecords.ts:132 | ApiKeyClientRecords.listByOwner | ORD13-14 | memory: `apiKeyClientOrder` | adopt (apiKeyClientOrder) |
+| E2 | ApiKeyClientRecords.ts:219 | ApiKeyClientRecords.listByOwner | ORD13-14 | SQL: `apiKeyClientOrder` | adopt (apiKeyClientOrder) |
+| E3 | ApiKeyRecords.ts:168 | ApiKeyRecords.listByOwner | ORD13-15 | memory: `apiKeyOrder` | adopt (apiKeyOrder) |
+| E4 | ApiKeyRecords.ts:265 | ApiKeyRecords.listByOwner | ORD13-15 | SQL: `apiKeyOrder` | adopt (apiKeyOrder) |
+| E5 | ConnectionRecords.ts:303 | ConnectionRecords.listByOrganization | ORD13-12 | memory: `connectionOrder` | adopt (connectionOrder) |
+| E6 | ConnectionRecords.ts:526 | ConnectionRecords.listByOrganization | ORD13-12 | SQL: `connectionOrder` | adopt (connectionOrder) |
+| E7 | DeviceClientRecords.ts:158 | DeviceClientRecords.list | ORD13-16 | SQL: `deviceClientOrder` | adopt (deviceClientOrder) |
+| E8 | DeviceClientRecords.ts:92 | DeviceClientRecords.list | ORD13-16 | memory: `deviceClientOrder` | adopt (deviceClientOrder) |
+| E9 | DeviceGrantRecords.ts:237 | DeviceGrantRecords.listByUser | ORD13-17 | memory: `deviceGrantOrder` | adopt (deviceGrantOrder) |
+| E10 | DeviceGrantRecords.ts:396 | DeviceGrantRecords.listByUser | ORD13-17 | SQL: `deviceGrantOrder` | adopt (deviceGrantOrder) |
+| E11 | ImpersonationRecords.ts:196 | ImpersonationRecords (the pageOrder declaration) | S10 | memory: `pageOrder` | adopt (pageOrder) |
+| E12 | ImpersonationRecords.ts:684 | ImpersonationRecords.list | ORD13-13 | SQL: `pageOrder` | adopt (pageOrder) |
+| E13 | InvitationRecords.ts:283 | InvitationRecords.listByOrganization | ORD13-5 | memory: `invitationOrder` | adopt (invitationOrder) |
+| E14 | InvitationRecords.ts:291 | InvitationRecords.listByEmail | ORD13-6 | memory: `invitationOrder` | adopt (invitationOrder) |
+| E15 | InvitationRecords.ts:299 | InvitationRecords.listByInviter | ORD13-7 | memory: `invitationOrder` | adopt (invitationOrder) |
+| E16 | InvitationRecords.ts:479 | InvitationRecords.listByOrganization | ORD13-5 | SQL: `invitationOrder` | adopt (invitationOrder) |
+| E17 | InvitationRecords.ts:487 | InvitationRecords.listByEmail | ORD13-6 | SQL: `invitationOrder` | adopt (invitationOrder) |
+| E18 | InvitationRecords.ts:495 | InvitationRecords.listByInviter | ORD13-7 | SQL: `invitationOrder` | adopt (invitationOrder) |
+| E19 | MembershipRecords.ts:213 | MembershipRecords.listByOrganization | ORD13-3 | memory: `membershipOrder, Keyset.reverse` | adopt (membershipOrder, Keyset.reverse) |
+| E20 | MembershipRecords.ts:337 | MembershipRecords.listByOrganization | ORD13-3 | memory: `membershipOrder, Keyset.reverse` | adopt (membershipOrder, Keyset.reverse) |
+| E21 | MembershipRecords.ts:349 | MembershipRecords.listByUser | ORD13-4 | memory: `membershipOrder` | adopt (membershipOrder) |
+| E22 | MembershipRecords.ts:514 | MembershipRecords.listByOrganization | ORD13-3 | SQL: `membershipOrder, Keyset.reverse` | adopt (membershipOrder, Keyset.reverse) |
+| E23 | MembershipRecords.ts:523 | MembershipRecords.listByUser | ORD13-4 | SQL: `membershipOrder` | adopt (membershipOrder) |
+| E24 | OrgRoleRecords.ts:195 | OrgRoleRecords.listByOrganization | ORD13-8 | memory: `orgRoleOrder` | adopt (orgRoleOrder) |
+| E25 | OrgRoleRecords.ts:313 | OrgRoleRecords.listByOrganization | ORD13-8 | SQL: `orgRoleOrder` | adopt (orgRoleOrder) |
+| E26 | OrganizationRecords.ts:278 | OrganizationRecords.listByIds | ORD13-2 | memory: `pageOrder` | adopt (pageOrder) |
+| E27 | OrganizationRecords.ts:380 | OrganizationRecords.listByIds | ORD13-2 | SQL: `pageOrder` | adopt (pageOrder) |
+| E28 | OrganizationRecords.ts:468 | OrganizationRecords.listPage | ORD13-1 | SQL: `pageOrder` | adopt (pageOrder) |
+| E29 | OrganizationRecords.ts:69 | OrganizationRecords (the pageOrder declaration) | S9 | memory: `pageOrder` | adopt (pageOrder) |
+| E30 | PasskeyCredentials.ts:412 | PasskeyCredentials.listByUser | ORD13-34 | SQL: `credentialOrder` | adopt (credentialOrder) |
+| E31 | SamlRecords.ts:460 | SamlRecords.listByOrganization | ORD13-19 | memory: `connectionOrder` | adopt (connectionOrder) |
+| E32 | SamlRecords.ts:495 | SamlRecords.listSpKeys | ORD13-20 | memory: `spKeyOrder` | adopt (spKeyOrder) |
+| E33 | SamlRecords.ts:523 | SamlRecords.findSessions | ORD13-21 | memory: `sessionOrder` | adopt (sessionOrder) |
+| E34 | SamlRecords.ts:690 | SamlRecords.listByOrganization | ORD13-19 | SQL: `connectionOrder` | adopt (connectionOrder) |
+| E35 | SamlRecords.ts:729 | SamlRecords.listSpKeys | ORD13-20 | SQL: `spKeyOrder` | adopt (spKeyOrder) |
+| E36 | SamlRecords.ts:741 | SamlRecords.findSessions | ORD13-21 | SQL: `sessionOrder` | adopt (sessionOrder) |
+| E37 | ScimRecords.ts:277 | ScimRecords.listConnections | ORD13-22 | memory: `connectionOrder` | adopt (connectionOrder) |
+| E38 | ScimRecords.ts:439 | ScimRecords.list | ORD13-23 | memory: `linkOrder` | adopt (linkOrder) |
+| E39 | ScimRecords.ts:497 | ScimRecords.linksOfResource | ORD13-24 | memory: `resourceLinkOrder` | adopt (resourceLinkOrder) |
+| E40 | ScimRecords.ts:598 | ScimRecords.listConnections | ORD13-22 | SQL: `connectionOrder` | adopt (connectionOrder) |
+| E41 | ScimRecords.ts:656 | ScimRecords.list | ORD13-23 | SQL: `linkOrder` | adopt (linkOrder) |
+| E42 | ScimRecords.ts:666 | ScimRecords.linksOfResource | ORD13-24 | SQL: `resourceLinkOrder` | adopt (resourceLinkOrder) |
+| E43 | SigningKeyRecords.ts:327 | SigningKeyRecords.findCurrent | S2 | memory: `signingKeyOrder` | adopt (signingKeyOrder) |
+| E44 | SigningKeyRecords.ts:340 | SigningKeyRecords.listVerifiable | ORD13-18 | memory: `signingKeyOrder` | adopt (signingKeyOrder) |
+| E45 | SigningKeyRecords.ts:492 | SigningKeyRecords.findCurrent | S2 | SQL: `signingKeyOrder` | adopt (signingKeyOrder) |
+| E46 | SigningKeyRecords.ts:502 | SigningKeyRecords.listVerifiable | ORD13-18 | SQL: `signingKeyOrder` | adopt (signingKeyOrder) |
+| E47 | TeamRecords.ts:1000 | TeamRecords.listTeamsByOrganization | ORD13-9 | SQL: `teamOrder` | adopt (teamOrder) |
+| E48 | TeamRecords.ts:1062 | TeamRecords.listTeamMembers | ORD13-10 | SQL: `teamMemberOrder` | adopt (teamMemberOrder) |
+| E49 | TeamRecords.ts:1079 | TeamRecords.listTeamsByUser | ORD13-11 | SQL: `teamOrder` | adopt (teamOrder) |
+| E50 | TeamRecords.ts:471 | TeamRecords.getAncestors | ORD13-29 | memory: `ancestorOrder` | adopt (ancestorOrder) |
+| E51 | TeamRecords.ts:481 | TeamRecords.getDescendants | ORD13-30 | memory: `descendantOrder` | adopt (descendantOrder) |
+| E52 | TeamRecords.ts:493 | TeamRecords.getSubtree | ORD13-31 | memory: `descendantOrder` | adopt (descendantOrder) |
+| E53 | TeamRecords.ts:556 | TeamRecords.listTeamsByOrganization | ORD13-9 | memory: `teamOrder` | adopt (teamOrder) |
+| E54 | TeamRecords.ts:794 | TeamRecords.listTeamMembers | ORD13-10 | memory: `teamMemberOrder` | adopt (teamMemberOrder) |
+| E55 | TeamRecords.ts:809 | TeamRecords.listTeamsByUser | ORD13-11 | memory: `teamOrder` | adopt (teamOrder) |
+| E56 | TeamRecords.ts:934 | TeamRecords.getAncestors | ORD13-29 | SQL: `ancestorOrder` | adopt (ancestorOrder) |
+| E57 | TeamRecords.ts:940 | TeamRecords.getDescendants and TeamRecords.getSubtree (ORD13-31), one statement | ORD13-30 | SQL: `descendantOrder` | adopt (descendantOrder) |
+| E58 | Template.ts:254 | NoteRecords.listByOwner | ORD13-39 | SQL: `noteOrder` | adopt (noteOrder) |
+| E59 | WebhookRecords.ts:1084 | WebhookRecords.listEndpoints | ORD13-25 | SQL: `endpointOrder` | adopt (endpointOrder) |
+| E60 | WebhookRecords.ts:1091 | WebhookRecords.listEnabledEndpoints | ORD13-26 | SQL: `endpointOrder` | adopt (endpointOrder) |
+| E61 | WebhookRecords.ts:1176 | WebhookRecords.listDeliveries | ORD13-27 | SQL: `deliveryOrder` | adopt (deliveryOrder) |
+| E62 | WebhookRecords.ts:1184 | WebhookRecords.listBySubject | ORD13-28 | SQL: `subjectDeliveryOrder` | adopt (subjectDeliveryOrder) |
+| E63 | WebhookRecords.ts:643 | WebhookRecords.listEndpoints | ORD13-25 | memory: `endpointOrder` | adopt (endpointOrder) |
+| E64 | WebhookRecords.ts:653 | WebhookRecords.listEnabledEndpoints | ORD13-26 | memory: `endpointOrder` | adopt (endpointOrder) |
+| E65 | WebhookRecords.ts:888 | WebhookRecords.listBySubject | ORD13-28 | memory: `subjectDeliveryOrder` | adopt (subjectDeliveryOrder) |
+
+## End state
+
+Every hand-written order line left in the scope files after Phase 13, checked by `13-order-census-check.sh --end`: no row here is a listing's order; each is a queue claim, a ledger read, an internal sort or an order sorted in code on purpose (the exempt criteria above). A row is stale when it cites no line the script still finds.
+
+| Site | file:line | Kind | Phase 13 status |
+|------|-----------|------|-----------------|
+| DomainClaims.routes, memory (ORD13-32) | DomainClaims.ts:189 | internal | exempt: sorted in code on both adapters (Phase 10), never by SQL ORDER BY, because Postgres collation is not code-unit order (BASE-06); no createdAt |
+| DomainClaims.domainsOf, memory (ORD13-33) | DomainClaims.ts:197 | internal | exempt: sorted in code on both adapters (Phase 10), never by SQL ORDER BY, because Postgres collation is not code-unit order (BASE-06); no createdAt |
+| DomainClaims claim lock (ORD13-S7) | DomainClaims.ts:236 | internal | exempt: lock order of the domains an organization claims, not a row order |
+| DomainClaims.routes, SQL adapter (ORD13-32) | DomainClaims.ts:304 | internal | exempt: sorted in code on both adapters (Phase 10), never by SQL ORDER BY, because Postgres collation is not code-unit order (BASE-06); no createdAt |
+| DomainClaims.domainsOf, SQL adapter (ORD13-33) | DomainClaims.ts:319 | internal | exempt: sorted in code on both adapters (Phase 10), never by SQL ORDER BY, because Postgres collation is not code-unit order (BASE-06); no createdAt |
+| ImpersonationRecords.closeExpired (`closeOrder`, ORD13-S6) | ImpersonationRecords.ts:250 | internal | exempt: closeExpired is atomic, its order is internal: sorted in code on both adapters by `(endedAt, id)` |
+| ImpersonationRecords `ledgerTail` (ORD13-S4) | ImpersonationRecords.ts:549 | ledger | exempt: hash chain, `seq` desc LIMIT 1 is the last link |
+| ImpersonationRecords `ledgerAll` (ORD13-S5) | ImpersonationRecords.ts:570 | ledger | exempt: hash chain, `seq` asc is the chain read by `verifyChain` |
+| SigningKeyRecords JWK key sort (`isSameKey`, ORD13-S3) | SigningKeyRecords.ts:208 | internal | exempt: internal, code-unit order of JSON object keys, not a row order |
+| TwoFactorRecoveryCodes.listUnused (ORD13-38, ORD13-S8) | TwoFactorStore.ts:517 | listing | exempt: order unobservable, SecondFactor.ts:394 verifies every hash with no early exit |
+| WebhookRecords.claimDue, SQL (ORD13-S1) | WebhookRecords.ts:1147 | queue | exempt: queue claim, `(nextAttemptAt, id)` picks which due delivery a worker leases; not a listing |
+| WebhookRecords.claimDue, memory (ORD13-S1) | WebhookRecords.ts:613 | queue | exempt: queue claim, `dueOrder` keeps a module-level comparator by `(nextAttemptAt, id)` code unit; 13-07 dropped the locale comparison |
+
 ## Check runs
 
 All runs at HEAD `c49f6fd0` plus this census. The hit sets measured A=44, B=33, C=5, the planning-time expectation. Mutated copies were written under `${TMPDIR:-/tmp}/awthaq-p13-mut/`, never inside the repo. Output lines below are verbatim.
@@ -165,4 +256,16 @@ A=44 B=33 C=5 rows=64 listings=27 operations=38 missing=7
 ```text
 bad status ORD13-1: adopt
 A=44 B=33 C=5 rows=65 listings=28 operations=39 missing=1
+```
+
+**(e) `--end` mode at the end state, exit 0** (13-10; HEAD `03db5fc9`): no `Keyset.chronological`, no `localeCompare` in any `*Records.ts`, and the 12 hand-written order lines each cited by a row of `## End state`: `bash .planning/phases/13-one-declared-order-per-records-listing/13-order-census-check.sh --end`
+
+```text
+end: chronological=0 localeCompare=0 handwritten=12 cited=12 offenders=0
+```
+
+**(f) Default mode at the end state, exit 0** (13-10): the hit sets grew by the derived `ORDER BY ${...}` and `Keyset.sorted` lines of the adopted listings, and the 71 lines the adoption moved or added are cited by `## Adopted order sites` (65) and `## End state` (6 of its 12): `bash .planning/phases/13-one-declared-order-per-records-listing/13-order-census-check.sh`
+
+```text
+A=53 B=35 C=5 rows=65 listings=28 operations=39 missing=0
 ```
