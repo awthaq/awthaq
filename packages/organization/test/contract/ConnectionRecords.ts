@@ -12,6 +12,7 @@ import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Option from "effect/Option";
 import * as Redacted from "effect/Redacted";
+import * as TestClock from "effect/testing/TestClock";
 import * as ConnectionRecords from "../../src/ConnectionRecords.ts";
 import { ambientOrganization } from "../support.ts";
 
@@ -170,24 +171,43 @@ export const connectionRecords = RecordsContract.suite(ConnectionRecords.Connect
       ],
     },
     listByOrganization: {
-      read: [
-        {
-          name: "list is per organization and a missing connection is ConnectionRecordNotFound",
-          run: Effect.gen(function* () {
-            const records = yield* ConnectionRecords.ConnectionRecords;
-            yield* records.create(input("c1", "org-1"));
-            yield* records.create(input("c2", "org-1"));
-            yield* records.create(input("c3", "org-2"));
-            assert.sameMembers(
-              (yield* records.listByOrganization("org-1")).map((row) => row.id),
-              ["c1", "c2"],
-            );
-            yield* records.remove("org-1", "c1");
-            const missing = yield* records.remove("org-2", "c1").pipe(Effect.flip);
-            assert.strictEqual(missing._tag, "ConnectionRecordNotFound");
-          }),
-        },
-      ],
+      list: {
+        order: ConnectionRecords.connectionOrder,
+        arrange: Effect.gen(function* () {
+          const records = yield* ConnectionRecords.ConnectionRecords;
+          const id = (n: number) => `019a8f00-0000-7000-8000-00000000000${n}`;
+          // The tied pair goes in by descending id, so insertion order cannot pass for id order.
+          const tiedSecond = yield* records.create(input(id(2), "org-1"));
+          const tiedFirst = yield* records.create(input(id(1), "org-1"));
+          yield* records.create(input(id(4), "org-2"));
+          yield* TestClock.adjust("1 millis");
+          const later = yield* records.create(input(id(3), "org-1"));
+          return {
+            groups: [[tiedFirst.id, tiedSecond.id], [later.id]],
+            listed: Effect.map(records.listByOrganization("org-1"), (rows) =>
+              rows.map((row) => row.id),
+            ),
+          };
+        }),
+        cases: [
+          {
+            name: "list is per organization and a missing connection is ConnectionRecordNotFound",
+            run: Effect.gen(function* () {
+              const records = yield* ConnectionRecords.ConnectionRecords;
+              yield* records.create(input("c1", "org-1"));
+              yield* records.create(input("c2", "org-1"));
+              yield* records.create(input("c3", "org-2"));
+              assert.sameMembers(
+                (yield* records.listByOrganization("org-1")).map((row) => row.id),
+                ["c1", "c2"],
+              );
+              yield* records.remove("org-1", "c1");
+              const missing = yield* records.remove("org-2", "c1").pipe(Effect.flip);
+              assert.strictEqual(missing._tag, "ConnectionRecordNotFound");
+            }),
+          },
+        ],
+      },
     },
     update: {
       atomic: [
