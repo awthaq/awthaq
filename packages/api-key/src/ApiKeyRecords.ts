@@ -13,7 +13,7 @@
 
 import { Users } from "@awthaq/core";
 import { Defects, Keyset, SqlTransaction } from "@awthaq/ports";
-import { Models as SqlModels, StoreFailure } from "@awthaq/sql";
+import { KeysetSql, Models as SqlModels, StoreFailure } from "@awthaq/sql";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -118,15 +118,6 @@ export const apiKeyOrder: Keyset.Order<ApiKeyRecord> = {
 
 // ---- layerMemory ------------------------------------------------------------
 
-const newestFirst = (records: ReadonlyArray<ApiKeyRecord>): ReadonlyArray<ApiKeyRecord> =>
-  [...records].sort(
-    Keyset.chronological({
-      createdAt: (record: ApiKeyRecord) => record.createdAt,
-      id: (record) => record.id,
-      direction: "desc",
-    }),
-  );
-
 const millis = DateTime.toEpochMillis;
 
 /** Not revoked, and no expiry at or before `now` (the same test as `ApiKey.isLive`). */
@@ -174,7 +165,10 @@ export const layerMemory = Layer.effect(
       listByOwner: (ownerId) =>
         Ref.get(state).pipe(
           Effect.map((records) =>
-            newestFirst(HashMap.toValues(records).filter((record) => record.ownerId === ownerId)),
+            Keyset.sorted(
+              apiKeyOrder,
+              HashMap.toValues(records).filter((record) => record.ownerId === ownerId),
+            ),
           ),
         ),
       revoke: (id, at) =>
@@ -268,7 +262,7 @@ export const layerSql = Layer.effect(
       Request: Schema.String,
       Result: Row,
       execute: (ownerId) =>
-        sql`SELECT * FROM apikey_key WHERE "ownerId" = ${ownerId} ORDER BY "createdAt" DESC, id DESC`,
+        sql`SELECT * FROM apikey_key WHERE "ownerId" = ${ownerId} ORDER BY ${KeysetSql.orderBy(apiKeyOrder)(sql)}`,
     });
 
     const Touched = Schema.Struct({ id: Schema.String });
