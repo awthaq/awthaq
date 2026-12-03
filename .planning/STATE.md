@@ -4,17 +4,17 @@ milestone: v1.1
 milestone_name: Architecture Deepening, batch 4
 current_phase: "14.1"
 current_phase_name: "Address tech debt: live-gate census F1-F7"
-status: executing
-stopped_at: Completed 14.1-07-PLAN.md
-last_updated: "2026-12-03T10:53:20.151Z"
+status: verifying
+stopped_at: Completed 14.1-08-PLAN.md
+last_updated: "2026-12-03T11:09:45.078Z"
 last_activity: 2026-12-03
 last_activity_desc: Phase 14.1 execution started
-state_head: 340be28318dfb24e60f377316c1263bab896d6b7
+state_head: 17dc83d77d441926972febde3f6040f69fefaf1e
 progress:
   total_phases: 8
   completed_phases: 7
   total_plans: 61
-  completed_plans: 60
+  completed_plans: 61
   percent: 88
 ---
 
@@ -31,7 +31,7 @@ See: .planning/PROJECT.md (updated 2026-12-03)
 
 Phase: 14.1 (Address tech debt: live-gate census F1-F7) — EXECUTING
 Plan: 8 of 8
-Status: Ready to execute
+Status: Phase complete — ready for verification
 Last activity: 2026-12-03 — Phase 14.1 execution started
 
 Progress: [█████████░] 88%
@@ -124,6 +124,7 @@ Progress: [█████████░] 88%
 | Phase 14.1 P05 | 15 min | 2 tasks | 4 files |
 | Phase 14.1 P06 | 40min | 3 tasks | 4 files |
 | Phase 14.1 P07 | 25 min | 2 tasks | 6 files |
+| Phase 14.1 P08 | 15 min | 2 tasks | 2 files |
 
 ## Accumulated Context
 
@@ -217,6 +218,7 @@ Recent decisions affecting current work:
 - [Phase 14.1]: 14.1-05: the SAML session record is written under OrganizationLiveGate.child and a refusal is a skip, never a failed sign-in (D-13)
 - [Phase 14.1]: 14.1-06: removeTeam uses the D-14 order plus a final membership sweep (option-a); the literal D-14 order reopened P9 (R9 memberRows: 1), the sweep keeps R6 to R9 green
 - [Phase 14.1]: 14.1-07: census section 9 splits F1 into F1a to F1d and describes each finding's pre-fix shape against the current lines of the fixed code; G16 shares G10's gate line
+- [Phase 14.1]: 14.1-08: phase close raised no finding; every baseline difference is named plan movement (unit +23 passed/+18 skipped, Postgres vitest +39 passed/+2 skipped, three consecutive full-parallel pg runs 7140 passed); CI confirmation open (no git remote)
 
 ### Pending Todos
 
@@ -248,8 +250,8 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-12-03T10:53:19.895Z
-Stopped at: Completed 14.1-07-PLAN.md
+Last session: 2026-12-03T11:09:44.817Z
+Stopped at: Completed 14.1-08-PLAN.md
 Resume file: None
 
 ## Operator Next Steps
