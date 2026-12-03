@@ -509,8 +509,7 @@ describe("getSession rotation rendering (IC-001, BEH-EA-185)", () => {
 
 describe("getSession under a Users outage (BASE-03, go/no-go for RES-01)", () => {
   // The session is issued for a user with no row: `Sessions` does not read `Users`.
-  // RES-01 turns this green: flip it.fails to it in the same commit as the fix.
-  it.fails("rejects with StoreUnavailable when every Users read fails while the session still resolves (default PrincipalResolverLive)", () =>
+  it("rejects with StoreUnavailable when every Users read fails while the session still resolves (default PrincipalResolverLive)", () =>
     withRuntime(outageLayer(UsersDown, Credentials.PrincipalResolverLive), async (runtime) => {
       const issued = await runtime.runPromise(
         Effect.gen(function* () {

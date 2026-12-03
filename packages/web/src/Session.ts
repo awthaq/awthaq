@@ -107,9 +107,19 @@ const resolveCookies = (cookieHeader: string | null) =>
     const found = yield* Ref.make(Option.none<Users.UserRecord>());
     const alongside = Credentials.PrincipalResolver.of({
       resolve: (session) =>
-        Effect.all([base.resolve(session), users.findById(session.userId).pipe(Effect.option)], {
-          concurrency: "unbounded",
-        }).pipe(
+        // RES-01: only a missing user is an ordinary answer; a store outage rejects.
+        Effect.all(
+          [
+            base.resolve(session),
+            users.findById(session.userId).pipe(
+              Effect.map(Option.some),
+              Effect.catchTag("UserNotFound", () =>
+                Effect.succeed(Option.none<Users.UserRecord>()),
+              ),
+            ),
+          ],
+          { concurrency: "unbounded" },
+        ).pipe(
           Effect.tap(([, user]) => Ref.set(found, user)),
           Effect.map(([principal]) => principal),
         ),
