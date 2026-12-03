@@ -20,7 +20,7 @@
 
 import { Sessions, Users } from "@awthaq/core";
 import { Keyset } from "@awthaq/ports";
-import { Models as SqlModels, StoreFailure } from "@awthaq/sql";
+import { KeysetSql, Models as SqlModels, StoreFailure } from "@awthaq/sql";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -234,15 +234,12 @@ export const layerMemory = Layer.effect(
       listByUser: (userId) =>
         Ref.get(state).pipe(
           Effect.map((records) =>
-            HashMap.toValues(records)
-              .filter((record) => Option.exists(record.userId, (owner) => owner === userId))
-              .toSorted(
-                Keyset.chronological({
-                  createdAt: (record: DeviceGrantRecord) => record.createdAt,
-                  id: (record) => record.id,
-                  direction: "asc",
-                }),
+            Keyset.sorted(
+              deviceGrantOrder,
+              HashMap.toValues(records).filter((record) =>
+                Option.exists(record.userId, (owner) => owner === userId),
               ),
+            ),
           ),
         ),
       deleteByUser: (userId) =>
@@ -396,7 +393,7 @@ export const layerSql = Layer.effect(
       Result: Row,
       execute: (userId) => sql`
         SELECT * FROM device_authorization_grant WHERE "userId" = ${userId}
-        ORDER BY "createdAt" ASC, id ASC
+        ORDER BY ${KeysetSql.orderBy(deviceGrantOrder)(sql)}
       `,
     });
 
