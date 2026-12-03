@@ -98,6 +98,14 @@ export const layerFor = (variant: Variant = {}) =>
     Layer.provide(NodeCrypto.layer),
   );
 
+/**
+ * `layerFor` with a `Users` layer the test body can read. `layerFor` builds `variant.users` too, but its inferred output
+ * cannot name `Users` (`Layer<in ROut>` reduces the `?? Layer.empty` union to `Layer<never>`), so it is merged by name;
+ * one layer value, so the build shares one instance.
+ */
+export const layerWithUsers = (users: Layer.Layer<Users.Users>, variant: Variant = {}) =>
+  Layer.merge(layerFor({ ...variant, users }), users);
+
 export const secureDomain = SessionCookie.config({
   mode: SessionCookie.SecureDomain({ domain: "example.com", sameSite: "lax" }),
 });
