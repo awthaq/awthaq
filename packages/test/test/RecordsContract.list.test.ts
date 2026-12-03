@@ -261,6 +261,33 @@ describe("orderCase refuses a weak arrangement, naming the operation", () => {
     assert.include(mirrored, "the listing is not in the declared order");
   });
 
+  it("collation names whose order is the groups' order, so a name-only order would pass", async () => {
+    const message = await refusal(
+      { keys: [numberKey("at", "asc"), nameKey("asc")] },
+      arrangement(["a", "b"], ["c"]),
+    );
+    assert.include(message, "probe [list]");
+    assert.include(message, "cannot tell the leading keys from the collation order");
+    const descending = await refusal(
+      { keys: [numberKey("at", "desc"), nameKey("desc")] },
+      arrangement(["a"], ["b", "c"]),
+    );
+    assert.include(descending, "cannot tell the leading keys from the collation order");
+  });
+
+  it("collation names with one inversion pass the guard (the listing is read next)", async () => {
+    const message = await refusal(
+      { keys: [numberKey("at", "asc"), nameKey("asc")] },
+      arrangement(["b", "c"], ["a"]),
+    );
+    assert.include(message, "does not hold exactly the arranged rows");
+    const descending = await refusal(
+      { keys: [numberKey("at", "desc"), nameKey("desc")] },
+      arrangement(["b"], ["a", "c"]),
+    );
+    assert.include(descending, "does not hold exactly the arranged rows");
+  });
+
   it("a pages walk that never terminates fails the case instead of hanging it", async () => {
     const message = await refusal(
       timeThenId,

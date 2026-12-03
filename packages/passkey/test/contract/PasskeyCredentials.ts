@@ -124,15 +124,15 @@ export const passkeyCredentials = RecordsContract.suite(PasskeyCredentials.Passk
     listByUser: {
       list: {
         order: PasskeyCredentials.credentialOrder,
-        // The five tied ids come back together, the same way twice; `key2` is a millisecond newer, so it comes last.
+        // The five tied ids come back together, the same way twice; `A-later` is a millisecond newer and sorts below every tied name, so it comes last.
         arrange: Effect.gen(function* () {
           const credentials = yield* PasskeyCredentials.PasskeyCredentials;
           for (const id of tied) yield* credentials.create(seed(id));
           yield* credentials.create(seed("other-user", userB));
           yield* TestClock.adjust(Duration.millis(1));
-          yield* credentials.create(seed("key2"));
+          yield* credentials.create(seed("A-later"));
           return {
-            groups: [[...tied], ["key2"]],
+            groups: [[...tied], ["A-later"]],
             listed: Effect.map(credentials.listByUser(userA), (listed) =>
               listed.map((row) => row.id),
             ),

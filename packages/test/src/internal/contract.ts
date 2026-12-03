@@ -190,6 +190,25 @@ export const orderCase = <R>(
       // The backend's collation decides inside a tie group: each group must come back contiguous, in its
       // place, and every adjacent pair must be ordered by the backend's own `<`.
       const before = yield* backendBefore;
+      // An adapter that orders by the collation key alone must not pass: in the listing's group order, some name
+      // of an earlier group has to be passed by a later group's name under that same key order.
+      const listing = direction === "desc" ? [...groups].reverse() : groups;
+      let inverted = false;
+      for (const [index, earlier] of listing.entries()) {
+        for (const later of listing.slice(index + 1).flat()) {
+          for (const name of earlier) {
+            inverted ||= yield* last.direction === "desc"
+              ? before(name, later)
+              : before(later, name);
+          }
+        }
+      }
+      if (groups.length > 1 && !inverted)
+        return yield* refuse(
+          "the arrangement cannot tell the leading keys from the collation order (some name of an earlier group in the listing must sort after a later group's)",
+          expected,
+          [],
+        );
       if (once.length !== names.length)
         return yield* refuse("the listing does not hold exactly the arranged rows", names, once);
       let offset = 0;

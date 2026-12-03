@@ -303,7 +303,7 @@ export const signingKeyRecords = RecordsContract.suite(SigningKeyRecords.Signing
     listVerifiable: {
       list: {
         order: SigningKeyRecords.signingKeyOrder,
-        // The five tied kids come back together, the same way twice; `key2` is newer, so it comes first. Every
+        // The five tied kids come back together, the same way twice; `A-later` is newer and sorts below every tied name, so it comes first. Every
         // key is rotated (one key may be current) and verifies until 100 seconds; `gone` retired at 5 ms.
         arrange: Effect.gen(function* () {
           const records = yield* SigningKeyRecords.SigningKeyRecords;
@@ -312,9 +312,9 @@ export const signingKeyRecords = RecordsContract.suite(SigningKeyRecords.Signing
           }
           yield* records.create({ ...publicKey("gone"), ...rotated(0, 5) });
           yield* TestClock.adjust("1 millis");
-          yield* records.create({ ...publicKey("key2"), ...rotated(0, 100_000) });
+          yield* records.create({ ...publicKey("A-later"), ...rotated(0, 100_000) });
           return {
-            groups: [[...tied], ["key2"]],
+            groups: [[...tied], ["A-later"]],
             listed: Effect.map(records.listVerifiable(at(10)), (rows) => rows.map((r) => r.kid)),
           };
         }),

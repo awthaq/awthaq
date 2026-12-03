@@ -98,14 +98,14 @@ export const apiKeyClientRecords = RecordsContract.suite(ApiKeyClientRecords.Api
     listByOwner: {
       list: {
         order: ApiKeyClientRecords.apiKeyClientOrder,
-        // The five tied ids come back together, the same way twice; `key2` is newer, so it comes first.
+        // The five tied ids come back together, the same way twice; `A-later` is newer and sorts below every tied name, so it comes first.
         arrange: Effect.gen(function* () {
           const records = yield* ApiKeyClientRecords.ApiKeyClientRecords;
           for (const id of tied) yield* records.insert(client(id, { createdAt: at(1_000) }));
-          yield* records.insert(client("key2", { createdAt: at(1_001) }));
+          yield* records.insert(client("A-later", { createdAt: at(1_001) }));
           yield* records.insert(client("other-owner", { ownerId: other, createdAt: at(1_000) }));
           return {
-            groups: [[...tied], ["key2"]],
+            groups: [[...tied], ["A-later"]],
             listed: Effect.map(records.listByOwner(owner), (listed) =>
               listed.map((record) => record.clientId),
             ),

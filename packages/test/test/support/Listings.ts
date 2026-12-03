@@ -276,17 +276,17 @@ const byOwnerArrangement = Effect.gen(function* () {
   return arranged;
 });
 
-/** The six BASE-06 strings: five tied at one instant (in a scrambled insert order), `key2` a millisecond later. */
+/** The six BASE-06 strings: five tied at one instant (in a scrambled insert order), `A-later` a millisecond later (it sorts below every tied name). */
 const byNameArrangement = Effect.gen(function* () {
   const records = yield* EntryRecords;
   yield* records.add(entry(2, 1000, "o", "key_1"));
-  yield* records.add(entry(6, 1001, "o", "key2"));
+  yield* records.add(entry(6, 1001, "o", "A-later"));
   yield* records.add(entry(1, 1000, "o", "key-1"));
   yield* records.add(entry(5, 1000, "o", "key10"));
   yield* records.add(entry(3, 1000, "o", "KEY1"));
   yield* records.add(entry(4, 1000, "o", "Key-1"));
   const arranged: ListArrangement<EntryRecords> = {
-    groups: [["key-1", "Key-1", "key_1", "KEY1", "key10"], ["key2"]],
+    groups: [["key-1", "Key-1", "key_1", "KEY1", "key10"], ["A-later"]],
     listed: Effect.map(records.byName, (entries) => entries.map((item) => item.name)),
   };
   return arranged;
