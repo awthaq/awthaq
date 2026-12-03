@@ -2,19 +2,20 @@
 gsd_state_version: "1.0"
 milestone: v1.1
 milestone_name: Architecture Deepening, batch 4
-current_phase: 14
+current_phase: "14.1"
+current_phase_name: inserted
 status: completed
-stopped_at: Phase 14 complete — all phases complete
-last_updated: "2026-12-03T07:56:24.788Z"
+stopped_at: Phase 14.1 context gathered
+last_updated: "2026-12-03T08:12:15.021Z"
 last_activity: 2026-12-03
 last_activity_desc: Phase 14 complete
-state_head: 2c7d83efee1f82d15905e81bd82ae0693a0b063b
+state_head: 768117fa125f0fbd7cf6485b1b1194e13b772c41
 progress:
-  total_phases: 7
+  total_phases: 8
   completed_phases: 7
   total_plans: 53
   completed_plans: 53
-  percent: 100
+  percent: 88
 ---
 
 # Project State
@@ -24,16 +25,16 @@ progress:
 See: .planning/PROJECT.md (updated 2026-12-03)
 
 **Core value:** Composition is checked by the compiler: a missing plugin, port or duplicate slot is a compile error, not a runtime surprise.
-**Current focus:** Milestone v1.1 complete (Phases 8-14) — milestone audit next
+**Current focus:** Phase 14.1 — Address tech debt: live-gate census F1-F7 (inserted after the v1.1 audit)
 
 ## Current Position
 
-Phase: 14 of 14 (last phase of v1.1)
-Plan: 8/8 complete
-Status: All phases complete; milestone audit next
+Phase: 14.1 (inserted)
+Plan: Not planned yet
+Status: Milestone audit tech_debt; the user chose to address debt first — next /gsd-plan-phase 14.1
 Last activity: 2026-12-03 — Phase 14 complete
 
-Progress: [██████████] 100%
+Progress: [█████████░] 88%
 
 ## Performance Metrics
 
@@ -218,6 +219,10 @@ None yet.
 - [Phase 11-13]: Hosted CI may be unavailable (no git remote); record "CI confirmation open" with the local Debian `postgres:16` run, as Phase 8 did
 - [Known open from v1.0]: worker-keyed schema collisions when two vitest processes share a database, and load-induced timing flakes; new race and recorder tests are flake candidates, assert counts never timing
 
+### Roadmap Evolution
+
+- Phase 14.1 inserted after Phase 14: Address tech debt: live-gate census F1-F7 (URGENT)
+
 ## Deferred Items
 
 Items acknowledged and deferred at milestone close, most recent first:
@@ -228,12 +233,12 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-12-03T07:31:11.302Z
-Stopped at: Phase 14 complete — all phases complete
-Resume file: None
+Last session: 2026-12-03T08:12:14.479Z
+Stopped at: Phase 14.1 context gathered
+Resume file: .planning/phases/14.1-address-tech-debt-live-gate-census-f1-f7/14.1-CONTEXT.md
 
 ## Operator Next Steps
 
 - `main` is fast-forwarded to each completed phase branch at the user's request (phases 10-14 via `git fetch . gsd/phase-NN:main`)
-- Milestone wrap-up: /gsd-audit-milestone, /gsd-complete-milestone v1.1, /gsd-cleanup
+- Next: /gsd-plan-phase 14.1 (or /gsd-discuss-phase 14.1 first); then /gsd-complete-milestone v1.1, /gsd-cleanup
 - CI confirmation stays open for Phases 8-14 until a git remote exists

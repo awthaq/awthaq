@@ -49,6 +49,7 @@ Full phase detail: `.planning/milestones/v1.0-ROADMAP.md`. Requirements: `.plann
 - [x] **Phase 12: Tenancy catalogue** - One catalogue in `@awthaq/sql` validates declarations and derives coverage; `Auth.make` only maps its violations (completed 2026-12-02)
 - [x] **Phase 13: One declared order per Records listing** - Each listing declares its order once and both the memory sort and the SQL `ORDER BY` derive from it, with the contract refusing an undeclared order (completed 2026-12-03)
 - [x] **Phase 14: Credentials one-call resolution (droppable)** - `getSession` stops hiding a `Users` outage (RES-01, always lands), then one rotation rule and one call that resolves a whole request (RES-02..04, droppable) (completed 2026-12-03)
+- [ ] **Phase 14.1: Address tech debt: live-gate census F1-F7**
 
 ## Phase Details
 
@@ -296,3 +297,13 @@ Phases execute in numeric order: 8 → 9 → 10 → 11 → 12 → 13 → 14
 | 12. Tenancy catalogue | v1.1 | 4/4 | Complete    | 2026-12-02 |
 | 13. One declared order per Records listing | v1.1 | 12/12 | Complete    | 2026-12-03 |
 | 14. Credentials one-call resolution (droppable) | v1.1 | 8/8 | Complete    | 2026-12-03 |
+
+### Phase 14.1: Address tech debt: live-gate census F1-F7 (INSERTED)
+
+**Goal:** [Urgent work - to be planned]
+**Requirements**: TBD
+**Depends on:** Phase 14
+**Plans:** 0 plans
+
+Plans:
+- [ ] TBD (run /gsd-plan-phase 14.1 to break down)
