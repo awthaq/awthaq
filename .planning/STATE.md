@@ -5,16 +5,16 @@ milestone_name: Architecture Deepening, batch 4
 current_phase: 13
 current_phase_name: One declared order per Records listing
 status: executing
-stopped_at: Completed 13-01-PLAN.md
-last_updated: "2026-12-03T00:42:17.396Z"
+stopped_at: Completed 13-02-PLAN.md
+last_updated: "2026-12-03T00:55:30.897Z"
 last_activity: 2026-12-03
 last_activity_desc: Phase 13 execution started
-state_head: 72aa390baed83a2b2d4deca57af235e6b191b04d
+state_head: 524b88b338952f4ede684f29614bf4f6470a9103
 progress:
   total_phases: 7
   completed_phases: 5
   total_plans: 45
-  completed_plans: 34
+  completed_plans: 35
   percent: 71
 ---
 
@@ -30,7 +30,7 @@ See: .planning/PROJECT.md (updated 2026-12-02)
 ## Current Position
 
 Phase: 13 (One declared order per Records listing) — EXECUTING
-Plan: 2 of 12
+Plan: 3 of 12
 Status: Ready to execute
 Last activity: 2026-12-03 — Phase 13 execution started
 
@@ -96,6 +96,7 @@ Progress: [███████░░░] 71%
 | Phase 12 P03 | 14min | 3 tasks | 13 files |
 | Phase 12 P04 | 13 min | 3 tasks | 7 files |
 | Phase 13 P01 | 17min | 3 tasks | 6 files |
+| Phase 13 P02 | 25 min | 3 tasks | 13 files |
 
 ## Accumulated Context
 
@@ -157,6 +158,8 @@ Recent decisions affecting current work:
 - [Phase 12]: TEN-04: core's CoreTables.Tenancy (partitioned, directory, none) stays separate from the four plugin kinds; rationale written in ADR-EA-018 decision 10 and BEH-EA-328, unification of the two Derived-parent rules deferred
 - [Phase 12]: code review 0 critical / 0 warning / 4 info: IN-01 (local `declared` shadow) and IN-02 (core could reuse `TenancyCatalogue.Violation["cause"]`) deferred; IN-03/IN-04 skipped with reasons in 12-REVIEW-DISPOSITION.md; verification 4/4
 - [Phase 13]: 13-01: census of 39 operations (28 listings + 11 outside; 33 adopt, 6 exempt) checked by 13-order-census-check.sh; pin map fixes the generated list-case title format 13-02 must produce
+- [Phase 13]: 13-02: list verdict is { order, arrange, cases? }; ListArrangement.listed is an Effect read twice; orderCase refuses via assert.fail in Effect.sync (language service rejects global Error in Effect.fail)
+- [Phase 13]: 13-02: Keyset.key text rule enforced by TextOf; src page orders and apiKeyOrder state text canonical; Pin change commits carry 13-pin-neutral.sh output
 
 ### Pending Todos
 
@@ -184,8 +187,8 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-12-03T00:42:16.979Z
-Stopped at: Completed 13-01-PLAN.md
+Last session: 2026-12-03T00:55:30.308Z
+Stopped at: Completed 13-02-PLAN.md
 Resume file: None
 
 ## Operator Next Steps
