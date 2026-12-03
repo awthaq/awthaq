@@ -1180,51 +1180,87 @@ export const webhookRecords = RecordsContract.suite(WebhookRecords.WebhookRecord
       ],
     },
     listDeliveries: {
-      read: [
-        {
-          name: "pages newest first by id and filters on status",
-          run: Effect.gen(function* () {
-            const records = yield* WebhookRecords.WebhookRecords;
-            yield* records.createEndpoint(endpointInput("a"));
-            yield* records.createEndpoint(endpointInput("b"));
-            yield* records.enqueue([
-              newDelivery("d1", "a", "e1"),
-              newDelivery("d2", "a", "e2"),
-              newDelivery("d3", "a", "e3"),
-              newDelivery("d4", "b", "e1"),
-            ]);
-            yield* records.markDead(relay, "d2", { at: at(2_000), error: "status" });
-            const page1 = yield* records.listDeliveries({ endpointId: "a", limit: 2 });
-            assert.deepStrictEqual(
-              page1.map((row) => row.id),
-              ["d3", "d2"],
+      list: {
+        order: WebhookRecords.deliveryOrder,
+        arrange: Effect.gen(function* () {
+          const records = yield* WebhookRecords.WebhookRecords;
+          yield* records.createEndpoint(endpointInput("a"));
+          yield* records.createEndpoint(endpointInput("b"));
+          yield* records.enqueue([
+            newDelivery(uuid(1), "a", "e1"),
+            newDelivery(uuid(3), "a", "e3"),
+            newDelivery(uuid(2), "a", "e2"),
+            newDelivery(uuid(4), "b", "e1"),
+          ]);
+          const page = (limit: number, before?: string) =>
+            Effect.map(records.listDeliveries({ endpointId: "a", limit, before }), (rows) =>
+              rows.map((row) => row.id),
             );
-            const page2 = yield* records.listDeliveries({
-              endpointId: "a",
-              limit: 2,
-              before: "d2",
-            });
-            assert.deepStrictEqual(
-              page2.map((row) => row.id),
-              ["d1"],
-            );
-            const dead = yield* records.listDeliveries({
-              endpointId: "a",
-              status: "dead",
-              limit: 10,
-            });
-            assert.deepStrictEqual(
-              dead.map((row) => row.id),
-              ["d2"],
-            );
-            // Another endpoint's rows never leak in.
-            assert.deepStrictEqual(
-              (yield* records.listDeliveries({ endpointId: "b", limit: 10 })).map((row) => row.id),
-              ["d4"],
-            );
-          }),
-        },
-      ],
+          return {
+            groups: [[uuid(1), uuid(2), uuid(3)]],
+            listed: page(50),
+            // Walks `before` from the last id of each page until a short page: no delivery skipped or repeated.
+            pages: (limit: number) =>
+              Effect.gen(function* () {
+                const walked: Array<string> = [];
+                let before: string | undefined;
+                for (;;) {
+                  const ids = yield* page(limit, before);
+                  walked.push(...ids);
+                  if (ids.length < limit) return walked;
+                  before = ids[ids.length - 1];
+                }
+              }),
+          };
+        }),
+        cases: [
+          {
+            name: "pages newest first by id and filters on status",
+            run: Effect.gen(function* () {
+              const records = yield* WebhookRecords.WebhookRecords;
+              yield* records.createEndpoint(endpointInput("a"));
+              yield* records.createEndpoint(endpointInput("b"));
+              yield* records.enqueue([
+                newDelivery("d1", "a", "e1"),
+                newDelivery("d2", "a", "e2"),
+                newDelivery("d3", "a", "e3"),
+                newDelivery("d4", "b", "e1"),
+              ]);
+              yield* records.markDead(relay, "d2", { at: at(2_000), error: "status" });
+              const page1 = yield* records.listDeliveries({ endpointId: "a", limit: 2 });
+              assert.deepStrictEqual(
+                page1.map((row) => row.id),
+                ["d3", "d2"],
+              );
+              const page2 = yield* records.listDeliveries({
+                endpointId: "a",
+                limit: 2,
+                before: "d2",
+              });
+              assert.deepStrictEqual(
+                page2.map((row) => row.id),
+                ["d1"],
+              );
+              const dead = yield* records.listDeliveries({
+                endpointId: "a",
+                status: "dead",
+                limit: 10,
+              });
+              assert.deepStrictEqual(
+                dead.map((row) => row.id),
+                ["d2"],
+              );
+              // Another endpoint's rows never leak in.
+              assert.deepStrictEqual(
+                (yield* records.listDeliveries({ endpointId: "b", limit: 10 })).map(
+                  (row) => row.id,
+                ),
+                ["d4"],
+              );
+            }),
+          },
+        ],
+      },
     },
     pruneFinished: {
       write: [

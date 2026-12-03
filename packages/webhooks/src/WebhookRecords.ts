@@ -351,6 +351,24 @@ export const subjectDeliveryOrder: Keyset.Order<DeliveryRecord> = {
   ],
 };
 
+/**
+ * The one order `listDeliveries` answers in and pages by on every adapter: newest first, `id` descending by code
+ * unit. The cursor is `{ id }` (the request's `before`), so the `before` filter and the sort compare ids alike.
+ */
+export const deliveryOrder: Keyset.Declaration<DeliveryRecord, { readonly id: string }> = {
+  keys: [
+    Keyset.key({
+      column: "id",
+      direction: "desc",
+      text: "canonical",
+      order: Ord.String,
+      row: (record) => record.id,
+      cursor: (cursor) => cursor.id,
+    }),
+  ],
+  cursorOf: (record) => ({ id: record.id }),
+};
+
 const millis = DateTime.toEpochMillis;
 
 // ---- layerMemory ------------------------------------------------------------------------
