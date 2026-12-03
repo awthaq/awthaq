@@ -8,11 +8,7 @@
 // waiter (never on time), releases, and asserts one composite object of outcome classes and row counts. Key material is
 // never read: only rows are counted.
 import { randomInt } from "node:crypto";
-import {
-  OrganizationActor,
-  OrganizationDirectory,
-  Organization,
-} from "@awthaq/organization";
+import { OrganizationActor, OrganizationDirectory, Organization } from "@awthaq/organization";
 import { Rendezvous, TestAuth } from "@awthaq/test";
 import { assert, describe, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
@@ -22,12 +18,7 @@ import * as Option from "effect/Option";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as SamlConnections from "../src/SamlConnections.ts";
 import { idp } from "./samlFixtures.ts";
-import {
-  IDP_ENTITY_ID,
-  SamlLiveSql,
-  ownerPrincipal,
-  seedConnection,
-} from "./support.ts";
+import { IDP_ENTITY_ID, SamlLiveSql, ownerPrincipal, seedConnection } from "./support.ts";
 
 const actor = OrganizationActor.application("SamlLiveGate.sql.test");
 
@@ -40,21 +31,16 @@ const outcome = (exit: Exit.Exit<unknown, { readonly _tag: string }>) =>
 const countRows = (table: string) =>
   Effect.gen(function* () {
     const sql = yield* SqlClient.SqlClient;
-    const rows = yield* sql
-      .unsafe(`SELECT COUNT(*) AS n FROM ${table}`)
-      .pipe(Effect.orDie);
+    const rows = yield* sql.unsafe(`SELECT COUNT(*) AS n FROM ${table}`).pipe(Effect.orDie);
     const first = rows[0];
-    return typeof first === "object" && first !== null && "n" in first
-      ? Number(first.n)
-      : -1;
+    return typeof first === "object" && first !== null && "n" in first ? Number(first.n) : -1;
   });
 
 /** A plain number drawn per run, so two runs against one database never share it (and never a hashed text key). */
 const LATCH_KEY = randomInt(1, 2 ** 31);
 
 /** The organization live gate's key: `organization_live:org:<id>` (ADR-EA-041 decision 10), hashed as `SqlStore.atomically` does. */
-const gateKey = (organizationId: string) =>
-  `organization_live:org:${organizationId}`;
+const gateKey = (organizationId: string) => `organization_live:org:${organizationId}`;
 
 /** A signing connection's input for `organizationId`, trusting the fixture IdP. */
 const signingInput = (organizationId: string) => ({
@@ -89,7 +75,7 @@ const world = (suite: string) => {
 describe.skipIf(process.env["AWTHAQ_POSTGRES_URL"] === undefined)(
   "SAML signing key racing organization deletion (real Postgres, phase 14.1 F1a)",
   () => {
-    it.live.fails(
+    it.live(
       "R13 F1a: a signing create parked at its key insert while the organization is deleted leaves no key and no connection",
       () => {
         const { layer, arrange } = world("saml_LiveGate_r13");
@@ -109,9 +95,7 @@ describe.skipIf(process.env["AWTHAQ_POSTGRES_URL"] === undefined)(
               );
               yield* Rendezvous.waitForAdvisoryWaiter(LATCH_KEY);
               const deleting = yield* Effect.forkChild(
-                Effect.exit(
-                  directory.delete(actor, { organizationId: org.id }),
-                ),
+                Effect.exit(directory.delete(actor, { organizationId: org.id })),
               );
               // Before the fix the deletion finds no gate holder and exits; after it, it waits for the gate.
               yield* Effect.raceFirst(
@@ -121,10 +105,7 @@ describe.skipIf(process.env["AWTHAQ_POSTGRES_URL"] === undefined)(
                 Effect.asVoid(Fiber.await(deleting)),
               );
               yield* latch.release;
-              return [
-                yield* Fiber.join(creating),
-                yield* Fiber.join(deleting),
-              ] as const;
+              return [yield* Fiber.join(creating), yield* Fiber.join(deleting)] as const;
             }).pipe(Effect.ensuring(latch.release)),
           );
           assert.deepStrictEqual(
@@ -158,9 +139,7 @@ describe.skipIf(process.env["AWTHAQ_POSTGRES_URL"] === undefined)(
           })(
             Effect.gen(function* () {
               const deleting = yield* Effect.forkChild(
-                Effect.exit(
-                  directory.delete(actor, { organizationId: org.id }),
-                ),
+                Effect.exit(directory.delete(actor, { organizationId: org.id })),
               );
               yield* Rendezvous.waitForAdvisoryWaiter(LATCH_KEY);
               const creating = yield* Effect.forkChild(
@@ -173,10 +152,7 @@ describe.skipIf(process.env["AWTHAQ_POSTGRES_URL"] === undefined)(
                 Effect.asVoid(Fiber.await(creating)),
               );
               yield* latch.release;
-              return [
-                yield* Fiber.join(deleting),
-                yield* Fiber.join(creating),
-              ] as const;
+              return [yield* Fiber.join(deleting), yield* Fiber.join(creating)] as const;
             }).pipe(Effect.ensuring(latch.release)),
           );
           assert.deepStrictEqual(
@@ -198,7 +174,7 @@ describe.skipIf(process.env["AWTHAQ_POSTGRES_URL"] === undefined)(
       { timeout: 30_000 },
     );
 
-    it.live.fails(
+    it.live(
       "R15 F1a D-11: a signing update naming no domain, parked at its key insert while the organization is deleted, leaves no key",
       () => {
         const { layer, arrange } = world("saml_LiveGate_r15");
@@ -217,15 +193,11 @@ describe.skipIf(process.env["AWTHAQ_POSTGRES_URL"] === undefined)(
           })(
             Effect.gen(function* () {
               const updating = yield* Effect.forkChild(
-                Effect.exit(
-                  store.update(connection.id, { authnRequestsSigned: true }),
-                ),
+                Effect.exit(store.update(connection.id, { authnRequestsSigned: true })),
               );
               yield* Rendezvous.waitForAdvisoryWaiter(LATCH_KEY);
               const deleting = yield* Effect.forkChild(
-                Effect.exit(
-                  directory.delete(actor, { organizationId: org.id }),
-                ),
+                Effect.exit(directory.delete(actor, { organizationId: org.id })),
               );
               yield* Effect.raceFirst(
                 Rendezvous.waitForAdvisoryWaiter(gateKey(org.id), {
@@ -234,10 +206,7 @@ describe.skipIf(process.env["AWTHAQ_POSTGRES_URL"] === undefined)(
                 Effect.asVoid(Fiber.await(deleting)),
               );
               yield* latch.release;
-              return [
-                yield* Fiber.join(updating),
-                yield* Fiber.join(deleting),
-              ] as const;
+              return [yield* Fiber.join(updating), yield* Fiber.join(deleting)] as const;
             }).pipe(Effect.ensuring(latch.release)),
           );
           assert.deepStrictEqual(
@@ -254,7 +223,7 @@ describe.skipIf(process.env["AWTHAQ_POSTGRES_URL"] === undefined)(
       { timeout: 30_000 },
     );
 
-    it.live.fails(
+    it.live(
       "R16 D-11: a signing update naming no domain racing a deletion parked at its organization delete is refused, no key",
       () => {
         const { layer, arrange } = world("saml_LiveGate_r16");
@@ -273,15 +242,11 @@ describe.skipIf(process.env["AWTHAQ_POSTGRES_URL"] === undefined)(
           })(
             Effect.gen(function* () {
               const deleting = yield* Effect.forkChild(
-                Effect.exit(
-                  directory.delete(actor, { organizationId: org.id }),
-                ),
+                Effect.exit(directory.delete(actor, { organizationId: org.id })),
               );
               yield* Rendezvous.waitForAdvisoryWaiter(LATCH_KEY);
               const updating = yield* Effect.forkChild(
-                Effect.exit(
-                  store.update(connection.id, { authnRequestsSigned: true }),
-                ),
+                Effect.exit(store.update(connection.id, { authnRequestsSigned: true })),
               );
               // Before the fix the update waits on the connection row the deletion already deleted; after it, at the gate.
               yield* Effect.raceAll([
@@ -292,10 +257,7 @@ describe.skipIf(process.env["AWTHAQ_POSTGRES_URL"] === undefined)(
                 Effect.asVoid(Fiber.await(updating)),
               ]);
               yield* latch.release;
-              return [
-                yield* Fiber.join(deleting),
-                yield* Fiber.join(updating),
-              ] as const;
+              return [yield* Fiber.join(deleting), yield* Fiber.join(updating)] as const;
             }).pipe(Effect.ensuring(latch.release)),
           );
           assert.deepStrictEqual(
@@ -324,7 +286,7 @@ describe.skipIf(process.env["AWTHAQ_POSTGRES_URL"] === undefined)(
 describe.skipIf(process.env["AWTHAQ_POSTGRES_URL"] !== undefined)(
   "SAML signing create is one unit with its key (SQLite, phase 14.1 F1a)",
   () => {
-    it.effect.fails(
+    it.effect(
       "R20 F1a twin: a failing key insert fails the create and leaves no connection and no key",
       () => {
         const { layer, arrange } = world("saml_LiveGate_r20");
@@ -336,9 +298,7 @@ describe.skipIf(process.env["AWTHAQ_POSTGRES_URL"] !== undefined)(
               `CREATE TRIGGER zz141_r20 BEFORE INSERT ON saml_sp_key BEGIN SELECT RAISE(ABORT, 'r20'); END`,
             )
             .pipe(Effect.orDie);
-          const created = yield* Effect.exit(
-            store.create(signingInput(org.id)),
-          ).pipe(
+          const created = yield* Effect.exit(store.create(signingInput(org.id))).pipe(
             Effect.ensuring(Effect.orDie(sql.unsafe(`DROP TRIGGER zz141_r20`))),
           );
           assert.deepStrictEqual(

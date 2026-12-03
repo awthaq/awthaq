@@ -290,7 +290,11 @@ export const layerStore = Layer.effect(
         ...new Set([...mapping.rules.flatMap((rule) => rule.roles), ...mapping.defaultRoles]),
       ];
       const verdict = yield* authority
-        .checkRoleCeiling({ organizationId, roles: conferred, ceiling: mapping.ceiling })
+        .checkRoleCeiling({
+          organizationId,
+          roles: conferred,
+          ceiling: mapping.ceiling,
+        })
         .pipe(
           Effect.catchTag("OrganizationNotFound", () =>
             Effect.fail(invalid("the organization does not exist")),
@@ -385,11 +389,13 @@ export const layerStore = Layer.effect(
                 metadataUrl: input.metadataUrl,
                 roleMapping,
               })
-              .pipe(Effect.map((record) => ({ record, emailDomains }))),
+              .pipe(
+                Effect.tap((record) => ensureSigningKey(record)),
+                Effect.map((record) => ({ record, emailDomains })),
+              ),
           };
         }),
       );
-      yield* ensureSigningKey(created);
       return viewOf(created, emailDomains.toSorted());
     });
 
@@ -459,12 +465,18 @@ export const layerStore = Layer.effect(
               Effect.catchTag("SamlRecordNotFound", () =>
                 Effect.fail(new SamlConnectionNotFound({ id })),
               ),
+              Effect.tap((record) => ensureSigningKey(record)),
               Effect.map((record) => ({ record, viewDomains })),
             );
-          return { connectionId: id, domains: emailDomains, write };
+          // D-11: a signing connection may get a key in this write, so the write takes the live gate even when it names no domain.
+          return {
+            connectionId: id,
+            domains: emailDomains,
+            write,
+            gated: (patch.authnRequestsSigned ?? current.authnRequestsSigned) === true,
+          };
         }),
       );
-      yield* ensureSigningKey(updated);
       return viewOf(updated, viewDomains.toSorted());
     });
 
