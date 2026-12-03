@@ -20,6 +20,7 @@ import * as Effect from "effect/Effect";
 import * as HashMap from "effect/HashMap";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
+import * as Ord from "effect/Order";
 import * as Ref from "effect/Ref";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
@@ -92,6 +93,28 @@ export interface ApiKeyRecordsShape {
 export class ApiKeyRecords extends Context.Service<ApiKeyRecords, ApiKeyRecordsShape>()(
   "awthaq/api-key/records/ApiKeyRecords",
 ) {}
+
+/**
+ * The one order both adapters answer `listByOwner` in: newest first, equal times by id descending (ids are
+ * minted UUIDv7, so their code-unit order is the order on every backend).
+ */
+export const apiKeyOrder: Keyset.Order<ApiKeyRecord> = {
+  keys: [
+    Keyset.key({
+      column: "createdAt",
+      direction: "desc",
+      order: DateTime.Order,
+      row: (record: ApiKeyRecord) => record.createdAt,
+    }),
+    Keyset.key({
+      column: "id",
+      direction: "desc",
+      text: "canonical",
+      order: Ord.String,
+      row: (record: ApiKeyRecord) => record.id,
+    }),
+  ],
+};
 
 // ---- layerMemory ------------------------------------------------------------
 
