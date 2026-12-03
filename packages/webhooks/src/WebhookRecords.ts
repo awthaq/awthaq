@@ -28,6 +28,7 @@
 
 import { type Encryption, Keyset, SqlTransaction } from "@awthaq/ports";
 import {
+  KeysetSql,
   Models as SqlModels,
   SealedColumn,
   SqlStore,
@@ -350,17 +351,6 @@ export const subjectDeliveryOrder: Keyset.Order<DeliveryRecord> = {
   ],
 };
 
-const byCreation = <A extends { readonly createdAt: DateTime.Utc; readonly id: string }>(
-  rows: ReadonlyArray<A>,
-): ReadonlyArray<A> =>
-  [...rows].sort(
-    Keyset.chronological({
-      createdAt: (row: A) => row.createdAt,
-      id: (row) => row.id,
-      direction: "asc",
-    }),
-  );
-
 const millis = DateTime.toEpochMillis;
 
 // ---- layerMemory ------------------------------------------------------------------------
@@ -627,14 +617,20 @@ export const layerMemory: Layer.Layer<
       listEndpoints: Effect.gen(function* () {
         const seen = yield* TenantScoped.visibility();
         const s = yield* Ref.get(state);
-        return byCreation(s.endpoints.filter((row) => seenTenant(row, seen))).map(toRecord);
+        return Keyset.sorted(
+          endpointOrder,
+          s.endpoints.filter((row) => seenTenant(row, seen)).map(toRecord),
+        );
       }),
       listEnabledEndpoints: (grant) =>
         Effect.andThen(
           TenantScoped.visibility(grant),
           Ref.get(state).pipe(
             Effect.map((s) =>
-              byCreation(s.endpoints.filter((row) => Option.isNone(row.disabledAt))).map(toRecord),
+              Keyset.sorted(
+                endpointOrder,
+                s.endpoints.filter((row) => Option.isNone(row.disabledAt)).map(toRecord),
+              ),
             ),
           ),
         ),
@@ -867,7 +863,8 @@ export const layerMemory: Layer.Layer<
           TenantScoped.visibility(grant),
           Ref.get(state).pipe(
             Effect.map((s) =>
-              byCreation(
+              Keyset.sorted(
+                subjectDeliveryOrder,
                 s.deliveries.filter((row) => Option.getOrNull(row.subjectUserId) === userId),
               ),
             ),
@@ -1061,14 +1058,15 @@ export const layerSql: Layer.Layer<
       execute: () =>
         Effect.flatMap(
           endpointScope(),
-          (scope) => sql`SELECT * FROM webhooks_endpoint WHERE ${scope} ORDER BY "createdAt", id`,
+          (scope) =>
+            sql`SELECT * FROM webhooks_endpoint WHERE ${scope} ORDER BY ${KeysetSql.orderBy(endpointOrder)(sql)}`,
         ),
     });
     const enabledEndpoints = SqlSchema.findAll({
       Request: Schema.Struct({}),
       Result: EndpointRow,
       execute: () =>
-        sql`SELECT * FROM webhooks_endpoint WHERE "disabledAt" IS NULL ORDER BY "createdAt", id`,
+        sql`SELECT * FROM webhooks_endpoint WHERE "disabledAt" IS NULL ORDER BY ${KeysetSql.orderBy(endpointOrder)(sql)}`,
     });
     /** The endpoints of one tenant (`NULL` for the platform's), counted under that tenant's endpoint lock. */
     const countForTenant = SqlSchema.findOne({
@@ -1161,7 +1159,7 @@ export const layerSql: Layer.Layer<
       Request: Schema.String,
       Result: DeliveryRow,
       execute: (userId) =>
-        sql`SELECT * FROM webhooks_delivery WHERE "subjectUserId" = ${userId} ORDER BY "createdAt", id`,
+        sql`SELECT * FROM webhooks_delivery WHERE "subjectUserId" = ${userId} ORDER BY ${KeysetSql.orderBy(subjectDeliveryOrder)(sql)}`,
     });
     const redriveOne = SqlSchema.findOneOption({
       Request: Schema.Struct({ id: Schema.String, now: wire.dateTime }),
