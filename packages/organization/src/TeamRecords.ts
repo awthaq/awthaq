@@ -1286,10 +1286,13 @@ export const layerSql = Layer.effect(
           ) {
             return yield* Effect.fail(new TeamRecordLastTeam({ organizationId }));
           }
-          const row = yield* deleteTeamQuery({ organizationId, id });
-          if (Option.isNone(row)) return yield* Effect.fail(teamNotFound(id));
+          // D-14: memberships and closure before the team row, the order member removal, erasure and deletion use (F8).
           yield* sql`DELETE FROM organization_team_membership WHERE "teamId" = ${id}`;
           yield* sql`DELETE FROM organization_team_closure WHERE "descendantId" = ${id} OR "ancestorId" = ${id}`;
+          const row = yield* deleteTeamQuery({ organizationId, id });
+          if (Option.isNone(row)) return yield* Effect.fail(teamNotFound(id));
+          // P9: an add that committed after the first delete held the team row until its commit; this sweep removes its membership.
+          yield* sql`DELETE FROM organization_team_membership WHERE "teamId" = ${id}`;
         }),
       ).pipe(
         Effect.catchTags({

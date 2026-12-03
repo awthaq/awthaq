@@ -589,7 +589,7 @@ describe.skipIf(process.env["AWTHAQ_POSTGRES_URL"] === undefined)(
       { timeout: 30_000 },
     );
 
-    it.live.fails(
+    it.live(
       "R6 F8: teams.remove racing teams.removeMember parked at its member-count update removes both, no deadlock",
       () =>
         Effect.gen(function* () {
@@ -615,7 +615,7 @@ describe.skipIf(process.env["AWTHAQ_POSTGRES_URL"] === undefined)(
       { timeout: 30_000 },
     );
 
-    it.live.fails(
+    it.live(
       "R7 F8: teams.remove racing an organization member remove parked at its team-membership cleanup removes both, no deadlock",
       () =>
         Effect.gen(function* () {
@@ -641,7 +641,7 @@ describe.skipIf(process.env["AWTHAQ_POSTGRES_URL"] === undefined)(
       { timeout: 30_000 },
     );
 
-    it.live.fails(
+    it.live(
       "R8 F8: teams.remove racing the erasure contribution parked at its team-membership cleanup removes both, no deadlock",
       () =>
         Effect.gen(function* () {
