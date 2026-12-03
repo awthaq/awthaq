@@ -51,11 +51,11 @@ Every phase keeps the v1.0 discipline: pins and red tests commit before any `src
 
 ### One declared order per Records listing (C1)
 
-- [ ] **ORD-01**: A Records listing declares its order once (an order-only `Keyset` declaration for unpaged lists); both the memory sort and the SQL `ORDER BY` derive from it, and each string key states whether it is canonical (exact order asserted) or collation-defined (self-consistency asserted)
-- [ ] **ORD-02**: Every listing in the BASE-04 census adopts a declaration or is exempt with a recorded reason; the four unordered Invitation/OrgRole listings get a deterministic order; `WebhookRecords` stops using `localeCompare` and its paging agrees with itself
-- [ ] **ORD-03**: `RecordsContract` fails a list operation with no declared order and runs one generated equal-`createdAt` case per declared listing on memory, SQLite and Postgres; the `RecordOrderPins` files are deleted only in the commit that proves the generated cases assert the same orders
-- [ ] **ORD-04**: Membership `offset` and SCIM `startIndex` stay on the wire with their `ORDER BY` derived from the declaration; cursor wire goldens pass unedited; the plugin template and `docs/plugin-authoring.md` show the declaration
-- [ ] **ORD-05**: BEH-EA-036 is revised to reconcile the `COLLATE "C"` sentence with the lock-out, and the v1.0 open `kid` collation item is closed as accepted (self-consistent)
+- [x] **ORD-01**: A Records listing declares its order once (an order-only `Keyset` declaration for unpaged lists); both the memory sort and the SQL `ORDER BY` derive from it, and each string key states whether it is canonical (exact order asserted) or collation-defined (self-consistency asserted)
+- [x] **ORD-02**: Every listing in the BASE-04 census adopts a declaration or is exempt with a recorded reason; the four unordered Invitation/OrgRole listings get a deterministic order; `WebhookRecords` stops using `localeCompare` and its paging agrees with itself
+- [x] **ORD-03**: `RecordsContract` fails a list operation with no declared order and runs one generated equal-`createdAt` case per declared listing on memory, SQLite and Postgres; the `RecordOrderPins` files are deleted only in the commit that proves the generated cases assert the same orders
+- [x] **ORD-04**: Membership `offset` and SCIM `startIndex` stay on the wire with their `ORDER BY` derived from the declaration; cursor wire goldens pass unedited; the plugin template and `docs/plugin-authoring.md` show the declaration
+- [x] **ORD-05**: BEH-EA-036 is revised to reconcile the `COLLATE "C"` sentence with the lock-out, and the v1.0 open `kid` collation item is closed as accepted (self-consistent)
 
 ### Credentials one-call resolution (C6, last phase, droppable)
 
@@ -129,11 +129,11 @@ Which phases cover which requirements. Updated during roadmap creation.
 | TEN-02 | Phase 12 | Complete |
 | TEN-03 | Phase 12 | Complete |
 | TEN-04 | Phase 12 | Complete |
-| ORD-01 | Phase 13 | Pending |
-| ORD-02 | Phase 13 | Pending |
-| ORD-03 | Phase 13 | Pending |
-| ORD-04 | Phase 13 | Pending |
-| ORD-05 | Phase 13 | Pending |
+| ORD-01 | Phase 13 | Complete |
+| ORD-02 | Phase 13 | Complete |
+| ORD-03 | Phase 13 | Complete |
+| ORD-04 | Phase 13 | Complete |
+| ORD-05 | Phase 13 | Complete |
 | RES-01 | Phase 14 | Pending |
 | RES-02 | Phase 14 | Pending |
 | RES-03 | Phase 14 | Pending |
