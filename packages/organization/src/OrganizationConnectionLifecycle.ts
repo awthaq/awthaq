@@ -90,6 +90,11 @@ export interface PreparedUpdate<A, E, R> {
   readonly connectionId: string;
   readonly domains: ReadonlyArray<string> | undefined;
   readonly write: Effect.Effect<A, E, R>;
+  /**
+   * `true`: the write creates an organization-owned row, so it runs under the live gate even when no domain is
+   * named; no claim is made.
+   */
+  readonly gated?: boolean | undefined;
 }
 
 /** A write the protocol has validated that names no email domain: nothing to claim, so only the gate and the write. */
@@ -99,7 +104,8 @@ export interface PreparedRefresh<A, E, R> {
 
 const GONE = "the organization does not exist";
 
-const DOMAIN = /^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$/;
+const DOMAIN =
+  /^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$/;
 
 /** The most domains one connection may claim: `claim` runs 3N statements under the organization lock (F-04-02). */
 const MAX_DOMAINS = 50;
@@ -117,7 +123,9 @@ export const normalizeDomains = <Refused, Taken>(
   protocol: ConnectionProtocol<Refused, Taken>,
   domains: ReadonlyArray<string>,
 ): Effect.Effect<ReadonlyArray<string>, Refused> => {
-  const normalized = Array.from(new Set(domains.map((domain) => domain.trim().toLowerCase())));
+  const normalized = Array.from(
+    new Set(domains.map((domain) => domain.trim().toLowerCase())),
+  );
   const bad = normalized.find((domain) => !validDomain(domain));
   if (bad !== undefined) {
     return Effect.fail(protocol.refuse(`"${bad}" is not a valid email domain`));
@@ -131,7 +139,9 @@ export const normalizeDomains = <Refused, Taken>(
  * The domain a mailbox is at: the text after the last `@` (RFC 5321: a quoted local part may contain `@`), trimmed and
  * lower-cased with JS `toLowerCase`, no IDNA mapping. `None` for no hint, no `@`, or nothing after the last `@`.
  */
-export const emailDomainOf = (email: string | undefined): Option.Option<string> => {
+export const emailDomainOf = (
+  email: string | undefined,
+): Option.Option<string> => {
   const at = email?.lastIndexOf("@") ?? -1;
   if (email === undefined || at < 0) return Option.none();
   const domain = email
@@ -162,7 +172,11 @@ export interface OrganizationConnectionLifecycleShape {
     protocol: ConnectionProtocol<Refused, Taken>,
     organizationId: string,
     prepare: Effect.Effect<Prepared<A, E, R>, EP, RP>,
-  ) => Effect.Effect<A, Refused | Taken | E | EP | StoreFailure.StoreUnavailable, R | RP>;
+  ) => Effect.Effect<
+    A,
+    Refused | Taken | E | EP | StoreFailure.StoreUnavailable,
+    R | RP
+  >;
   /**
    * The same checks, then claim and write as one unit under the live gate when the update names domains; the
    * write alone, ungated, otherwise.
@@ -171,7 +185,11 @@ export interface OrganizationConnectionLifecycleShape {
     protocol: ConnectionProtocol<Refused, Taken>,
     organizationId: string,
     prepare: Effect.Effect<PreparedUpdate<A, E, R>, EP, RP>,
-  ) => Effect.Effect<A, Refused | Taken | E | EP | StoreFailure.StoreUnavailable, R | RP>;
+  ) => Effect.Effect<
+    A,
+    Refused | Taken | E | EP | StoreFailure.StoreUnavailable,
+    R | RP
+  >;
   /**
    * The same gate, then the write alone, for a change that names no email domain (a metadata refresh): no claim and
    * no transaction, so no taken-domain error can arise.
@@ -180,7 +198,11 @@ export interface OrganizationConnectionLifecycleShape {
     protocol: ConnectionProtocol<Refused, unknown>,
     organizationId: string,
     prepare: Effect.Effect<PreparedRefresh<A, E, R>, EP, RP>,
-  ) => Effect.Effect<A, Refused | E | EP | StoreFailure.StoreUnavailable, R | RP>;
+  ) => Effect.Effect<
+    A,
+    Refused | E | EP | StoreFailure.StoreUnavailable,
+    R | RP
+  >;
   /**
    * No gate: a suspended organization's connection can be removed. Reads the connection's domains, then releases the
    * claims and runs `write` as one unit, restoring the domains it read when the unit fails.
@@ -215,8 +237,9 @@ export class OrganizationConnectionLifecycle extends Context.Service<
       const routes: OrganizationConnectionLifecycleShape["routes"] = (domain) =>
         claims.routes(routeGrant, domain);
 
-      const domainsOf: OrganizationConnectionLifecycleShape["domainsOf"] = (connectionId) =>
-        claims.domainsOf(domainsGrant, connectionId);
+      const domainsOf: OrganizationConnectionLifecycleShape["domainsOf"] = (
+        connectionId,
+      ) => claims.domainsOf(domainsGrant, connectionId);
 
       /** `Some` when the organization exists and is not suspended; both other cases are one refusal. */
       const requireActive = <Refused, Taken>(
@@ -240,10 +263,17 @@ export class OrganizationConnectionLifecycle extends Context.Service<
         domains: ReadonlyArray<string>,
       ) =>
         claims
-          .claim({ organizationId, protocol: protocol.protocol, connectionId, domains })
+          .claim({
+            organizationId,
+            protocol: protocol.protocol,
+            connectionId,
+            domains,
+          })
           .pipe(
             Effect.mapError((error) =>
-              error instanceof DomainClaims.DomainClaimTaken ? protocol.taken(error.domain) : error,
+              error instanceof DomainClaims.DomainClaimTaken
+                ? protocol.taken(error.domain)
+                : error,
             ),
           );
 
@@ -275,18 +305,25 @@ export class OrganizationConnectionLifecycle extends Context.Service<
         organizationId: string,
         connectionId: string,
         body: Effect.Effect<A, E, R>,
-        restore: Effect.Effect<void, DomainClaims.DomainClaimTaken | StoreFailure.StoreUnavailable>,
+        restore: Effect.Effect<
+          void,
+          DomainClaims.DomainClaimTaken | StoreFailure.StoreUnavailable
+        >,
       ) =>
         body.pipe(
           Effect.onError((cause) => {
             const failure = Cause.findErrorOption(cause);
             if (Option.isSome(failure)) {
-              if (failure.value instanceof StoreFailure.StoreUnavailable) return Effect.void;
+              if (failure.value instanceof StoreFailure.StoreUnavailable)
+                return Effect.void;
               if (protocol.isGone(failure.value)) {
-                return Effect.ignoreCause(claims.release(organizationId, connectionId), {
-                  log: "Warn",
-                  message: `${label}: releasing the claims of a removed connection failed`,
-                });
+                return Effect.ignoreCause(
+                  claims.release(organizationId, connectionId),
+                  {
+                    log: "Warn",
+                    message: `${label}: releasing the claims of a removed connection failed`,
+                  },
+                );
               }
             }
             return Effect.ignoreCause(restore, {
@@ -312,14 +349,21 @@ export class OrganizationConnectionLifecycle extends Context.Service<
               protocol,
               organizationId,
               connectionId,
-              Effect.andThen(claim(protocol, organizationId, connectionId, domains), write),
+              Effect.andThen(
+                claim(protocol, organizationId, connectionId, domains),
+                write,
+              ),
               claims.release(organizationId, connectionId),
             ),
           ).pipe(
-            Effect.catchTag("OrganizationLiveGate/Gone", () => Effect.fail(protocol.refuse(GONE))),
+            Effect.catchTag("OrganizationLiveGate/Gone", () =>
+              Effect.fail(protocol.refuse(GONE)),
+            ),
             Effect.catchTag(
               "SqlError",
-              StoreFailure.storeUnavailable("OrganizationConnectionLifecycle.create"),
+              StoreFailure.storeUnavailable(
+                "OrganizationConnectionLifecycle.create",
+              ),
             ),
           );
         });
@@ -341,14 +385,21 @@ export class OrganizationConnectionLifecycle extends Context.Service<
               protocol,
               organizationId,
               connectionId,
-              Effect.andThen(claim(protocol, organizationId, connectionId, domains), write),
+              Effect.andThen(
+                claim(protocol, organizationId, connectionId, domains),
+                write,
+              ),
               reclaim(protocol, organizationId, connectionId, before),
             ),
           ).pipe(
-            Effect.catchTag("OrganizationLiveGate/Gone", () => Effect.fail(protocol.refuse(GONE))),
+            Effect.catchTag("OrganizationLiveGate/Gone", () =>
+              Effect.fail(protocol.refuse(GONE)),
+            ),
             Effect.catchTag(
               "SqlError",
-              StoreFailure.storeUnavailable("OrganizationConnectionLifecycle.update"),
+              StoreFailure.storeUnavailable(
+                "OrganizationConnectionLifecycle.update",
+              ),
             ),
           );
         });
@@ -379,14 +430,19 @@ export class OrganizationConnectionLifecycle extends Context.Service<
                 protocol,
                 organizationId,
                 connectionId,
-                Effect.andThen(claims.release(organizationId, connectionId), write),
+                Effect.andThen(
+                  claims.release(organizationId, connectionId),
+                  write,
+                ),
                 reclaim(protocol, organizationId, connectionId, before),
               ),
             )
             .pipe(
               Effect.catchTag(
                 "SqlError",
-                StoreFailure.storeUnavailable("OrganizationConnectionLifecycle.remove"),
+                StoreFailure.storeUnavailable(
+                  "OrganizationConnectionLifecycle.remove",
+                ),
               ),
             );
         });
