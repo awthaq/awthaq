@@ -84,50 +84,59 @@ export const roleAssignments = RecordsContract.suite(RoleAssignments.RoleAssignm
       ],
     },
     roleNames: {
-      read: [
-        {
-          name: "a user's role names; empty for a user with none",
-          run: Effect.gen(function* () {
-            const store = yield* RoleAssignments.RoleAssignments;
-            assert.deepStrictEqual(yield* store.roleNames(userA), []);
-            yield* store.add(userA, "owner");
-            yield* store.add(userA, "editor");
-            yield* store.add(userB, "viewer");
-            assert.deepStrictEqual(sorted(yield* store.roleNames(userA)), ["editor", "owner"]);
-          }),
-        },
-      ],
+      list: {
+        unordered: "set read: consumers use the answer as a set",
+        cases: [
+          {
+            name: "a user's role names; empty for a user with none",
+            run: Effect.gen(function* () {
+              const store = yield* RoleAssignments.RoleAssignments;
+              assert.deepStrictEqual(yield* store.roleNames(userA), []);
+              yield* store.add(userA, "owner");
+              yield* store.add(userA, "editor");
+              yield* store.add(userB, "viewer");
+              assert.deepStrictEqual(sorted(yield* store.roleNames(userA)), ["editor", "owner"]);
+            }),
+          },
+        ],
+      },
     },
     holders: {
-      read: [
-        {
-          name: "ECS-006: exactly the users holding the role",
-          run: Effect.gen(function* () {
-            const store = yield* RoleAssignments.RoleAssignments;
-            yield* store.add(userA, "owner");
-            yield* store.add(userB, "editor");
-            assert.deepStrictEqual(yield* store.holders("owner"), [userA]);
-            assert.deepStrictEqual(yield* store.holders("nobody"), []);
-          }),
-        },
-      ],
+      list: {
+        unordered: "set read: consumers use the answer as a set",
+        cases: [
+          {
+            name: "ECS-006: exactly the users holding the role",
+            run: Effect.gen(function* () {
+              const store = yield* RoleAssignments.RoleAssignments;
+              yield* store.add(userA, "owner");
+              yield* store.add(userB, "editor");
+              assert.deepStrictEqual(yield* store.holders("owner"), [userA]);
+              assert.deepStrictEqual(yield* store.holders("nobody"), []);
+            }),
+          },
+        ],
+      },
     },
     outside: {
-      read: [
-        {
-          name: "RRM-003: the assignments whose role is not in the catalog; every one for an empty catalog",
-          run: Effect.gen(function* () {
-            const store = yield* RoleAssignments.RoleAssignments;
-            yield* store.add(userA, "owner");
-            yield* store.add(userA, "renamed-away");
-            yield* store.add(userB, "editor");
-            assert.deepStrictEqual(yield* store.outside(["owner", "editor"]), [
-              { userId: userA, roleName: "renamed-away" },
-            ]);
-            assert.strictEqual((yield* store.outside([])).length, 3);
-          }),
-        },
-      ],
+      list: {
+        unordered: "set read: consumers use the answer as a set",
+        cases: [
+          {
+            name: "RRM-003: the assignments whose role is not in the catalog; every one for an empty catalog",
+            run: Effect.gen(function* () {
+              const store = yield* RoleAssignments.RoleAssignments;
+              yield* store.add(userA, "owner");
+              yield* store.add(userA, "renamed-away");
+              yield* store.add(userB, "editor");
+              assert.deepStrictEqual(yield* store.outside(["owner", "editor"]), [
+                { userId: userA, roleName: "renamed-away" },
+              ]);
+              assert.strictEqual((yield* store.outside([])).length, 3);
+            }),
+          },
+        ],
+      },
     },
   },
   sql: [

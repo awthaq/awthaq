@@ -394,67 +394,75 @@ export const domainClaims = RecordsContract.suite(DomainClaims.DomainClaims, {
       ],
     },
     routes: {
-      read: [
-        {
-          name: "an unclaimed domain routes nowhere",
-          run: Effect.gen(function* () {
-            const claims = yield* DomainClaims.DomainClaims;
-            yield* claim("org-1", "c1", ["acme.example"]);
-            assert.deepStrictEqual(yield* claims.routes(grant, "none.example"), []);
-          }),
-        },
-        {
-          name: "a domain routed over both protocols answers one route per protocol, oauth before saml, whatever the ambient tenant",
-          run: Effect.gen(function* () {
-            const claims = yield* DomainClaims.DomainClaims;
-            yield* claim("org-1", "c2", ["acme.example"], "saml");
-            yield* claim("org-1", "c1", ["acme.example"], "oauth");
-            assert.deepStrictEqual(yield* claims.routes(grant, "acme.example"), [
-              { connectionId: "c1", organizationId: "org-1", protocol: "oauth" },
-              { connectionId: "c2", organizationId: "org-1", protocol: "saml" },
-            ]);
-          }),
-        },
-        {
-          name: "releasing one protocol's connection leaves the other's route",
-          run: Effect.gen(function* () {
-            const claims = yield* DomainClaims.DomainClaims;
-            yield* claim("org-1", "c1", ["acme.example"], "oauth");
-            yield* claim("org-1", "c2", ["acme.example"], "saml");
-            yield* claims.release("org-1", "c2");
-            assert.deepStrictEqual(yield* claims.routes(grant, "acme.example"), [
-              { connectionId: "c1", organizationId: "org-1", protocol: "oauth" },
-            ]);
-          }),
-        },
-      ],
+      list: {
+        unordered:
+          "sorted in code on both adapters (Phase 10), never by SQL ORDER BY, because Postgres collation is not code-unit order (BASE-06)",
+        cases: [
+          {
+            name: "an unclaimed domain routes nowhere",
+            run: Effect.gen(function* () {
+              const claims = yield* DomainClaims.DomainClaims;
+              yield* claim("org-1", "c1", ["acme.example"]);
+              assert.deepStrictEqual(yield* claims.routes(grant, "none.example"), []);
+            }),
+          },
+          {
+            name: "a domain routed over both protocols answers one route per protocol, oauth before saml, whatever the ambient tenant",
+            run: Effect.gen(function* () {
+              const claims = yield* DomainClaims.DomainClaims;
+              yield* claim("org-1", "c2", ["acme.example"], "saml");
+              yield* claim("org-1", "c1", ["acme.example"], "oauth");
+              assert.deepStrictEqual(yield* claims.routes(grant, "acme.example"), [
+                { connectionId: "c1", organizationId: "org-1", protocol: "oauth" },
+                { connectionId: "c2", organizationId: "org-1", protocol: "saml" },
+              ]);
+            }),
+          },
+          {
+            name: "releasing one protocol's connection leaves the other's route",
+            run: Effect.gen(function* () {
+              const claims = yield* DomainClaims.DomainClaims;
+              yield* claim("org-1", "c1", ["acme.example"], "oauth");
+              yield* claim("org-1", "c2", ["acme.example"], "saml");
+              yield* claims.release("org-1", "c2");
+              assert.deepStrictEqual(yield* claims.routes(grant, "acme.example"), [
+                { connectionId: "c1", organizationId: "org-1", protocol: "oauth" },
+              ]);
+            }),
+          },
+        ],
+      },
     },
     domainsOf: {
-      read: [
-        {
-          name: "a connection's domains, ascending in code-unit order on every adapter",
-          run: Effect.gen(function* () {
-            const claims = yield* DomainClaims.DomainClaims;
-            yield* claim("org-1", "c1", ["acme2.example", "acme-corp.example", "b.example"]);
-            // Postgres `en_US.utf8` collation would put `acme2` before `acme-corp` (BASE-06): the answer is sorted in JS.
-            assert.deepStrictEqual(yield* claims.domainsOf(grant, "c1"), [
-              "acme-corp.example",
-              "acme2.example",
-              "b.example",
-            ]);
-          }),
-        },
-        {
-          name: "an unknown connection and a released one have none",
-          run: Effect.gen(function* () {
-            const claims = yield* DomainClaims.DomainClaims;
-            yield* claim("org-1", "c1", ["a.example"]);
-            assert.deepStrictEqual(yield* claims.domainsOf(grant, "unknown"), []);
-            yield* claims.release("org-1", "c1");
-            assert.deepStrictEqual(yield* claims.domainsOf(grant, "c1"), []);
-          }),
-        },
-      ],
+      list: {
+        unordered:
+          "sorted in code on both adapters (Phase 10), never by SQL ORDER BY, because Postgres collation is not code-unit order (BASE-06)",
+        cases: [
+          {
+            name: "a connection's domains, ascending in code-unit order on every adapter",
+            run: Effect.gen(function* () {
+              const claims = yield* DomainClaims.DomainClaims;
+              yield* claim("org-1", "c1", ["acme2.example", "acme-corp.example", "b.example"]);
+              // Postgres `en_US.utf8` collation would put `acme2` before `acme-corp` (BASE-06): the answer is sorted in JS.
+              assert.deepStrictEqual(yield* claims.domainsOf(grant, "c1"), [
+                "acme-corp.example",
+                "acme2.example",
+                "b.example",
+              ]);
+            }),
+          },
+          {
+            name: "an unknown connection and a released one have none",
+            run: Effect.gen(function* () {
+              const claims = yield* DomainClaims.DomainClaims;
+              yield* claim("org-1", "c1", ["a.example"]);
+              assert.deepStrictEqual(yield* claims.domainsOf(grant, "unknown"), []);
+              yield* claims.release("org-1", "c1");
+              assert.deepStrictEqual(yield* claims.domainsOf(grant, "c1"), []);
+            }),
+          },
+        ],
+      },
     },
     releaseAllForOrganization: {
       write: [
