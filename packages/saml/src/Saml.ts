@@ -399,8 +399,8 @@ const samlMigrations: Migrations.Migrations = [
             const left = [a.domain, a.connectionId, a.what];
             const right = [b.domain, b.connectionId, b.what];
             for (const [i, part] of left.entries()) {
-              const other = right[i] as string;
-              if (part !== other) return part < other ? -1 : 1;
+              const other = right[i];
+              if (other !== undefined && part !== other) return part < other ? -1 : 1;
             }
             return 0;
           })
