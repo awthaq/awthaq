@@ -76,7 +76,7 @@ const arrangeInvitations = (
     const later = yield* create(3, true);
     yield* create(4, false);
     return {
-      groups: [[tiedFirst.id, tiedSecond.id], [later.id]],
+      groups: [[tiedFirst.id, tiedSecond.id], [later.id]] as const,
       listed: Effect.map(list(records), (rows) => rows.map((row) => row.id)),
     };
   });

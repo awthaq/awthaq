@@ -284,9 +284,9 @@ export const membershipRecords = RecordsContract.suite(MembershipRecords.Members
         order: MembershipRecords.membershipOrder,
         arrange: Effect.gen(function* () {
           const records = yield* MembershipRecords.MembershipRecords;
-          const tied = yield* Effect.forEach(["t1", "t2", "t3"], (id) =>
-            records.create({ userId: Users.UserId(id), organizationId: orgId, role: ["member"] }),
-          );
+          const tie = (id: string) =>
+            records.create({ userId: Users.UserId(id), organizationId: orgId, role: ["member"] });
+          const [t1, t2, t3] = yield* Effect.all([tie("t1"), tie("t2"), tie("t3")]);
           yield* TestClock.adjust(Duration.millis(1));
           const later = yield* records.create({
             userId: Users.UserId("t4"),
@@ -299,7 +299,7 @@ export const membershipRecords = RecordsContract.suite(MembershipRecords.Members
             role: ["member"],
           });
           return {
-            groups: [tied.map((row) => row.id), [later.id]],
+            groups: [[t1.id, t2.id, t3.id], [later.id]],
             listed: Effect.map(records.listByOrganization(orgId), (rows) =>
               rows.map((row) => row.id),
             ),
