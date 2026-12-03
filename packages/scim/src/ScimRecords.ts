@@ -19,7 +19,7 @@
 //   directory's own key (unique per connection and kind, when present).
 
 import { Keyset, SqlTransaction } from "@awthaq/ports";
-import { Models as SqlModels, StoreFailure, TenantScoped } from "@awthaq/sql";
+import { KeysetSql, Models as SqlModels, StoreFailure, TenantScoped } from "@awthaq/sql";
 import * as Context from "effect/Context";
 import * as Data from "effect/Data";
 import * as DateTime from "effect/DateTime";
@@ -229,18 +229,6 @@ export const resourceLinkOrder: Keyset.Order<ResourceLink> = {
   ],
 };
 
-const byCreation = <A extends { readonly createdAt: DateTime.Utc }>(
-  rows: ReadonlyArray<A>,
-  tieBreak: (row: A) => string,
-): ReadonlyArray<A> =>
-  [...rows].sort(
-    Keyset.chronological({
-      createdAt: (row: A) => row.createdAt,
-      id: tieBreak,
-      direction: "asc",
-    }),
-  );
-
 // ---- layerMemory ------------------------------------------------------------------------
 
 interface State {
@@ -286,11 +274,11 @@ export const layerMemory = Layer.effect(
     const listConnections: ScimRecordsShape["listConnections"] = (organizationId) =>
       Ref.get(state).pipe(
         Effect.map((s) =>
-          byCreation(
+          Keyset.sorted(
+            connectionOrder,
             Array.from(HashMap.values(s.connections)).filter(
               (row) => row.organizationId === organizationId,
             ),
-            (row) => row.id,
           ),
         ),
       );
@@ -448,9 +436,9 @@ export const layerMemory = Layer.effect(
     const list: ScimRecordsShape["list"] = (connectionId, kind, page) =>
       Ref.get(state).pipe(
         Effect.map((s) => {
-          const all = byCreation(
+          const all = Keyset.sorted(
+            linkOrder,
             s.links.filter((row) => row.connectionId === connectionId && row.kind === kind),
-            (row) => row.resourceId,
           );
           return { items: all.slice(page.offset, page.offset + page.limit), total: all.length };
         }),
@@ -506,9 +494,9 @@ export const layerMemory = Layer.effect(
     const linksOfResource: ScimRecordsShape["linksOfResource"] = (_grant, kind, resourceId) =>
       Ref.get(state).pipe(
         Effect.map((s) =>
-          byCreation(
+          Keyset.sorted(
+            resourceLinkOrder,
             s.links.filter((row) => row.kind === kind && row.resourceId === resourceId),
-            (row) => row.connectionId,
           ),
         ),
       );
@@ -607,7 +595,7 @@ export const layerSql = Layer.effect(
       Request: Schema.String,
       Result: ConnectionRow,
       execute: (organizationId) =>
-        sql`SELECT * FROM scim_connection WHERE "organizationId" = ${organizationId} ORDER BY "createdAt", id`,
+        sql`SELECT * FROM scim_connection WHERE "organizationId" = ${organizationId} ORDER BY ${KeysetSql.orderBy(connectionOrder)(sql)}`,
     });
     const revoke = SqlSchema.findOneOption({
       Request: Schema.Struct({
@@ -665,7 +653,7 @@ export const layerSql = Layer.effect(
       Result: ResourceRow,
       execute: (r) => sql`
           SELECT * FROM scim_resource WHERE "scimConnectionId" = ${r.connectionId} AND kind = ${r.kind}
-          ORDER BY "createdAt", "resourceId" LIMIT ${r.limit} OFFSET ${r.offset}
+          ORDER BY ${KeysetSql.orderBy(linkOrder)(sql)} LIMIT ${r.limit} OFFSET ${r.offset}
         `,
     });
     const linksOfResourceQuery = SqlSchema.findAll({
@@ -675,7 +663,7 @@ export const layerSql = Layer.effect(
       }),
       Result: ResourceRow,
       execute: (r) =>
-        sql`SELECT * FROM scim_resource WHERE kind = ${r.kind} AND "resourceId" = ${r.resourceId} ORDER BY "createdAt", "scimConnectionId"`,
+        sql`SELECT * FROM scim_resource WHERE kind = ${r.kind} AND "resourceId" = ${r.resourceId} ORDER BY ${KeysetSql.orderBy(resourceLinkOrder)(sql)}`,
     });
     const countLinks = SqlSchema.findOne({
       Request: Schema.Struct({
