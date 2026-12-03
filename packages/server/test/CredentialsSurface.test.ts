@@ -68,6 +68,7 @@ export type ResolvedShape = Expect<
         readonly carrier: SessionCarrier;
         readonly principal: Api.UserPrincipal;
         readonly session: Sessions.SessionView;
+        readonly rotation: Option.Option<Rotation>;
       }
     | {
         readonly _tag: "Claimed";

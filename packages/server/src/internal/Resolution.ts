@@ -39,13 +39,17 @@ export interface Scope {
   ) => Effect.Effect<Option.Option<Api.Principal>, Api.Unauthenticated | Api.StoreUnavailable>;
 }
 
-/** What a request resolved to. `Session` carries the row the web adapter needs; `Claimed` has none (no rotation). */
+/**
+ * What a request resolved to. `Session` carries the row the web adapter needs and the rotation settle delivered for
+ * this resolution (`None` when nothing rotated or the session was already settled on the scope); `Claimed` has none.
+ */
 export type Resolved<P extends Api.Principal> =
   | {
       readonly _tag: "Session";
       readonly carrier: SessionCarrier;
       readonly principal: P;
       readonly session: Sessions.SessionView;
+      readonly rotation: Option.Option<Rotation>;
     }
   | { readonly _tag: "Claimed"; readonly carrier: ClaimCarrier; readonly principal: P };
 
@@ -244,16 +248,16 @@ export const make = Effect.gen(function* () {
       if (!admission.admits(principal)) return yield* Effect.fail(new Api.Unauthenticated());
       yield* annotatePrincipal(principal);
       if (resolved._tag === "Session") {
-        yield* settle(scope, resolved.carrier, resolved.session, resolved.rotated);
+        const rotation = yield* settle(scope, resolved.carrier, resolved.session, resolved.rotated);
+        return {
+          _tag: "Session",
+          carrier: resolved.carrier,
+          principal,
+          session: resolved.session,
+          rotation,
+        } as const;
       }
-      return resolved._tag === "Session"
-        ? ({
-            _tag: "Session",
-            carrier: resolved.carrier,
-            principal,
-            session: resolved.session,
-          } as const)
-        : ({ _tag: "Claimed", carrier: resolved.carrier, principal } as const);
+      return { _tag: "Claimed", carrier: resolved.carrier, principal } as const;
     }).pipe(
       Effect.tapError((error) =>
         Predicate.isTagged(error, "StoreUnavailable")
