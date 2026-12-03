@@ -22,10 +22,10 @@ progress:
 
 ## Project Reference
 
-See: .planning/PROJECT.md (updated 2026-12-02)
+See: .planning/PROJECT.md (updated 2026-12-03)
 
 **Core value:** Composition is checked by the compiler: a missing plugin, port or duplicate slot is a compile error, not a runtime surprise.
-**Current focus:** Phase 13 — One declared order per Records listing
+**Current focus:** Phase 14 — Credentials one-call resolution (droppable)
 
 ## Current Position
 
@@ -148,7 +148,7 @@ Recent decisions affecting current work:
 - [Phase 10]: 10-08: spec Effective Date moves with Revision and Change History; BEH-EA-318 race list reads update, refresh, remove, saveSession
 - [Phase 10]: correction to the 10-06 note: the shipped `create_organization_domain_claim` backfill has no JOIN, so a real upgrade gives an orphan OIDC domain row a claim and the OIDC drop refuses it (`claim whose connection is gone`, operator remedy in the message and changeset); SAML orphan rows never get a claim and are discarded with the table. Nothing is deleted automatically
 - [Phase 10]: code review: Sso's OIDC email leg goes through `oidc.discover` (a dangling claim routes nowhere, as SAML), updates read `domainsOf` before the write; deferred `SamlRecords.refresh` removal (public API) and a batched `domainsOf` for `list`
-- [Phase 10]: work is on branch `gsd/phase-10` (user's choice 2026-12-02: phase branches, the user merges to `main`); Phase 11 stacks on it as `gsd/phase-11` until `gsd/phase-10` is merged; Phase 12 stacks on `gsd/phase-11`; Phase 13 stacks on `gsd/phase-12` (merge order 10, 11, 12, 13)
+- [Phase 10]: work is on branch `gsd/phase-10` (user's choice 2026-12-02: phase branches, the user merges to `main`); Phase 11 stacks on it as `gsd/phase-11` until `gsd/phase-10` is merged; Phase 12 stacks on `gsd/phase-11`; Phase 13 stacks on `gsd/phase-12`; Phase 14 stacks on `gsd/phase-13` (merge order 10, 11, 12, 13, 14)
 - [Phase 11]: 11-01: race harness lives once in @awthaq/test Rendezvous; per-kind Kind scenarios shared by hook-gap and interleaving cases; held cases flip in the gate commits
 - [Phase 11]: 11-02: the live-gate lock key organization_live:org:<id> is built only in OrganizationRecords; OrganizationLiveGate depends on OrganizationRecords only (no layer cycle with the directory)
 - [Phase 11]: 11-02: gone and suspended organizations give one OrganizationGone (tag OrganizationLiveGate/Gone); lock/transaction SqlError passes through, the liveness read's outage is the records' StoreUnavailable
@@ -183,6 +183,7 @@ Recent decisions affecting current work:
 - [Phase 13]: 13-10: RecordsContract refuses read for any operation that returns rows (VerdictFor); Keyset.chronological removed; the four RecordOrderPins files deleted after pin-map --run and five mutations
 - [Phase 13]: 13-11: BEH-EA-036 rev 1.16 lists every adopted order; the kid follow-up is closed as accepted (self-consistent) with 13-08's observed per-backend order; COLLATE C stays unused
 - [Phase 13]: 13-12: the close gates ran twice; the first pass stopped on a knip unused export (Listings.ts entryId) that the plan's filter could not see, fixed outside the plan (42673bfb) plus a whitespace follow-up (1af30cb4); knip check now matches ^Unused and paths anywhere in the line
+- [Phase 13]: code review 3 iterations, 0 critical / 0 warning at close: the generated `list` case refuses an arrangement an id-only or name-only order would pass (canonical and collation keys, both directions), minted-id suites create the later group first then rewind the TestClock, and each `pages` walk is bounded at 3 s; verification 5/5, full Postgres 7074 / BDD 1588 at close
 
 ### Pending Todos
 
@@ -195,7 +196,7 @@ None yet.
 - [Phase 11 follow-up]: F1 (`saml_sp_key`, `saml_session`, `organization_active_context` ungated), F2/F5 (deadlock candidates: `removeTeam`, erasure order vs deletion) and F3 (`moveTeam` closure race) recorded in `11-CENSUS.md`, not fixed; deferred review IN-02 (10/50 ms offsets in `SqlStore.test.ts` overlap cases)
 - [Phase 11]: `11-census-check.sh` matches lock sites by line number: an edit above a lock site needs the census cites re-pointed (happened once after the review fixes)
 - [Phase 12 follow-up]: `enableRls` is not atomic on a bad plugin identifier; a plugin table named like a core table replaces core's policy (matrix case 39); unifying the two Derived-parent rules is a coverage-changing decision for a later phase
-- [Phase 13]: ORD-02 covers 9 unordered listings (not 4); `WebhookRecords.ts` `localeCompare` (:560, :800) and the `kid` tie-break in `SigningKeyRecords.findCurrent` are flagged
+- [Phase 13 follow-up]: on the 12 ascending listings whose ids are minted by `uuidV7` in insertion order, the generated case cannot invert a tie by id, so an adapter that dropped only the id tie-break there would pass (a missing ORDER BY or an id-only order is caught); review IN-01 (collation-last rule enforced only by `orderCase`), IN-02 (`describe` → `describeOrder`), IN-03 (collation guard after the first read) deferred
 - [Phase 14]: RES-01 flips the held `it.fails` case in `packages/web/test/Session.test.ts` (BASE-03); cause is `Effect.option` at `Session.ts:110`
 - [Phase 11-13]: Hosted CI may be unavailable (no git remote); record "CI confirmation open" with the local Debian `postgres:16` run, as Phase 8 did
 - [Known open from v1.0]: worker-keyed schema collisions when two vitest processes share a database, and load-induced timing flakes; new race and recorder tests are flake candidates, assert counts never timing
