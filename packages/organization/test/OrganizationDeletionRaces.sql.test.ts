@@ -399,6 +399,131 @@ describe.skipIf(process.env["AWTHAQ_POSTGRES_URL"] === undefined)(
       },
       { timeout: 30_000 },
     );
+
+    it.live.fails(
+      "R4 P9: roster apply parked at its member-count update while the team is removed answers TeamNotFound, no orphan membership",
+      () => {
+        const { layer, arrange } = world("organization_DeletionRaces_r4");
+        return Effect.gen(function* () {
+          const { members, teams, org } = yield* arrange;
+          const { team } = yield* teams
+            .create(actor, { organizationId: org.id, name: "eng" })
+            .pipe(Effect.orDie);
+          yield* members
+            .add(actor, {
+              organizationId: org.id,
+              userId: MEMBER,
+              role: ["member"],
+              bound: unbounded,
+            })
+            .pipe(Effect.orDie);
+          const latch = yield* Rendezvous.holdAdvisoryLatch(LATCH_KEY);
+          // Installed after the arrangement; the removal never updates `organization_team`, so only the add's count update parks.
+          const [rostered, removed] = yield* Rendezvous.withLatchTrigger({
+            name: "deletion_races_r4",
+            table: "organization_team",
+            event: "UPDATE",
+            key: LATCH_KEY,
+          })(
+            Effect.gen(function* () {
+              const adding = yield* Effect.forkChild(
+                Effect.exit(
+                  teams.applyRoster(actor, {
+                    organizationId: org.id,
+                    teamId: team.id,
+                    add: [MEMBER],
+                    remove: [],
+                    bound: unbounded,
+                  }),
+                ),
+              );
+              // The add has inserted its membership and is parked at the member-count update.
+              yield* Rendezvous.waitForAdvisoryWaiter(LATCH_KEY);
+              const removing = yield* Effect.exit(
+                teams.remove(actor, { organizationId: org.id, teamId: team.id }),
+              );
+              yield* latch.release;
+              return [yield* Fiber.join(adding), removing] as const;
+            }).pipe(Effect.ensuring(latch.release)),
+          );
+          assert.deepStrictEqual(
+            {
+              rostered: outcome(rostered),
+              removed: outcome(removed),
+              teamRows: yield* countRows("organization_team", `"organizationId" = '${org.id}'`),
+              memberRows: yield* countRows(
+                "organization_team_membership",
+                `"teamId" = '${team.id}'`,
+              ),
+            },
+            { rostered: "TeamNotFound", removed: "ok", teamRows: 0, memberRows: 0 },
+          );
+        }).pipe(Effect.provide(layer));
+      },
+      { timeout: 30_000 },
+    );
+
+    it.live.fails(
+      "R5 P9: addMember parked at its member-count update while the team is removed answers TeamNotFound, no orphan membership",
+      () => {
+        const { layer, arrange } = world("organization_DeletionRaces_r5");
+        return Effect.gen(function* () {
+          const { members, teams, org } = yield* arrange;
+          const { team } = yield* teams
+            .create(actor, { organizationId: org.id, name: "eng" })
+            .pipe(Effect.orDie);
+          yield* members
+            .add(actor, {
+              organizationId: org.id,
+              userId: MEMBER,
+              role: ["member"],
+              bound: unbounded,
+            })
+            .pipe(Effect.orDie);
+          const latch = yield* Rendezvous.holdAdvisoryLatch(LATCH_KEY);
+          // Installed after the arrangement; the removal never updates `organization_team`, so only the add's count update parks.
+          const [added, removed] = yield* Rendezvous.withLatchTrigger({
+            name: "deletion_races_r5",
+            table: "organization_team",
+            event: "UPDATE",
+            key: LATCH_KEY,
+          })(
+            Effect.gen(function* () {
+              const adding = yield* Effect.forkChild(
+                Effect.exit(
+                  teams.addMember(actor, {
+                    organizationId: org.id,
+                    teamId: team.id,
+                    userId: MEMBER,
+                    bound: unbounded,
+                  }),
+                ),
+              );
+              // The add has inserted its membership and is parked at the member-count update.
+              yield* Rendezvous.waitForAdvisoryWaiter(LATCH_KEY);
+              const removing = yield* Effect.exit(
+                teams.remove(actor, { organizationId: org.id, teamId: team.id }),
+              );
+              yield* latch.release;
+              return [yield* Fiber.join(adding), removing] as const;
+            }).pipe(Effect.ensuring(latch.release)),
+          );
+          assert.deepStrictEqual(
+            {
+              added: outcome(added),
+              removed: outcome(removed),
+              teamRows: yield* countRows("organization_team", `"organizationId" = '${org.id}'`),
+              memberRows: yield* countRows(
+                "organization_team_membership",
+                `"teamId" = '${team.id}'`,
+              ),
+            },
+            { added: "TeamNotFound", removed: "ok", teamRows: 0, memberRows: 0 },
+          );
+        }).pipe(Effect.provide(layer));
+      },
+      { timeout: 30_000 },
+    );
   },
 );
 

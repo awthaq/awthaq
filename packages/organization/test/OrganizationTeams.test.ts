@@ -4,7 +4,7 @@
 // without the authorized layer. `Organization.test.ts` keeps only the authorization half.
 import { Auth, HookPoint, Users } from "@awthaq/core";
 import { assert, describe, it } from "@effect/vitest";
-import { Rendezvous, TestAuth, TestSql } from "@awthaq/test";
+import { Rendezvous, TestAuth, TestEvents, TestSql } from "@awthaq/test";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
@@ -1159,6 +1159,282 @@ for (const mode of TestAuth.recordModes) {
             ),
           ),
         );
+      },
+    );
+  });
+}
+
+// Phase 14.1 plan 03 (F6, P9; D-09, D-10, D-12): a concurrent change that lands between the vetoes and the gated unit.
+// Each tap runs the other call once (a test-side tap, no `src` seam), so the interleaving is deterministic on memory and
+// SQLite; the Postgres twin of U3/U4 is R4/R5 in `OrganizationDeletionRaces.sql.test.ts`. Memory keeps ADR-EA-041
+// decision 9 (no rollback), so the membership rows are asserted on SQLite only.
+for (const mode of TestAuth.recordModes) {
+  describe(`OrganizationTeams: a concurrent change during roster apply, add and rename (F6, D-09, D-10, D-12; ${mode} records)`, () => {
+    /** The call a tap runs once, the first time its hook point fires after `run` set it. */
+    const concurrently = () => {
+      let pending: Effect.Effect<unknown, unknown> | undefined;
+      return {
+        run: (next: Effect.Effect<unknown, unknown>) => {
+          pending = next;
+        },
+        tap: <A>(input: A) =>
+          Effect.suspend(() => {
+            const next = pending;
+            pending = undefined;
+            return next === undefined
+              ? Effect.succeed(input)
+              : Effect.as(Effect.orDie(next), input);
+          }),
+      };
+    };
+    const layerWith = (
+      taps: Layer.Layer<
+        never,
+        never,
+        Layer.Success<typeof OrganizationHooks.OrganizationHooksLive>
+      >,
+    ) => {
+      const options = {
+        services: Organization.config({
+          teams: teamsOn({ allowRemovingAllTeams: true }),
+        }),
+        taps,
+      };
+      return mode === "sql"
+        ? TestAuth.layer(built, {
+            ...options,
+            records: "sql",
+            suite: "organization_teams_converge",
+          })
+        : TestAuth.layer(built, options);
+    };
+    const outcomeOf = <A, E extends { readonly _tag: string }>(exit: Exit.Exit<A, E>) =>
+      Exit.isSuccess(exit)
+        ? "ok"
+        : Option.match(Exit.findErrorOption(exit), {
+            onNone: () => "defect",
+            onSome: (error) => error._tag,
+          });
+    /** The roster events published since `recording` opened: what the call wrote, as the bus saw it. */
+    const eventCounts = (recording: TestEvents.Recording) =>
+      Effect.map(recording.events, (events) => ({
+        addedEvents: events.filter((event) => event._tag === "auth.organization.teamMemberAdded")
+          .length,
+        removedEvents: events.filter(
+          (event) => event._tag === "auth.organization.teamMemberRemoved",
+        ).length,
+      }));
+    /** SQLite keeps the rollback; memory does not (decision 9), so the rows are read there only. */
+    const memberRows = Effect.gen(function* () {
+      const sql = yield* Effect.serviceOption(SqlClient.SqlClient);
+      return mode === "sql" && Option.isSome(sql)
+        ? { memberRows: yield* countRows(sql.value, "organization_team_membership") }
+        : {};
+    });
+
+    it.effect.fails(
+      "U1 (D-09): a roster removal of a member a concurrent call just removed is skipped, not a defect",
+      () => {
+        const other = concurrently();
+        return Effect.gen(function* () {
+          const { org, teams } = yield* arrange(["u1"]);
+          const { team } = yield* teams.create(application, {
+            organizationId: org.id,
+            name: "Eng",
+          });
+          const base = { organizationId: org.id, teamId: team.id };
+          yield* teams.addMember(application, {
+            ...base,
+            userId: userId("u1"),
+            bound: unbounded,
+          });
+          const recording = yield* TestEvents.record();
+          other.run(teams.removeMember(application, { ...base, userId: userId("u1") }));
+          const exit = yield* Effect.exit(
+            teams.applyRoster(application, {
+              ...base,
+              add: [],
+              remove: [userId("u1")],
+              bound: unbounded,
+            }),
+          );
+          assert.deepStrictEqual(
+            {
+              outcome: outcomeOf(exit),
+              result: Exit.isSuccess(exit) ? exit.value : undefined,
+              ...(yield* eventCounts(recording)),
+            },
+            {
+              outcome: "ok",
+              result: { added: [], removed: [] },
+              addedEvents: 0,
+              removedEvents: 1,
+            },
+          );
+        }).pipe(Effect.provide(layerWith(OrganizationHooks.BeforeRemoveTeamMember.tap(other.tap))));
+      },
+    );
+
+    it.effect.fails(
+      "U2 (D-09): a roster add of a member a concurrent call just added is skipped, not a defect",
+      () => {
+        const other = concurrently();
+        return Effect.gen(function* () {
+          const { org, teams } = yield* arrange(["u1"]);
+          const { team } = yield* teams.create(application, {
+            organizationId: org.id,
+            name: "Eng",
+          });
+          const base = { organizationId: org.id, teamId: team.id };
+          const recording = yield* TestEvents.record();
+          other.run(
+            teams.addMember(application, {
+              ...base,
+              userId: userId("u1"),
+              bound: unbounded,
+            }),
+          );
+          const exit = yield* Effect.exit(
+            teams.applyRoster(application, {
+              ...base,
+              add: [userId("u1")],
+              remove: [],
+              bound: unbounded,
+            }),
+          );
+          assert.deepStrictEqual(
+            {
+              outcome: outcomeOf(exit),
+              result: Exit.isSuccess(exit) ? exit.value : undefined,
+              ...(yield* eventCounts(recording)),
+            },
+            {
+              outcome: "ok",
+              result: { added: [], removed: [] },
+              addedEvents: 1,
+              removedEvents: 0,
+            },
+          );
+        }).pipe(Effect.provide(layerWith(OrganizationHooks.BeforeAddTeamMember.tap(other.tap))));
+      },
+    );
+
+    it.effect.fails(
+      "U3 (D-09): a roster add while the team is removed answers TeamNotFound and writes nothing",
+      () => {
+        const other = concurrently();
+        return Effect.gen(function* () {
+          const { org, teams } = yield* arrange(["u1"]);
+          const { team } = yield* teams.create(application, {
+            organizationId: org.id,
+            name: "Eng",
+          });
+          const base = { organizationId: org.id, teamId: team.id };
+          const recording = yield* TestEvents.record();
+          other.run(teams.remove(application, base));
+          const exit = yield* Effect.exit(
+            teams.applyRoster(application, {
+              ...base,
+              add: [userId("u1")],
+              remove: [],
+              bound: unbounded,
+            }),
+          );
+          assert.deepStrictEqual(
+            {
+              outcome: outcomeOf(exit),
+              ...(yield* eventCounts(recording)),
+              ...(yield* memberRows),
+            },
+            {
+              outcome: "TeamNotFound",
+              addedEvents: 0,
+              removedEvents: 0,
+              ...(mode === "sql" ? { memberRows: 0 } : {}),
+            },
+          );
+        }).pipe(Effect.provide(layerWith(OrganizationHooks.BeforeAddTeamMember.tap(other.tap))));
+      },
+    );
+
+    it.effect.fails(
+      "U4 (D-12): addMember while the team is removed answers TeamNotFound and writes nothing",
+      () => {
+        const other = concurrently();
+        return Effect.gen(function* () {
+          const { org, teams } = yield* arrange(["u1"]);
+          const { team } = yield* teams.create(application, {
+            organizationId: org.id,
+            name: "Eng",
+          });
+          const base = { organizationId: org.id, teamId: team.id };
+          const recording = yield* TestEvents.record();
+          other.run(teams.remove(application, base));
+          const exit = yield* Effect.exit(
+            teams.addMember(application, {
+              ...base,
+              userId: userId("u1"),
+              bound: unbounded,
+            }),
+          );
+          assert.deepStrictEqual(
+            {
+              outcome: outcomeOf(exit),
+              ...(yield* eventCounts(recording)),
+              ...(yield* memberRows),
+            },
+            {
+              outcome: "TeamNotFound",
+              addedEvents: 0,
+              removedEvents: 0,
+              ...(mode === "sql" ? { memberRows: 0 } : {}),
+            },
+          );
+        }).pipe(Effect.provide(layerWith(OrganizationHooks.BeforeAddTeamMember.tap(other.tap))));
+      },
+    );
+
+    it.effect.fails(
+      "U5 (D-09): rename while the team is removed answers TeamNotFound, not a defect",
+      () => {
+        const other = concurrently();
+        return Effect.gen(function* () {
+          const { org, teams } = yield* arrange();
+          const { team } = yield* teams.create(application, {
+            organizationId: org.id,
+            name: "Eng",
+          });
+          const base = { organizationId: org.id, teamId: team.id };
+          other.run(teams.remove(application, base));
+          const exit = yield* Effect.exit(teams.rename(application, { ...base, name: "New" }));
+          assert.deepStrictEqual({ outcome: outcomeOf(exit) }, { outcome: "TeamNotFound" });
+        }).pipe(Effect.provide(layerWith(OrganizationHooks.BeforeUpdateTeam.tap(other.tap))));
+      },
+    );
+
+    it.effect.fails(
+      "U6 (D-09): a roster rename while the team is removed answers TeamNotFound, not a defect",
+      () => {
+        const other = concurrently();
+        return Effect.gen(function* () {
+          const { org, teams } = yield* arrange();
+          const { team } = yield* teams.create(application, {
+            organizationId: org.id,
+            name: "Eng",
+          });
+          const base = { organizationId: org.id, teamId: team.id };
+          other.run(teams.remove(application, base));
+          const exit = yield* Effect.exit(
+            teams.applyRoster(application, {
+              ...base,
+              add: [],
+              remove: [],
+              name: "New",
+              bound: unbounded,
+            }),
+          );
+          assert.deepStrictEqual({ outcome: outcomeOf(exit) }, { outcome: "TeamNotFound" });
+        }).pipe(Effect.provide(layerWith(OrganizationHooks.BeforeUpdateTeam.tap(other.tap))));
       },
     );
   });
