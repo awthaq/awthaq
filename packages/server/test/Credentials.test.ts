@@ -830,35 +830,32 @@ describe("Credentials: the one user read (RES-03)", () => {
     );
   });
 
-  it.effect(
-    "U3 WithUserFacts, asked: one read shared by the resolver and the caller, emailVerified from the record",
-    () => {
-      const counter = { reads: 0 };
-      const shared = countingUsers(counter);
-      return Effect.gen(function* () {
-        const users = yield* Users.Users;
-        const { user, headers } = yield* seedUser("u3@example.com");
-        const verified = yield* users.verifyEmail(user.id);
-        const credentials = yield* Credentials.make;
-        const { presented, scope } = yield* present(headers);
-        counter.reads = 0;
-        const resolved = yield* credentials.resolve(presented, Credentials.userTier, scope, {
-          user: true,
-        });
-        assert.strictEqual(counter.reads, 1);
-        assert.isTrue(Users.isEmailVerified(verified));
-        assert.strictEqual(resolved.principal.emailVerified, Users.isEmailVerified(verified));
-        assert.deepStrictEqual(userIdOf(resolved), Option.some(user.id));
-      }).pipe(
-        Effect.provideService(Api.AuthRequestContext, Api.AuthRequestContext.noRequest),
-        Effect.provide(
-          layerWithUsers(shared, {
-            resolver: Credentials.PrincipalResolverWithUserFactsLive.pipe(Layer.provide(shared)),
-          }),
-        ),
-      );
-    },
-  );
+  it.effect("U3 WithUserFacts, asked: one read, emailVerified from the record", () => {
+    const counter = { reads: 0 };
+    const shared = countingUsers(counter);
+    return Effect.gen(function* () {
+      const users = yield* Users.Users;
+      const { user, headers } = yield* seedUser("u3@example.com");
+      const verified = yield* users.verifyEmail(user.id);
+      const credentials = yield* Credentials.make;
+      const { presented, scope } = yield* present(headers);
+      counter.reads = 0;
+      const resolved = yield* credentials.resolve(presented, Credentials.userTier, scope, {
+        user: true,
+      });
+      assert.strictEqual(counter.reads, 1);
+      assert.isTrue(Users.isEmailVerified(verified));
+      assert.strictEqual(resolved.principal.emailVerified, Users.isEmailVerified(verified));
+      assert.deepStrictEqual(userIdOf(resolved), Option.some(user.id));
+    }).pipe(
+      Effect.provideService(Api.AuthRequestContext, Api.AuthRequestContext.noRequest),
+      Effect.provide(
+        layerWithUsers(shared, {
+          resolver: Credentials.PrincipalResolverWithUserFactsLive.pipe(Layer.provide(shared)),
+        }),
+      ),
+    );
+  });
 
   it.effect("U4 WithUserFacts, not asked: its own single read, nobody else's", () => {
     const counter = { reads: 0 };
@@ -899,142 +896,130 @@ describe("Credentials: the one user read (RES-03)", () => {
     );
   });
 
-  it.effect(
-    "U6 WithUserFacts, asked, Users down: StoreUnavailable after one read (resolver and engine share it)",
-    () => {
-      const counter = { reads: 0 };
-      const shared = usersDown(counter);
-      return Effect.gen(function* () {
-        const headers = yield* seedOrphan;
-        const credentials = yield* Credentials.make;
-        const { presented, scope } = yield* present(headers);
-        counter.reads = 0;
-        const failure = yield* credentials
-          .resolve(presented, Credentials.userTier, scope, { user: true })
-          .pipe(Effect.flip);
-        assert.strictEqual(failure._tag, "StoreUnavailable");
-        assert.strictEqual(counter.reads, 1);
-      }).pipe(
-        Effect.provideService(Api.AuthRequestContext, Api.AuthRequestContext.noRequest),
-        Effect.provide(
-          layerWithUsers(shared, {
-            resolver: Credentials.PrincipalResolverWithUserFactsLive.pipe(Layer.provide(shared)),
-          }),
-        ),
-      );
-    },
-  );
-
-  it.effect(
-    "U7 asked: the user read and the principal resolution run concurrently (each waits for the other to start)",
-    () => {
-      const resolverStarted = Deferred.makeUnsafe<void>();
-      const readStarted = Deferred.makeUnsafe<void>();
-      const gatedResolver = Layer.succeed(Credentials.PrincipalResolver, {
-        resolve: (session) =>
-          Deferred.succeed(resolverStarted, undefined).pipe(
-            Effect.andThen(Deferred.await(readStarted)),
-            Effect.as(
-              new Api.UserPrincipal({
-                ref: new Api.PrincipalRef({ type: "user", id: session.userId }),
-                sessionId: session.id,
-              }),
-            ),
-          ),
-      });
-      const gatedUsers = Layer.effect(
-        Users.Users,
-        Effect.gen(function* () {
-          const real = yield* Users.Users;
-          return Users.Users.of({
-            ...real,
-            findById: (id) =>
-              Deferred.succeed(readStarted, undefined).pipe(
-                Effect.andThen(Deferred.await(resolverStarted)),
-                Effect.andThen(real.findById(id)),
-              ),
-          });
+  it.effect("U6 WithUserFacts, asked, Users down: StoreUnavailable, one read", () => {
+    const counter = { reads: 0 };
+    const shared = usersDown(counter);
+    return Effect.gen(function* () {
+      const headers = yield* seedOrphan;
+      const credentials = yield* Credentials.make;
+      const { presented, scope } = yield* present(headers);
+      counter.reads = 0;
+      const failure = yield* credentials
+        .resolve(presented, Credentials.userTier, scope, { user: true })
+        .pipe(Effect.flip);
+      assert.strictEqual(failure._tag, "StoreUnavailable");
+      assert.strictEqual(counter.reads, 1);
+    }).pipe(
+      Effect.provideService(Api.AuthRequestContext, Api.AuthRequestContext.noRequest),
+      Effect.provide(
+        layerWithUsers(shared, {
+          resolver: Credentials.PrincipalResolverWithUserFactsLive.pipe(Layer.provide(shared)),
         }),
-      ).pipe(
-        Layer.provide(Users.layer.pipe(Layer.provide(Persistence.memory))),
-        Layer.provide(usersDeps),
-      );
-      return Effect.gen(function* () {
-        const { user, headers } = yield* seedUser("u7@example.com");
-        const credentials = yield* Credentials.make;
-        const { presented, scope } = yield* present(headers);
-        // A real timer, not `Effect.timeout`: the TestClock never advances here, and the session must verify on it.
-        const deadlock = Effect.callback<"deadlock">((resume) => {
-          const timer = setTimeout(() => resume(Effect.succeed("deadlock")), 500);
-          return Effect.sync(() => clearTimeout(timer));
-        });
-        const outcome = yield* Effect.raceFirst(
-          credentials
-            .resolve(presented, Credentials.userTier, scope, { user: true })
-            .pipe(Effect.map(userIdOf)),
-          deadlock,
-        );
-        assert.deepStrictEqual(outcome, Option.some(user.id));
-      }).pipe(
-        Effect.provideService(Api.AuthRequestContext, Api.AuthRequestContext.noRequest),
-        Effect.provide(layerWithUsers(gatedUsers, { resolver: gatedResolver })),
-      );
-    },
-  );
+      ),
+    );
+  });
 
-  it.effect(
-    "U8 asked, a session whose user row is gone: user is None, no failure, one read",
-    () => {
-      const counter = { reads: 0 };
-      return Effect.gen(function* () {
-        const headers = yield* seedOrphan;
-        const credentials = yield* Credentials.make;
-        const { presented, scope } = yield* present(headers);
-        counter.reads = 0;
-        const resolved = yield* credentials.resolve(presented, Credentials.userTier, scope, {
-          user: true,
-        });
-        assert.strictEqual(resolved._tag, "Session");
-        assert.deepStrictEqual(userIdOf(resolved), Option.none());
-        assert.strictEqual(counter.reads, 1);
-      }).pipe(
-        Effect.provideService(Api.AuthRequestContext, Api.AuthRequestContext.noRequest),
-        Effect.provide(layerWithUsers(countingUsers(counter))),
-      );
-    },
-  );
-
-  it.effect(
-    "U9 asked, a rotating session in the cookie, Users down: the rotation is delivered once, then StoreUnavailable",
-    () => {
-      const counter = { reads: 0 };
-      const delivered: Array<Credentials.Rotation> = [];
-      return Effect.gen(function* () {
-        const headers = yield* seedOrphan;
-        yield* TestClock.adjust(Duration.millis(200));
-        const credentials = yield* Credentials.make;
-        const { request, presented } = yield* present(headers);
-        const scope = {
-          ...Credentials.httpScope(request, Api.AuthRequestContext.noRequest),
-          deliver: (rotation: Credentials.Rotation) =>
-            Effect.sync(() => {
-              delivered.push(rotation);
+  it.effect("U7 asked: the user read and the resolver run concurrently", () => {
+    const resolverStarted = Deferred.makeUnsafe<void>();
+    const readStarted = Deferred.makeUnsafe<void>();
+    const gatedResolver = Layer.succeed(Credentials.PrincipalResolver, {
+      resolve: (session) =>
+        Deferred.succeed(resolverStarted, undefined).pipe(
+          Effect.andThen(Deferred.await(readStarted)),
+          Effect.as(
+            new Api.UserPrincipal({
+              ref: new Api.PrincipalRef({ type: "user", id: session.userId }),
+              sessionId: session.id,
             }),
-        };
-        counter.reads = 0;
-        const failure = yield* credentials
+          ),
+        ),
+    });
+    const gatedUsers = Layer.effect(
+      Users.Users,
+      Effect.gen(function* () {
+        const real = yield* Users.Users;
+        return Users.Users.of({
+          ...real,
+          findById: (id) =>
+            Deferred.succeed(readStarted, undefined).pipe(
+              Effect.andThen(Deferred.await(resolverStarted)),
+              Effect.andThen(real.findById(id)),
+            ),
+        });
+      }),
+    ).pipe(
+      Layer.provide(Users.layer.pipe(Layer.provide(Persistence.memory))),
+      Layer.provide(usersDeps),
+    );
+    return Effect.gen(function* () {
+      const { user, headers } = yield* seedUser("u7@example.com");
+      const credentials = yield* Credentials.make;
+      const { presented, scope } = yield* present(headers);
+      // A real timer, not `Effect.timeout`: the TestClock never advances here, and the session must verify on it.
+      const deadlock = Effect.callback<"deadlock">((resume) => {
+        const timer = setTimeout(() => resume(Effect.succeed("deadlock")), 500);
+        return Effect.sync(() => clearTimeout(timer));
+      });
+      const outcome = yield* Effect.raceFirst(
+        credentials
           .resolve(presented, Credentials.userTier, scope, { user: true })
-          .pipe(Effect.flip);
-        assert.strictEqual(failure._tag, "StoreUnavailable");
-        assert.strictEqual(counter.reads, 1);
-        assert.strictEqual(delivered.length, 1);
-        assert.strictEqual(delivered[0]?.carrier, "cookie");
-      }).pipe(
-        Effect.provideService(Api.AuthRequestContext, Api.AuthRequestContext.noRequest),
-        Effect.provide(layerWithUsers(usersDown(counter), { sessionConfig: rotatingConfig })),
+          .pipe(Effect.map(userIdOf)),
+        deadlock,
       );
-    },
-  );
+      assert.deepStrictEqual(outcome, Option.some(user.id));
+    }).pipe(
+      Effect.provideService(Api.AuthRequestContext, Api.AuthRequestContext.noRequest),
+      Effect.provide(layerWithUsers(gatedUsers, { resolver: gatedResolver })),
+    );
+  });
+
+  it.effect("U8 asked, user row gone: user None, no failure, one read", () => {
+    const counter = { reads: 0 };
+    return Effect.gen(function* () {
+      const headers = yield* seedOrphan;
+      const credentials = yield* Credentials.make;
+      const { presented, scope } = yield* present(headers);
+      counter.reads = 0;
+      const resolved = yield* credentials.resolve(presented, Credentials.userTier, scope, {
+        user: true,
+      });
+      assert.strictEqual(resolved._tag, "Session");
+      assert.deepStrictEqual(userIdOf(resolved), Option.none());
+      assert.strictEqual(counter.reads, 1);
+    }).pipe(
+      Effect.provideService(Api.AuthRequestContext, Api.AuthRequestContext.noRequest),
+      Effect.provide(layerWithUsers(countingUsers(counter))),
+    );
+  });
+
+  it.effect("U9 asked, rotating session, Users down: delivered once, then fails", () => {
+    const counter = { reads: 0 };
+    const delivered: Array<Credentials.Rotation> = [];
+    return Effect.gen(function* () {
+      const headers = yield* seedOrphan;
+      yield* TestClock.adjust(Duration.millis(200));
+      const credentials = yield* Credentials.make;
+      const { request, presented } = yield* present(headers);
+      const scope = {
+        ...Credentials.httpScope(request, Api.AuthRequestContext.noRequest),
+        deliver: (rotation: Credentials.Rotation) =>
+          Effect.sync(() => {
+            delivered.push(rotation);
+          }),
+      };
+      counter.reads = 0;
+      const failure = yield* credentials
+        .resolve(presented, Credentials.userTier, scope, { user: true })
+        .pipe(Effect.flip);
+      assert.strictEqual(failure._tag, "StoreUnavailable");
+      assert.strictEqual(counter.reads, 1);
+      assert.strictEqual(delivered.length, 1);
+      assert.strictEqual(delivered[0]?.carrier, "cookie");
+    }).pipe(
+      Effect.provideService(Api.AuthRequestContext, Api.AuthRequestContext.noRequest),
+      Effect.provide(layerWithUsers(usersDown(counter), { sessionConfig: rotatingConfig })),
+    );
+  });
 
   it.effect("U10 asked twice on one scope: still one read", () => {
     const counter = { reads: 0 };
