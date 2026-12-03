@@ -25,6 +25,7 @@ import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
+import * as Ord from "effect/Order";
 import type * as Redacted from "effect/Redacted";
 import * as Ref from "effect/Ref";
 import * as Result from "effect/Result";
@@ -243,6 +244,44 @@ export class SamlRecords extends Context.Service<SamlRecords, SamlRecordsShape>(
 ) {}
 
 const notFound = (id: string): SamlRecordNotFound => new SamlRecordNotFound({ id });
+
+/** The one order `listByOrganization` answers in on every adapter: `(createdAt, id)` ascending, `id` by code unit. */
+export const connectionOrder: Keyset.Order<ConnectionRecord> = {
+  keys: [
+    Keyset.key({
+      column: "createdAt",
+      direction: "asc",
+      order: DateTime.Order,
+      row: (record) => record.createdAt,
+    }),
+    Keyset.key({
+      column: "id",
+      direction: "asc",
+      text: "canonical",
+      order: Ord.String,
+      row: (record) => record.id,
+    }),
+  ],
+};
+
+/** The one order `listSpKeys` answers in on every adapter: newest first, `(createdAt, id)` descending, `id` by code unit. */
+export const spKeyOrder: Keyset.Order<SpKeyRecord> = {
+  keys: [
+    Keyset.key({
+      column: "createdAt",
+      direction: "desc",
+      order: DateTime.Order,
+      row: (record) => record.createdAt,
+    }),
+    Keyset.key({
+      column: "id",
+      direction: "desc",
+      text: "canonical",
+      order: Ord.String,
+      row: (record) => record.id,
+    }),
+  ],
+};
 
 const byCreation = (rows: ReadonlyArray<ConnectionRecord>): ReadonlyArray<ConnectionRecord> =>
   [...rows].sort(

@@ -76,6 +76,9 @@ const exists = (id: string) =>
     Effect.map(records.findById(grant, id), Option.isSome),
   );
 
+/** A UUIDv7-shaped id: what the services mint, so the canonical text key holds. */
+const uuid = (n: number) => `019a8f00-0000-7000-8000-00000000000${n}`;
+
 const sessionIds = (rows: ReadonlyArray<SamlRecords.SamlSessionRecord>) =>
   rows.map((row) => row.sessionId).toSorted();
 
@@ -326,23 +329,41 @@ export const samlRecords = RecordsContract.suite(SamlRecords.SamlRecords, {
       ],
     },
     listByOrganization: {
-      read: [
-        {
-          name: "per organization, oldest first",
-          run: Effect.gen(function* () {
-            const records = yield* SamlRecords.SamlRecords;
-            yield* records.create(input("c2", "org-1"));
-            yield* TestClock.adjust(Duration.millis(5));
-            yield* records.create(input("c1", "org-1"));
-            yield* records.create(input("c3", "org-2"));
-            assert.deepStrictEqual(
-              (yield* records.listByOrganization("org-1")).map((row) => row.id),
-              ["c2", "c1"],
-            );
-            assert.deepStrictEqual(yield* records.listByOrganization("org-none"), []);
-          }),
-        },
-      ],
+      list: {
+        order: SamlRecords.connectionOrder,
+        arrange: Effect.gen(function* () {
+          const records = yield* SamlRecords.SamlRecords;
+          // The tied pair goes in by descending id, so insertion order cannot pass for id order.
+          const tiedSecond = yield* records.create(input(uuid(2), "org-1"));
+          const tiedFirst = yield* records.create(input(uuid(1), "org-1"));
+          yield* records.create(input(uuid(4), "org-2"));
+          yield* TestClock.adjust(Duration.millis(1));
+          const later = yield* records.create(input(uuid(3), "org-1"));
+          return {
+            groups: [[tiedFirst.id, tiedSecond.id], [later.id]],
+            listed: Effect.map(records.listByOrganization("org-1"), (rows) =>
+              rows.map((row) => row.id),
+            ),
+          };
+        }),
+        cases: [
+          {
+            name: "per organization, oldest first",
+            run: Effect.gen(function* () {
+              const records = yield* SamlRecords.SamlRecords;
+              yield* records.create(input("c2", "org-1"));
+              yield* TestClock.adjust(Duration.millis(5));
+              yield* records.create(input("c1", "org-1"));
+              yield* records.create(input("c3", "org-2"));
+              assert.deepStrictEqual(
+                (yield* records.listByOrganization("org-1")).map((row) => row.id),
+                ["c2", "c1"],
+              );
+              assert.deepStrictEqual(yield* records.listByOrganization("org-none"), []);
+            }),
+          },
+        ],
+      },
     },
     update: {
       atomic: [
@@ -546,37 +567,53 @@ export const samlRecords = RecordsContract.suite(SamlRecords.SamlRecords, {
       ],
     },
     listSpKeys: {
-      read: [
-        {
-          name: "SP signing keys are listed newest first per connection",
-          run: Effect.gen(function* () {
-            const records = yield* SamlRecords.SamlRecords;
-            yield* records.create(input("c1", "org-1"));
-            yield* records.saveSpKey(spKey("k1", "c1"));
-            yield* TestClock.adjust(Duration.seconds(1));
-            yield* records.saveSpKey(spKey("k2", "c1"));
-            yield* records.saveSpKey(spKey("k3", "other"));
-            const listed = yield* records.listSpKeys("c1");
-            assert.deepStrictEqual(
-              listed.map((row) => row.id),
-              ["k2", "k1"],
-            );
-            assert.strictEqual(
-              Redacted.value(
-                yield* SealedColumn.orDie(
-                  Option.getOrThrow(Option.fromNullishOr(listed[0])).privateKey.open,
+      list: {
+        order: SamlRecords.spKeyOrder,
+        arrange: Effect.gen(function* () {
+          const records = yield* SamlRecords.SamlRecords;
+          // The tied pair goes in by ascending id, so insertion order cannot pass for the descending tie.
+          const earlier = yield* records.saveSpKey(spKey(uuid(1), "c1"));
+          yield* TestClock.adjust(Duration.millis(1));
+          const tiedFirst = yield* records.saveSpKey(spKey(uuid(2), "c1"));
+          const tiedSecond = yield* records.saveSpKey(spKey(uuid(3), "c1"));
+          yield* records.saveSpKey(spKey(uuid(4), "other"));
+          return {
+            groups: [[earlier.id], [tiedFirst.id, tiedSecond.id]],
+            listed: Effect.map(records.listSpKeys("c1"), (rows) => rows.map((row) => row.id)),
+          };
+        }),
+        cases: [
+          {
+            name: "SP signing keys are listed newest first per connection",
+            run: Effect.gen(function* () {
+              const records = yield* SamlRecords.SamlRecords;
+              yield* records.create(input("c1", "org-1"));
+              yield* records.saveSpKey(spKey("k1", "c1"));
+              yield* TestClock.adjust(Duration.seconds(1));
+              yield* records.saveSpKey(spKey("k2", "c1"));
+              yield* records.saveSpKey(spKey("k3", "other"));
+              const listed = yield* records.listSpKeys("c1");
+              assert.deepStrictEqual(
+                listed.map((row) => row.id),
+                ["k2", "k1"],
+              );
+              assert.strictEqual(
+                Redacted.value(
+                  yield* SealedColumn.orDie(
+                    Option.getOrThrow(Option.fromNullishOr(listed[0])).privateKey.open,
+                  ),
                 ),
-              ),
-              "sealed-k2",
-            );
-            assert.strictEqual(
-              DateTime.toEpochMillis(listed[0]?.notAfter ?? NOT_BEFORE),
-              DateTime.toEpochMillis(NOT_AFTER),
-            );
-            assert.deepStrictEqual(yield* records.listSpKeys("nobody"), []);
-          }),
-        },
-      ],
+                "sealed-k2",
+              );
+              assert.strictEqual(
+                DateTime.toEpochMillis(listed[0]?.notAfter ?? NOT_BEFORE),
+                DateTime.toEpochMillis(NOT_AFTER),
+              );
+              assert.deepStrictEqual(yield* records.listSpKeys("nobody"), []);
+            }),
+          },
+        ],
+      },
     },
     saveSession: {
       atomic: [
