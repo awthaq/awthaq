@@ -27,6 +27,7 @@ import * as Effect from "effect/Effect";
 import * as HashMap from "effect/HashMap";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
+import * as Ord from "effect/Order";
 import * as Ref from "effect/Ref";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
@@ -170,6 +171,63 @@ export class ScimRecords extends Context.Service<ScimRecords, ScimRecordsShape>(
 const notFound = (id: string): ScimRecordNotFound => new ScimRecordNotFound({ id });
 const conflict = (field: "name" | "externalId"): ScimLinkConflict =>
   new ScimLinkConflict({ field });
+
+/** The one order `listConnections` answers in on every adapter: `(createdAt, id)` ascending, `id` by code unit. */
+export const connectionOrder: Keyset.Order<ConnectionRecord> = {
+  keys: [
+    Keyset.key({
+      column: "createdAt",
+      direction: "asc",
+      order: DateTime.Order,
+      row: (record) => record.createdAt,
+    }),
+    Keyset.key({
+      column: "id",
+      direction: "asc",
+      text: "canonical",
+      order: Ord.String,
+      row: (record) => record.id,
+    }),
+  ],
+};
+
+/** The one order `list` answers in on every adapter, offset paging included: `(createdAt, resourceId)` ascending; the resource ids are awthaq user and team ids, UUIDv7 text, compared by code unit. */
+export const linkOrder: Keyset.Order<ResourceLink> = {
+  keys: [
+    Keyset.key({
+      column: "createdAt",
+      direction: "asc",
+      order: DateTime.Order,
+      row: (record) => record.createdAt,
+    }),
+    Keyset.key({
+      column: "resourceId",
+      direction: "asc",
+      text: "canonical",
+      order: Ord.String,
+      row: (record) => record.resourceId,
+    }),
+  ],
+};
+
+/** The one order `linksOfResource` answers in on every adapter: `(createdAt, connectionId)` ascending, the connection id read from the `scimConnectionId` column; a connection id is a UUIDv7. */
+export const resourceLinkOrder: Keyset.Order<ResourceLink> = {
+  keys: [
+    Keyset.key({
+      column: "createdAt",
+      direction: "asc",
+      order: DateTime.Order,
+      row: (record) => record.createdAt,
+    }),
+    Keyset.key({
+      column: "scimConnectionId",
+      direction: "asc",
+      text: "canonical",
+      order: Ord.String,
+      row: (record) => record.connectionId,
+    }),
+  ],
+};
 
 const byCreation = <A extends { readonly createdAt: DateTime.Utc }>(
   rows: ReadonlyArray<A>,
