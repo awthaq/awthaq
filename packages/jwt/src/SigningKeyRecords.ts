@@ -48,7 +48,7 @@
 // clash as `CurrentKeyConflict`, which `KeyRing` turned into a defect.)
 
 import { Defects, type Encryption, Keyset } from "@awthaq/ports";
-import { Models as SqlModels, SealedColumn, StoreFailure } from "@awthaq/sql";
+import { KeysetSql, Models as SqlModels, SealedColumn, StoreFailure } from "@awthaq/sql";
 import * as Context from "effect/Context";
 import * as Data from "effect/Data";
 import * as DateTime from "effect/DateTime";
@@ -189,17 +189,6 @@ export const signingKeyOrder: Keyset.Order<SigningKeyRecord> = {
   ],
 };
 
-const newestFirst = <A extends { readonly createdAt: DateTime.Utc; readonly kid: string }>(
-  records: ReadonlyArray<A>,
-): ReadonlyArray<A> =>
-  [...records].sort(
-    Keyset.chronological({
-      createdAt: (record: A) => record.createdAt,
-      id: (record) => record.kid,
-      direction: "desc",
-    }),
-  );
-
 const isVerifiable = (
   record: { readonly retiresAt: Option.Option<DateTime.Utc> },
   now: DateTime.Utc,
@@ -334,17 +323,26 @@ export const layerMemory: Layer.Layer<
     const findCurrent: SigningKeyRecordsShape["findCurrent"] = () =>
       Ref.get(state).pipe(
         Effect.map((s) =>
-          newestFirst(Array.from(HashMap.values(s))).find((row) => Option.isNone(row.rotatedAt)),
+          Option.fromNullishOr(
+            Keyset.sorted(
+              signingKeyOrder,
+              Array.from(HashMap.values(s))
+                .filter((row) => Option.isNone(row.rotatedAt))
+                .map(toRecord),
+            ).at(0),
+          ),
         ),
-        Effect.map((row) => Option.map(Option.fromNullishOr(row), toRecord)),
       );
 
     const listVerifiable: SigningKeyRecordsShape["listVerifiable"] = (now) =>
       Ref.get(state).pipe(
         Effect.map((s) =>
-          newestFirst(Array.from(HashMap.values(s)))
-            .filter((row) => isVerifiable(row, now))
-            .map(toRecord),
+          Keyset.sorted(
+            signingKeyOrder,
+            Array.from(HashMap.values(s))
+              .filter((row) => isVerifiable(row, now))
+              .map(toRecord),
+          ),
         ),
       );
 
@@ -491,7 +489,7 @@ export const layerSql: Layer.Layer<
       Request: Schema.Void,
       Result: SigningKeyRow,
       execute: () => sql`
-          SELECT * FROM jwt_signing_key WHERE "rotatedAt" IS NULL ORDER BY "createdAt" DESC, kid DESC LIMIT 1
+          SELECT * FROM jwt_signing_key WHERE "rotatedAt" IS NULL ORDER BY ${KeysetSql.orderBy(signingKeyOrder)(sql)} LIMIT 1
         `,
     });
 
@@ -501,7 +499,7 @@ export const layerSql: Layer.Layer<
       execute: (now) => sql`
           SELECT * FROM jwt_signing_key
           WHERE "retiresAt" IS NULL OR "retiresAt" > ${now}
-          ORDER BY "createdAt" DESC, kid DESC
+          ORDER BY ${KeysetSql.orderBy(signingKeyOrder)(sql)}
         `,
     });
 
