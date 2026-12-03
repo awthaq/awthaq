@@ -99,7 +99,8 @@ export const httpScope = (
 
 /**
  * A framework call (web `getSession`): its own memo identity; rotations are collected, never written here. It
- * receives at most the resolved session's rotation.
+ * receives at most the resolved session's rotation. Web reads that rotation from `Resolved.rotation` (RES-03); the
+ * collected list stays for callers that read it.
  */
 export const collecting = Effect.gen(function* () {
   const seen = yield* Ref.make<ReadonlyArray<Rotation>>([]);

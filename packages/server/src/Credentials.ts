@@ -13,6 +13,8 @@
 // 5. a credential that does not resolve falls through to the next one; a store outage stops the chain (MA-004);
 // 6. the tier admits only some principals (the user tier only `User`, BEH-EA-066);
 // 7. a rotated session secret is delivered once its session settles, the way that session came (PIL-005).
+// 8. one call answers principal, session and the rotation to deliver; with { user: true } it also answers the user, read
+//    once and shared with the PrincipalResolver through PrincipalFacts (RES-03).
 //
 // The members live under `./internal/`, one module per concern; this file only names them.
 
