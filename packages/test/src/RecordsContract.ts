@@ -7,9 +7,10 @@
 //
 // - one suite per store, keyed by the store's `/records/` key (`Suites<P>`: a missing or surplus key
 //   does not compile);
-// - every operation of the store's interface carries a verdict next to its cases (`read`, `write`,
+// - every operation of the store's interface carries a verdict next to its cases (`read`, `list`, `write`,
 //   `atomic` with at least one `race` case, or `exempt` with a reason); an operation added without one
-//   does not compile;
+//   does not compile, and an operation that returns rows (an array, a `Keyset.Page`, an `{ items }` set)
+//   cannot take `read`: it takes `list`, so a listing with no declared order does not compile;
 // - the runner reads the adapters from `Plugin.records`, never from a hand-built layer, and runs every
 //   case on memory and on SQL (SQLite `:memory:` in `pnpm test`, a Postgres schema under
 //   `AWTHAQ_POSTGRES_URL`), building a fresh adapter for every case.
@@ -53,6 +54,28 @@ export { recordsFoundation };
 /** The services `recordsFoundation` provides. */
 export type Base = Layer.Success<typeof recordsFoundation>;
 
+/** The success of an operation: of a function returning an `Effect`, or of an `Effect` member. */
+type SuccessOf<F> = F extends (...args: never) => Effect.Effect<infer A, infer _E, infer _R>
+  ? A
+  : F extends Effect.Effect<infer A, infer _E, infer _R>
+    ? A
+    : never;
+
+/** Whether an operation returns rows: an array, or a set carrying `items` (a `Keyset.Page`, SCIM's `{ items, total }`). */
+type IsListing<A> = [A] extends [never]
+  ? false
+  : [A] extends [ReadonlyArray<unknown>]
+    ? true
+    : [A] extends [{ readonly items: ReadonlyArray<unknown> }]
+      ? true
+      : false;
+
+/** An operation's verdicts: every one, except `read` when the operation returns rows. */
+type VerdictFor<F, R> =
+  IsListing<SuccessOf<F>> extends true
+    ? Exclude<Verdict<R>, { readonly read: unknown }>
+    : Verdict<R>;
+
 /** Runs one effect on a fresh adapter of one mode (memory, SQL, an extra adapter). */
 type Runner = TenantConformance.Runner<unknown>;
 
@@ -82,14 +105,18 @@ export interface Suite<in out Id> extends SuiteData {
 
 /**
  * Builds a store's suite. `operations` is keyed by the store interface's operations: every one carries
- * a verdict, and a new operation without one does not compile. Cases may read the store, `Base`, and the
+ * a verdict, and a new operation without one does not compile. An operation that returns rows takes `list`
+ * (its declared order, or `unordered` with a reason), never `read`. Cases may read the store, `Base`, and the
  * stores named in `R` (a sibling or host store the runner provides beside it, to arrange rows).
  */
 export const suite = <Id, Shape, RowId = never, R = never>(
   store: Context.Key<Id, Shape>,
   definition: {
     readonly operations: {
-      readonly [K in keyof Operations<NoInfer<Shape>>]: Verdict<Id | Base | R>;
+      readonly [K in keyof Operations<NoInfer<Shape>>]: VerdictFor<
+        Operations<NoInfer<Shape>>[K],
+        Id | Base | R
+      >;
     };
     /** Adapter-level cases that read rows directly (atomicity under `TestSql.injectFailure`, a dialect codec). SQL mode only. */
     readonly sql?: ReadonlyArray<Case<Id | Base | R | SqlClient.SqlClient>>;
