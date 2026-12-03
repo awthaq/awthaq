@@ -215,7 +215,7 @@ Plans:
   3. `RecordsContract` fails a list operation with no declared order and runs one generated equal-`createdAt` case per declared listing on memory, SQLite and Postgres; the `RecordOrderPins` files are deleted only in the commit that proves the generated cases assert the same orders.
   4. Membership `offset` and SCIM `startIndex` stay on the wire with their `ORDER BY` derived from the declaration, cursor wire goldens pass unedited, and the plugin template and `docs/plugin-authoring.md` show the declaration.
   5. BEH-EA-036 is revised to reconcile the `COLLATE "C"` sentence with the lock-out, the v1.0 open `kid` collation item is closed as accepted (self-consistent), and the phase is confirmed on the Debian `postgres:16` CI image.
-**Plans**: 6/12 plans executed
+**Plans**: 7/12 plans executed
 
 Plans:
 **Wave 1**
@@ -231,7 +231,7 @@ Plans:
 - [x] 13-04-PLAN.md — Organization, Membership (offset), Invitation, OrgRole adopt (wave 4)
 - [x] 13-05-PLAN.md — Team flat and CTE listings, Connection adopt (wave 4)
 - [x] 13-06-PLAN.md — SAML and SCIM (offset) adopt (wave 4)
-- [ ] 13-07-PLAN.md — webhooks adopt, `localeCompare` removed, delivery paging agrees (wave 4)
+- [x] 13-07-PLAN.md — webhooks adopt, `localeCompare` removed, delivery paging agrees (wave 4)
 - [ ] 13-08-PLAN.md — api-key and device clients, device grants, impersonation, signing keys (`kid` collation) adopt (wave 4)
 - [ ] 13-09-PLAN.md — passkey and plugin template adopt; DomainClaims, RoleAssignments, TwoFactor unordered with reasons (wave 4)
 
@@ -269,5 +269,5 @@ Phases execute in numeric order: 8 → 9 → 10 → 11 → 12 → 13 → 14
 | 10. DomainClaims as the only email-domain index | v1.1 | 8/8 | Complete    | 2026-12-02 |
 | 11. Live-organization write gate | v1.1 | 8/8 | Complete    | 2026-12-02 |
 | 12. Tenancy catalogue | v1.1 | 4/4 | Complete    | 2026-12-02 |
-| 13. One declared order per Records listing | v1.1 | 6/12 | In Progress | - |
+| 13. One declared order per Records listing | v1.1 | 7/12 | In Progress | - |
 | 14. Credentials one-call resolution (droppable) | v1.1 | 0/0 | Not started | - |
