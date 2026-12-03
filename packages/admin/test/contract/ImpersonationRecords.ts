@@ -476,250 +476,275 @@ export const impersonationRecords = RecordsContract.suite(
         ],
       },
       list: {
-        read: [
-          {
-            name: "full history newest-first, and active-only excludes ended rows",
-            run: Effect.gen(function* () {
-              const records = yield* ImpersonationRecords.ImpersonationRecords;
-              yield* seed(records, "session-older", "first");
-              yield* TestClock.adjust(Duration.millis(1));
-              yield* seed(records, "session-newer", "second");
-              yield* records.endEpisode("session-older", "forcedByAdmin");
+        list: {
+          order: ImpersonationRecords.pageOrder,
+          // Two episodes start at one instant and a third a millisecond later: only the id tiebreak orders the pair.
+          arrange: Effect.gen(function* () {
+            const records = yield* ImpersonationRecords.ImpersonationRecords;
+            const tiedFirst = yield* seed(records, "session-tied-1");
+            const tiedSecond = yield* seed(records, "session-tied-2");
+            yield* TestClock.adjust(Duration.millis(1));
+            const later = yield* seed(records, "session-later");
+            const ids = (rows: ReadonlyArray<ImpersonationRecords.ImpersonationRecord>) =>
+              rows.map((row) => row.id);
+            return {
+              groups: [[tiedFirst.id, tiedSecond.id], [later.id]],
+              listed: Effect.map(records.list({ limit: 200 }), (page) => ids(page.items)),
+              pages: (limit: number) =>
+                Effect.map(
+                  walk((cursor) =>
+                    records.list({ limit, ...(cursor === undefined ? {} : { cursor }) }),
+                  ),
+                  ({ rows }) => ids(rows),
+                ),
+            };
+          }),
+          cases: [
+            {
+              name: "full history newest-first, and active-only excludes ended rows",
+              run: Effect.gen(function* () {
+                const records = yield* ImpersonationRecords.ImpersonationRecords;
+                yield* seed(records, "session-older", "first");
+                yield* TestClock.adjust(Duration.millis(1));
+                yield* seed(records, "session-newer", "second");
+                yield* records.endEpisode("session-older", "forcedByAdmin");
 
-              const all = (yield* records.list()).items;
-              assert.deepStrictEqual(
-                all.map((row) => row.sessionId),
-                ["session-newer", "session-older"],
-              );
-              const active = (yield* records.list({ active: true })).items;
-              assert.deepStrictEqual(
-                active.map((row) => row.sessionId),
-                ["session-newer"],
-              );
-            }),
-          },
-          {
-            name: "ESS-006: pages newest-first with a stable cursor across equal startedAt",
-            run: Effect.gen(function* () {
-              const records = yield* ImpersonationRecords.ImpersonationRecords;
-              // Five rows at the same (test-clock) instant: only the id tiebreak orders them.
-              const created: Array<ImpersonationRecords.ImpersonationRecord> = [];
-              for (const n of [1, 2, 3, 4, 5]) created.push(yield* seed(records, `session-${n}`));
+                const all = (yield* records.list()).items;
+                assert.deepStrictEqual(
+                  all.map((row) => row.sessionId),
+                  ["session-newer", "session-older"],
+                );
+                const active = (yield* records.list({ active: true })).items;
+                assert.deepStrictEqual(
+                  active.map((row) => row.sessionId),
+                  ["session-newer"],
+                );
+              }),
+            },
+            {
+              name: "ESS-006: pages newest-first with a stable cursor across equal startedAt",
+              run: Effect.gen(function* () {
+                const records = yield* ImpersonationRecords.ImpersonationRecords;
+                // Five rows at the same (test-clock) instant: only the id tiebreak orders them.
+                const created: Array<ImpersonationRecords.ImpersonationRecord> = [];
+                for (const n of [1, 2, 3, 4, 5]) created.push(yield* seed(records, `session-${n}`));
 
-              const seen: Array<string> = [];
-              let cursor: ImpersonationRecords.ImpersonationCursor | undefined = undefined;
-              let pages = 0;
-              for (;;) {
-                const page: ImpersonationRecords.ImpersonationPage = yield* records.list({
-                  limit: 2,
-                  ...(cursor === undefined ? {} : { cursor }),
-                });
-                pages++;
-                assert.isAtMost(page.items.length, 2);
-                seen.push(...page.items.map((row) => row.sessionId));
-                if (Option.isNone(page.nextCursor)) break;
-                cursor = page.nextCursor.value;
-              }
-              assert.strictEqual(pages, 3);
-              assert.deepStrictEqual(
-                seen,
-                [...created].sort((a, b) => codeUnit(b.id, a.id)).map((row) => row.sessionId),
-              );
-            }),
-          },
-          {
-            name: "ESS-006: every page size traverses the exact newest-first order across ties",
-            run: Effect.gen(function* () {
-              const records = yield* ImpersonationRecords.ImpersonationRecords;
-              // Three rows at T0, one at T1, three at T2: only the id tiebreak orders a group.
-              const created: Array<ImpersonationRecords.ImpersonationRecord> = [];
-              for (const [group, count] of [3, 1, 3].entries()) {
-                if (group > 0) yield* TestClock.adjust(Duration.millis(1));
-                for (let n = 0; n < count; n++)
-                  created.push(yield* seed(records, `session-${group}-${n}`));
-              }
-              const expected = created
-                .map((row) => ({
-                  id: row.id,
-                  sessionId: row.sessionId,
-                  at: DateTime.toEpochMillis(row.startedAt),
-                }))
-                .sort((a, b) => b.at - a.at || codeUnit(b.id, a.id))
-                .map((row) => row.sessionId);
-              for (const limit of [1, 2, 3, 4, 5, 6, 7, 8]) {
                 const seen: Array<string> = [];
                 let cursor: ImpersonationRecords.ImpersonationCursor | undefined = undefined;
                 let pages = 0;
                 for (;;) {
                   const page: ImpersonationRecords.ImpersonationPage = yield* records.list({
-                    limit,
+                    limit: 2,
                     ...(cursor === undefined ? {} : { cursor }),
                   });
                   pages++;
-                  assert.isAtMost(page.items.length, limit);
+                  assert.isAtMost(page.items.length, 2);
                   seen.push(...page.items.map((row) => row.sessionId));
                   if (Option.isNone(page.nextCursor)) break;
                   cursor = page.nextCursor.value;
                 }
-                assert.deepStrictEqual(seen, expected, `limit ${limit}`);
-                assert.strictEqual(pages, Math.ceil(7 / limit), `limit ${limit}`);
-              }
-            }),
-          },
-          {
-            name: "ESS-006: an in-process limit is normalised like Users.list",
-            run: Effect.gen(function* () {
-              const records = yield* ImpersonationRecords.ImpersonationRecords;
-              for (const n of [1, 2, 3]) yield* seed(records, `session-${n}`);
-              const sized = (limit: number) =>
-                Effect.map(records.list({ limit }), (page) => [
-                  page.items.length,
-                  Option.isSome(page.nextCursor),
-                ]);
-              assert.deepStrictEqual(yield* sized(0), [1, true]);
-              assert.deepStrictEqual(yield* sized(-3), [1, true]);
-              assert.deepStrictEqual(yield* sized(2.5), [2, true]);
-              assert.deepStrictEqual(yield* sized(Number.NaN), [3, false]);
-              assert.deepStrictEqual(yield* sized(10_000), [3, false]);
-            }),
-          },
-          {
-            name: "ESS-006: the last page carries no cursor and an exact-limit page does not invent one",
-            run: Effect.gen(function* () {
-              const records = yield* ImpersonationRecords.ImpersonationRecords;
-              yield* seed(records, "session-a");
-              yield* seed(records, "session-b");
-              const page = yield* records.list({ limit: 2 });
-              assert.strictEqual(page.items.length, 2);
-              assert.isTrue(Option.isNone(page.nextCursor));
-            }),
-          },
-          {
-            name: "ESS-006: active-only paging across a startedAt tie never returns an ended row at any limit",
-            run: Effect.gen(function* () {
-              const records = yield* ImpersonationRecords.ImpersonationRecords;
-              // Three rows share T0 (one of them ended), then one at T1, an ended one at T2 and one at T3.
-              const created: Array<ImpersonationRecords.ImpersonationRecord> = [];
-              for (const [group, count] of [3, 1, 1, 1].entries()) {
-                if (group > 0) yield* TestClock.adjust(Duration.millis(1));
-                for (let n = 0; n < count; n++)
-                  created.push(yield* seed(records, `session-${group}-${n}`));
-              }
-              const ended = new Set(["session-0-1", "session-2-0"]);
-              for (const sessionId of ended) yield* records.endEpisode(sessionId, "forcedByAdmin");
-              const expected = newestFirst(created.filter((row) => !ended.has(row.sessionId))).map(
-                (row) => row.sessionId,
-              );
-              assert.strictEqual(expected.length, 4);
-              for (const limit of [1, 2, 3, 4]) {
-                const { rows, pages } = yield* walk((cursor) =>
-                  records.list({
-                    active: true,
-                    limit,
-                    ...(cursor === undefined ? {} : { cursor }),
-                  }),
-                );
+                assert.strictEqual(pages, 3);
                 assert.deepStrictEqual(
-                  rows.map((row) => row.sessionId),
-                  expected,
-                  `limit ${limit}`,
+                  seen,
+                  [...created].sort((a, b) => codeUnit(b.id, a.id)).map((row) => row.sessionId),
                 );
-                assert.isTrue(rows.every((row) => Option.isNone(row.endedAt)));
-                assert.strictEqual(pages, Math.ceil(4 / limit), `limit ${limit}`);
-              }
-            }),
-          },
-          {
-            name: "ESS-006: tenant-confined paging returns only the ambient tenant's rows at every limit",
-            run: Effect.gen(function* () {
-              const records = yield* ImpersonationRecords.ImpersonationRecords;
-              // The two tenants interleave in time, with ties inside T0 and T1.
-              const orgA: Array<ImpersonationRecords.ImpersonationRecord> = [];
-              const orgB: Array<ImpersonationRecords.ImpersonationRecord> = [];
-              orgA.push(yield* seed(records, "a-0").pipe(Tenant.withTenant("org-a")));
-              orgB.push(yield* seed(records, "b-0").pipe(Tenant.withTenant("org-b")));
-              orgA.push(yield* seed(records, "a-1").pipe(Tenant.withTenant("org-a")));
-              yield* TestClock.adjust(Duration.millis(1));
-              orgB.push(yield* seed(records, "b-1").pipe(Tenant.withTenant("org-b")));
-              orgA.push(yield* seed(records, "a-2").pipe(Tenant.withTenant("org-a")));
-              yield* TestClock.adjust(Duration.millis(1));
-              orgA.push(yield* seed(records, "a-3").pipe(Tenant.withTenant("org-a")));
-              orgB.push(yield* seed(records, "b-2").pipe(Tenant.withTenant("org-b")));
-              orgB.push(yield* seed(records, "b-3").pipe(Tenant.withTenant("org-b")));
-              const confined = (
-                tenant: string,
-                own: ReadonlyArray<ImpersonationRecords.ImpersonationRecord>,
-                other: ReadonlyArray<ImpersonationRecords.ImpersonationRecord>,
-              ) =>
-                Effect.gen(function* () {
-                  const expected = newestFirst(own).map((row) => row.sessionId);
-                  const foreign = new Set(other.map((row) => row.sessionId));
-                  for (const limit of [1, 2, 3, 4]) {
-                    const { rows, pages } = yield* walk((cursor) =>
-                      records
-                        .list({ limit, ...(cursor === undefined ? {} : { cursor }) })
-                        .pipe(Tenant.withTenant(tenant)),
-                    );
-                    const ids = rows.map((row) => row.sessionId);
-                    assert.deepStrictEqual(ids, expected, `${tenant} limit ${limit}`);
-                    assert.isFalse(ids.some((id) => foreign.has(id)));
-                    assert.strictEqual(
-                      pages,
-                      Math.ceil(own.length / limit),
-                      `${tenant} limit ${limit}`,
-                    );
+              }),
+            },
+            {
+              name: "ESS-006: every page size traverses the exact newest-first order across ties",
+              run: Effect.gen(function* () {
+                const records = yield* ImpersonationRecords.ImpersonationRecords;
+                // Three rows at T0, one at T1, three at T2: only the id tiebreak orders a group.
+                const created: Array<ImpersonationRecords.ImpersonationRecord> = [];
+                for (const [group, count] of [3, 1, 3].entries()) {
+                  if (group > 0) yield* TestClock.adjust(Duration.millis(1));
+                  for (let n = 0; n < count; n++)
+                    created.push(yield* seed(records, `session-${group}-${n}`));
+                }
+                const expected = created
+                  .map((row) => ({
+                    id: row.id,
+                    sessionId: row.sessionId,
+                    at: DateTime.toEpochMillis(row.startedAt),
+                  }))
+                  .sort((a, b) => b.at - a.at || codeUnit(b.id, a.id))
+                  .map((row) => row.sessionId);
+                for (const limit of [1, 2, 3, 4, 5, 6, 7, 8]) {
+                  const seen: Array<string> = [];
+                  let cursor: ImpersonationRecords.ImpersonationCursor | undefined = undefined;
+                  let pages = 0;
+                  for (;;) {
+                    const page: ImpersonationRecords.ImpersonationPage = yield* records.list({
+                      limit,
+                      ...(cursor === undefined ? {} : { cursor }),
+                    });
+                    pages++;
+                    assert.isAtMost(page.items.length, limit);
+                    seen.push(...page.items.map((row) => row.sessionId));
+                    if (Option.isNone(page.nextCursor)) break;
+                    cursor = page.nextCursor.value;
                   }
-                });
-              yield* confined("org-a", orgA, orgB);
-              yield* confined("org-b", orgB, orgA);
-            }),
-          },
-          {
-            name: "ESS-006: an org-a cursor replayed under org-b answers only org-b rows after it",
-            run: Effect.gen(function* () {
-              const records = yield* ImpersonationRecords.ImpersonationRecords;
-              const orgA: Array<ImpersonationRecords.ImpersonationRecord> = [];
-              const orgB: Array<ImpersonationRecords.ImpersonationRecord> = [];
-              orgB.push(yield* seed(records, "b-0").pipe(Tenant.withTenant("org-b")));
-              orgA.push(yield* seed(records, "a-0").pipe(Tenant.withTenant("org-a")));
-              yield* TestClock.adjust(Duration.millis(1));
-              orgB.push(yield* seed(records, "b-1").pipe(Tenant.withTenant("org-b")));
-              orgA.push(yield* seed(records, "a-1").pipe(Tenant.withTenant("org-a")));
-              orgA.push(yield* seed(records, "a-2").pipe(Tenant.withTenant("org-a")));
-              yield* TestClock.adjust(Duration.millis(1));
-              orgA.push(yield* seed(records, "a-3").pipe(Tenant.withTenant("org-a")));
-              orgB.push(yield* seed(records, "b-2").pipe(Tenant.withTenant("org-b")));
-              const first = yield* records.list({ limit: 2 }).pipe(Tenant.withTenant("org-a"));
-              assert.isTrue(Option.isSome(first.nextCursor));
-              if (Option.isNone(first.nextCursor)) return;
-              const cursor = first.nextCursor.value;
-              const expected = newestFirst(
-                orgB.filter(
-                  (row) =>
-                    DateTime.toEpochMillis(row.startedAt) <
-                      DateTime.toEpochMillis(cursor.startedAt) ||
-                    (DateTime.toEpochMillis(row.startedAt) ===
-                      DateTime.toEpochMillis(cursor.startedAt) &&
-                      codeUnit(row.id, cursor.id) < 0),
-                ),
-              ).map((row) => row.sessionId);
-              assert.isAbove(expected.length, 0);
-              const replayed = yield* records
-                .list({ limit: 10, cursor })
-                .pipe(Tenant.withTenant("org-b"));
-              assert.deepStrictEqual(
-                replayed.items.map((row) => row.sessionId),
-                expected,
-              );
-              assert.isTrue(Option.isNone(replayed.nextCursor));
-              assert.isFalse(
-                replayed.items.some((row) =>
-                  row.tenantId.pipe(Option.exists((t) => t === "org-a")),
-                ),
-              );
-            }),
-          },
-        ],
+                  assert.deepStrictEqual(seen, expected, `limit ${limit}`);
+                  assert.strictEqual(pages, Math.ceil(7 / limit), `limit ${limit}`);
+                }
+              }),
+            },
+            {
+              name: "ESS-006: an in-process limit is normalised like Users.list",
+              run: Effect.gen(function* () {
+                const records = yield* ImpersonationRecords.ImpersonationRecords;
+                for (const n of [1, 2, 3]) yield* seed(records, `session-${n}`);
+                const sized = (limit: number) =>
+                  Effect.map(records.list({ limit }), (page) => [
+                    page.items.length,
+                    Option.isSome(page.nextCursor),
+                  ]);
+                assert.deepStrictEqual(yield* sized(0), [1, true]);
+                assert.deepStrictEqual(yield* sized(-3), [1, true]);
+                assert.deepStrictEqual(yield* sized(2.5), [2, true]);
+                assert.deepStrictEqual(yield* sized(Number.NaN), [3, false]);
+                assert.deepStrictEqual(yield* sized(10_000), [3, false]);
+              }),
+            },
+            {
+              name: "ESS-006: the last page carries no cursor and an exact-limit page does not invent one",
+              run: Effect.gen(function* () {
+                const records = yield* ImpersonationRecords.ImpersonationRecords;
+                yield* seed(records, "session-a");
+                yield* seed(records, "session-b");
+                const page = yield* records.list({ limit: 2 });
+                assert.strictEqual(page.items.length, 2);
+                assert.isTrue(Option.isNone(page.nextCursor));
+              }),
+            },
+            {
+              name: "ESS-006: active-only paging across a startedAt tie never returns an ended row at any limit",
+              run: Effect.gen(function* () {
+                const records = yield* ImpersonationRecords.ImpersonationRecords;
+                // Three rows share T0 (one of them ended), then one at T1, an ended one at T2 and one at T3.
+                const created: Array<ImpersonationRecords.ImpersonationRecord> = [];
+                for (const [group, count] of [3, 1, 1, 1].entries()) {
+                  if (group > 0) yield* TestClock.adjust(Duration.millis(1));
+                  for (let n = 0; n < count; n++)
+                    created.push(yield* seed(records, `session-${group}-${n}`));
+                }
+                const ended = new Set(["session-0-1", "session-2-0"]);
+                for (const sessionId of ended)
+                  yield* records.endEpisode(sessionId, "forcedByAdmin");
+                const expected = newestFirst(
+                  created.filter((row) => !ended.has(row.sessionId)),
+                ).map((row) => row.sessionId);
+                assert.strictEqual(expected.length, 4);
+                for (const limit of [1, 2, 3, 4]) {
+                  const { rows, pages } = yield* walk((cursor) =>
+                    records.list({
+                      active: true,
+                      limit,
+                      ...(cursor === undefined ? {} : { cursor }),
+                    }),
+                  );
+                  assert.deepStrictEqual(
+                    rows.map((row) => row.sessionId),
+                    expected,
+                    `limit ${limit}`,
+                  );
+                  assert.isTrue(rows.every((row) => Option.isNone(row.endedAt)));
+                  assert.strictEqual(pages, Math.ceil(4 / limit), `limit ${limit}`);
+                }
+              }),
+            },
+            {
+              name: "ESS-006: tenant-confined paging returns only the ambient tenant's rows at every limit",
+              run: Effect.gen(function* () {
+                const records = yield* ImpersonationRecords.ImpersonationRecords;
+                // The two tenants interleave in time, with ties inside T0 and T1.
+                const orgA: Array<ImpersonationRecords.ImpersonationRecord> = [];
+                const orgB: Array<ImpersonationRecords.ImpersonationRecord> = [];
+                orgA.push(yield* seed(records, "a-0").pipe(Tenant.withTenant("org-a")));
+                orgB.push(yield* seed(records, "b-0").pipe(Tenant.withTenant("org-b")));
+                orgA.push(yield* seed(records, "a-1").pipe(Tenant.withTenant("org-a")));
+                yield* TestClock.adjust(Duration.millis(1));
+                orgB.push(yield* seed(records, "b-1").pipe(Tenant.withTenant("org-b")));
+                orgA.push(yield* seed(records, "a-2").pipe(Tenant.withTenant("org-a")));
+                yield* TestClock.adjust(Duration.millis(1));
+                orgA.push(yield* seed(records, "a-3").pipe(Tenant.withTenant("org-a")));
+                orgB.push(yield* seed(records, "b-2").pipe(Tenant.withTenant("org-b")));
+                orgB.push(yield* seed(records, "b-3").pipe(Tenant.withTenant("org-b")));
+                const confined = (
+                  tenant: string,
+                  own: ReadonlyArray<ImpersonationRecords.ImpersonationRecord>,
+                  other: ReadonlyArray<ImpersonationRecords.ImpersonationRecord>,
+                ) =>
+                  Effect.gen(function* () {
+                    const expected = newestFirst(own).map((row) => row.sessionId);
+                    const foreign = new Set(other.map((row) => row.sessionId));
+                    for (const limit of [1, 2, 3, 4]) {
+                      const { rows, pages } = yield* walk((cursor) =>
+                        records
+                          .list({ limit, ...(cursor === undefined ? {} : { cursor }) })
+                          .pipe(Tenant.withTenant(tenant)),
+                      );
+                      const ids = rows.map((row) => row.sessionId);
+                      assert.deepStrictEqual(ids, expected, `${tenant} limit ${limit}`);
+                      assert.isFalse(ids.some((id) => foreign.has(id)));
+                      assert.strictEqual(
+                        pages,
+                        Math.ceil(own.length / limit),
+                        `${tenant} limit ${limit}`,
+                      );
+                    }
+                  });
+                yield* confined("org-a", orgA, orgB);
+                yield* confined("org-b", orgB, orgA);
+              }),
+            },
+            {
+              name: "ESS-006: an org-a cursor replayed under org-b answers only org-b rows after it",
+              run: Effect.gen(function* () {
+                const records = yield* ImpersonationRecords.ImpersonationRecords;
+                const orgA: Array<ImpersonationRecords.ImpersonationRecord> = [];
+                const orgB: Array<ImpersonationRecords.ImpersonationRecord> = [];
+                orgB.push(yield* seed(records, "b-0").pipe(Tenant.withTenant("org-b")));
+                orgA.push(yield* seed(records, "a-0").pipe(Tenant.withTenant("org-a")));
+                yield* TestClock.adjust(Duration.millis(1));
+                orgB.push(yield* seed(records, "b-1").pipe(Tenant.withTenant("org-b")));
+                orgA.push(yield* seed(records, "a-1").pipe(Tenant.withTenant("org-a")));
+                orgA.push(yield* seed(records, "a-2").pipe(Tenant.withTenant("org-a")));
+                yield* TestClock.adjust(Duration.millis(1));
+                orgA.push(yield* seed(records, "a-3").pipe(Tenant.withTenant("org-a")));
+                orgB.push(yield* seed(records, "b-2").pipe(Tenant.withTenant("org-b")));
+                const first = yield* records.list({ limit: 2 }).pipe(Tenant.withTenant("org-a"));
+                assert.isTrue(Option.isSome(first.nextCursor));
+                if (Option.isNone(first.nextCursor)) return;
+                const cursor = first.nextCursor.value;
+                const expected = newestFirst(
+                  orgB.filter(
+                    (row) =>
+                      DateTime.toEpochMillis(row.startedAt) <
+                        DateTime.toEpochMillis(cursor.startedAt) ||
+                      (DateTime.toEpochMillis(row.startedAt) ===
+                        DateTime.toEpochMillis(cursor.startedAt) &&
+                        codeUnit(row.id, cursor.id) < 0),
+                  ),
+                ).map((row) => row.sessionId);
+                assert.isAbove(expected.length, 0);
+                const replayed = yield* records
+                  .list({ limit: 10, cursor })
+                  .pipe(Tenant.withTenant("org-b"));
+                assert.deepStrictEqual(
+                  replayed.items.map((row) => row.sessionId),
+                  expected,
+                );
+                assert.isTrue(Option.isNone(replayed.nextCursor));
+                assert.isFalse(
+                  replayed.items.some((row) =>
+                    row.tenantId.pipe(Option.exists((t) => t === "org-a")),
+                  ),
+                );
+              }),
+            },
+          ],
+        },
       },
       verifyChain: {
         read: [

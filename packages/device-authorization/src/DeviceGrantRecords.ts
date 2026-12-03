@@ -27,6 +27,7 @@ import * as Effect from "effect/Effect";
 import * as HashMap from "effect/HashMap";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
+import * as Ord from "effect/Order";
 import * as Ref from "effect/Ref";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
@@ -121,6 +122,28 @@ export class DeviceGrantRecords extends Context.Service<
   DeviceGrantRecords,
   DeviceGrantRecordsShape
 >()("awthaq/device-authorization/records/DeviceGrantRecords") {}
+
+/**
+ * The one order both adapters answer `listByUser` in: oldest first, equal times by id ascending (ids are minted
+ * UUIDv7, so their code-unit order is the order on every backend).
+ */
+export const deviceGrantOrder: Keyset.Order<DeviceGrantRecord> = {
+  keys: [
+    Keyset.key({
+      column: "createdAt",
+      direction: "asc",
+      order: DateTime.Order,
+      row: (record: DeviceGrantRecord) => record.createdAt,
+    }),
+    Keyset.key({
+      column: "id",
+      direction: "asc",
+      text: "canonical",
+      order: Ord.String,
+      row: (record: DeviceGrantRecord) => record.id,
+    }),
+  ],
+};
 
 // ---- layerMemory ------------------------------------------------------------
 

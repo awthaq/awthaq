@@ -18,6 +18,9 @@ const rival = Users.UserId("rival");
 
 const at = (millis: number) => DateTime.makeUnsafe(millis);
 
+/** A canonical, lowercase uuid-shaped id, so the declared order's `id` key compares the same on every backend. */
+const uuid = (n: number) => `019a8f00-0000-7000-8000-00000000000${n}`;
+
 /** The instant every case decides at: before any grant's `expiresAt` unless it says otherwise. */
 const NOW = at(1_000_000);
 
@@ -425,48 +428,71 @@ export const deviceGrantRecords = RecordsContract.suite(DeviceGrantRecords.Devic
       ],
     },
     listByUser: {
-      read: [
-        {
-          name: "the rows the user claimed or decided, oldest first; nobody else's, no unclaimed one",
-          run: Effect.gen(function* () {
-            const records = yield* DeviceGrantRecords.DeviceGrantRecords;
-            yield* records.insert(grant("late", { createdAt: at(950_000) }));
-            yield* records.claim("late", owner);
-            yield* records.insert(grant("early", { createdAt: at(910_000) }));
-            yield* records.claim("early", owner);
-            yield* records.decide({
-              id: "early",
-              userId: owner,
-              status: "denied",
-              amr: [],
-              now: NOW,
-            });
-            yield* records.insert(grant("theirs"));
-            yield* records.claim("theirs", rival);
-            yield* records.insert(grant("unclaimed"));
-            assert.deepStrictEqual(
-              (yield* records.listByUser(owner)).map((record) => record.id),
-              ["early", "late"],
-            );
-            assert.deepStrictEqual(yield* records.listByUser(Users.UserId("nobody")), []);
-          }),
-        },
-        {
-          name: "rows with an equal createdAt come back by id, ascending, on every adapter",
-          run: Effect.gen(function* () {
-            const records = yield* DeviceGrantRecords.DeviceGrantRecords;
-            const ids = [4, 1, 6, 3, 5, 2].map((n) => `019a8f00-0000-7000-8000-00000000000${n}`);
-            for (const id of ids) {
-              yield* records.insert(grant(id));
-              yield* records.claim(id, owner);
-            }
-            assert.deepStrictEqual(
-              (yield* records.listByUser(owner)).map((record) => record.id),
-              ids.toSorted(),
-            );
-          }),
-        },
-      ],
+      list: {
+        order: DeviceGrantRecords.deviceGrantOrder,
+        // The tied pair goes in by descending id, so insertion order cannot pass for id order.
+        arrange: Effect.gen(function* () {
+          const records = yield* DeviceGrantRecords.DeviceGrantRecords;
+          for (const [n, createdAt] of [
+            [2, 910_000],
+            [1, 910_000],
+            [3, 950_000],
+          ] as const) {
+            yield* records.insert(grant(uuid(n), { createdAt: at(createdAt) }));
+            yield* records.claim(uuid(n), owner);
+          }
+          yield* records.insert(grant(uuid(4), { createdAt: at(910_000) }));
+          yield* records.claim(uuid(4), rival);
+          return {
+            groups: [[uuid(1), uuid(2)], [uuid(3)]],
+            listed: Effect.map(records.listByUser(owner), (listed) =>
+              listed.map((record) => record.id),
+            ),
+          };
+        }),
+        cases: [
+          {
+            name: "the rows the user claimed or decided, oldest first; nobody else's, no unclaimed one",
+            run: Effect.gen(function* () {
+              const records = yield* DeviceGrantRecords.DeviceGrantRecords;
+              yield* records.insert(grant("late", { createdAt: at(950_000) }));
+              yield* records.claim("late", owner);
+              yield* records.insert(grant("early", { createdAt: at(910_000) }));
+              yield* records.claim("early", owner);
+              yield* records.decide({
+                id: "early",
+                userId: owner,
+                status: "denied",
+                amr: [],
+                now: NOW,
+              });
+              yield* records.insert(grant("theirs"));
+              yield* records.claim("theirs", rival);
+              yield* records.insert(grant("unclaimed"));
+              assert.deepStrictEqual(
+                (yield* records.listByUser(owner)).map((record) => record.id),
+                ["early", "late"],
+              );
+              assert.deepStrictEqual(yield* records.listByUser(Users.UserId("nobody")), []);
+            }),
+          },
+          {
+            name: "rows with an equal createdAt come back by id, ascending, on every adapter",
+            run: Effect.gen(function* () {
+              const records = yield* DeviceGrantRecords.DeviceGrantRecords;
+              const ids = [4, 1, 6, 3, 5, 2].map((n) => `019a8f00-0000-7000-8000-00000000000${n}`);
+              for (const id of ids) {
+                yield* records.insert(grant(id));
+                yield* records.claim(id, owner);
+              }
+              assert.deepStrictEqual(
+                (yield* records.listByUser(owner)).map((record) => record.id),
+                ids.toSorted(),
+              );
+            }),
+          },
+        ],
+      },
     },
     deleteByUser: {
       write: [
