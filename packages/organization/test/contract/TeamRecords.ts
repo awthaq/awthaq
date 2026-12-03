@@ -998,38 +998,86 @@ export const teamRecords = RecordsContract.suite(TeamRecords.TeamRecords, {
       ],
     },
     listTeamMembers: {
-      read: [
-        {
-          name: "lists the team's members",
-          run: Effect.gen(function* () {
-            const records = yield* TeamRecords.TeamRecords;
-            const t = yield* team("T");
-            for (const id of ["u1", "u2"])
-              yield* records.addTeamMember({ teamId: t.id, userId: Users.UserId(id) });
-            const members = (yield* records.listTeamMembers(t.id)).map((row) => row.userId);
-            assert.deepStrictEqual([...members].sort(), ["u1", "u2"]);
-          }),
-        },
-      ],
+      list: {
+        order: TeamRecords.teamMemberOrder,
+        arrange: Effect.gen(function* () {
+          const records = yield* TeamRecords.TeamRecords;
+          const t = yield* team("T");
+          const other = yield* team("Other");
+          const tiedFirst = yield* records.addTeamMember({
+            teamId: t.id,
+            userId: Users.UserId("u1"),
+          });
+          const tiedSecond = yield* records.addTeamMember({
+            teamId: t.id,
+            userId: Users.UserId("u2"),
+          });
+          yield* TestClock.adjust("1 millis");
+          const later = yield* records.addTeamMember({ teamId: t.id, userId: Users.UserId("u3") });
+          yield* records.addTeamMember({ teamId: other.id, userId: Users.UserId("u4") });
+          return {
+            groups: [[tiedFirst.id, tiedSecond.id], [later.id]],
+            listed: Effect.map(records.listTeamMembers(t.id), (rows) => rows.map((row) => row.id)),
+          };
+        }),
+        cases: [
+          {
+            name: "lists the team's members",
+            run: Effect.gen(function* () {
+              const records = yield* TeamRecords.TeamRecords;
+              const t = yield* team("T");
+              for (const id of ["u1", "u2"])
+                yield* records.addTeamMember({ teamId: t.id, userId: Users.UserId(id) });
+              const members = (yield* records.listTeamMembers(t.id)).map((row) => row.userId);
+              assert.deepStrictEqual([...members].sort(), ["u1", "u2"]);
+            }),
+          },
+        ],
+      },
     },
     listTeamsByUser: {
-      read: [
-        {
-          name: "listTeamsByUser returns only teams, within one org, the user belongs to",
-          run: Effect.gen(function* () {
-            const records = yield* TeamRecords.TeamRecords;
-            const teamA = yield* records.createTeam({ organizationId: orgId, name: "A" });
-            yield* records.createTeam({ organizationId: orgId, name: "B" });
-            const teamC = yield* records.createTeam({ organizationId: "other-org", name: "C" });
-            yield* records.addTeamMember({ teamId: teamA.id, userId: Users.UserId("user-1") });
-            yield* records.addTeamMember({ teamId: teamC.id, userId: Users.UserId("user-1") });
+      list: {
+        order: TeamRecords.teamOrder,
+        arrange: Effect.gen(function* () {
+          const records = yield* TeamRecords.TeamRecords;
+          const user = Users.UserId("user-1");
+          const tiedFirst = yield* team("tied-a");
+          const tiedSecond = yield* team("tied-b");
+          yield* TestClock.adjust("1 millis");
+          const later = yield* team("later");
+          const notJoined = yield* team("not-joined");
+          const elsewhere = yield* records.createTeam({
+            organizationId: "other-org",
+            name: "elsewhere",
+          });
+          for (const joined of [later, tiedSecond, tiedFirst, elsewhere])
+            yield* records.addTeamMember({ teamId: joined.id, userId: user });
+          yield* records.addTeamMember({ teamId: notJoined.id, userId: Users.UserId("user-2") });
+          return {
+            groups: [[tiedFirst.id, tiedSecond.id], [later.id]],
+            listed: Effect.map(records.listTeamsByUser(orgId, user), (rows) =>
+              rows.map((row) => row.id),
+            ),
+          };
+        }),
+        cases: [
+          {
+            name: "listTeamsByUser returns only teams, within one org, the user belongs to",
+            run: Effect.gen(function* () {
+              const records = yield* TeamRecords.TeamRecords;
+              const teamA = yield* records.createTeam({ organizationId: orgId, name: "A" });
+              yield* records.createTeam({ organizationId: orgId, name: "B" });
+              const teamC = yield* records.createTeam({ organizationId: "other-org", name: "C" });
+              yield* records.addTeamMember({ teamId: teamA.id, userId: Users.UserId("user-1") });
+              yield* records.addTeamMember({ teamId: teamC.id, userId: Users.UserId("user-1") });
 
-            const teams = yield* records.listTeamsByUser(orgId, Users.UserId("user-1"));
-            assert.strictEqual(teams.length, 1);
-            assert.strictEqual(teams[0]?.id, teamA.id);
-          }),
-        },
-      ],
+              const teams = yield* records.listTeamsByUser(orgId, Users.UserId("user-1"));
+              assert.strictEqual(teams.length, 1);
+              assert.strictEqual(teams[0]?.id, teamA.id);
+            }),
+          },
+        ],
+      },
     },
   },
   // OHS-002 and OHS-001: what the database holds after a mid-operation failure, and the closure table itself.

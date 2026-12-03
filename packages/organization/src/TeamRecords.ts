@@ -26,7 +26,7 @@
 
 import { Keyset, SqlTransaction } from "@awthaq/ports";
 import { Users } from "@awthaq/core";
-import { Models as SqlModels, SqlStore, StoreFailure, TenantScoped } from "@awthaq/sql";
+import { KeysetSql, Models as SqlModels, SqlStore, StoreFailure, TenantScoped } from "@awthaq/sql";
 import * as Brand from "effect/Brand";
 import * as Context from "effect/Context";
 import * as SecureRandom from "effect/crypto/SecureRandom";
@@ -304,6 +304,25 @@ export const teamOrder: Keyset.Order<TeamRecord> = {
   ],
 };
 
+/** `listTeamMembers`' order: `(createdAt, id)` ascending, `id` by code unit. */
+export const teamMemberOrder: Keyset.Order<TeamMembershipRecord> = {
+  keys: [
+    Keyset.key({
+      column: "createdAt",
+      direction: "asc",
+      order: DateTime.Order,
+      row: (member) => member.createdAt,
+    }),
+    Keyset.key({
+      column: "id",
+      direction: "asc",
+      text: "canonical",
+      order: Ord.String,
+      row: (member) => member.id,
+    }),
+  ],
+};
+
 // ---- layerMemory ------------------------------------------------------------
 
 interface State {
@@ -492,15 +511,12 @@ export const layerMemory = Layer.effect(
     const listTeamsByOrganization: TeamRecordsShape["listTeamsByOrganization"] = (organizationId) =>
       Ref.get(state).pipe(
         Effect.map((s) =>
-          Array.from(HashMap.values(s.teams))
-            .filter((row) => row.organizationId === organizationId)
-            .sort(
-              Keyset.chronological({
-                createdAt: (row: TeamRecord) => row.createdAt,
-                id: (row) => row.id,
-                direction: "asc",
-              }),
+          Keyset.sorted(
+            teamOrder,
+            Array.from(HashMap.values(s.teams)).filter(
+              (row) => row.organizationId === organizationId,
             ),
+          ),
         ),
       );
 
@@ -733,7 +749,10 @@ export const layerMemory = Layer.effect(
     const listTeamMembers: TeamRecordsShape["listTeamMembers"] = (teamId) =>
       Ref.get(state).pipe(
         Effect.map((s) =>
-          Array.from(HashMap.values(s.memberships)).filter((row) => row.teamId === teamId),
+          Keyset.sorted(
+            teamMemberOrder,
+            Array.from(HashMap.values(s.memberships)).filter((row) => row.teamId === teamId),
+          ),
         ),
       );
 
@@ -745,8 +764,11 @@ export const layerMemory = Layer.effect(
               .filter((row) => row.userId === userId)
               .map((row) => row.teamId),
           );
-          return Array.from(HashMap.values(s.teams)).filter(
-            (row) => row.organizationId === organizationId && teamIds.has(row.id),
+          return Keyset.sorted(
+            teamOrder,
+            Array.from(HashMap.values(s.teams)).filter(
+              (row) => row.organizationId === organizationId && teamIds.has(row.id),
+            ),
           );
         }),
       );
@@ -933,7 +955,7 @@ export const layerSql = Layer.effect(
       Request: Schema.String,
       Result: TeamRow,
       execute: (organizationId) =>
-        sql`SELECT * FROM organization_team WHERE "organizationId" = ${organizationId} ORDER BY "createdAt" ASC, id ASC`,
+        sql`SELECT * FROM organization_team t WHERE t."organizationId" = ${organizationId} ORDER BY ${KeysetSql.orderBy(teamOrder)(sql)}`,
     });
 
     const updateTeamQuery = SqlSchema.findOneOption({
@@ -995,7 +1017,7 @@ export const layerSql = Layer.effect(
       Request: Schema.String,
       Result: TeamMembershipRow,
       execute: (teamId) =>
-        sql`SELECT * FROM organization_team_membership WHERE "teamId" = ${teamId}`,
+        sql`SELECT * FROM organization_team_membership WHERE "teamId" = ${teamId} ORDER BY ${KeysetSql.orderBy(teamMemberOrder)(sql)}`,
     });
 
     const deleteTeamMembershipQuery = SqlSchema.findOneOption({
@@ -1012,6 +1034,7 @@ export const layerSql = Layer.effect(
           SELECT t.* FROM organization_team t
           INNER JOIN organization_team_membership tm ON tm."teamId" = t.id
           WHERE t."organizationId" = ${r.organizationId} AND tm."userId" = ${r.userId}
+          ORDER BY ${KeysetSql.orderBy(teamOrder)(sql)}
         `,
     });
 
