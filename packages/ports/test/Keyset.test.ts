@@ -27,6 +27,7 @@ const idKey = (direction: Keyset.Direction) =>
   Keyset.key({
     column: "id",
     direction,
+    text: "collation",
     order: Order.String,
     row: (row: Row) => row.id,
     cursor: (cursor: Cursor) => cursor.id,
