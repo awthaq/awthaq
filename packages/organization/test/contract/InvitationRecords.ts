@@ -9,6 +9,7 @@ import * as DateTime from "effect/DateTime";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
+import * as TestClock from "effect/testing/TestClock";
 import * as InvitationRecords from "../../src/InvitationRecords.ts";
 import { ambientOrganization, grant } from "../support.ts";
 
@@ -40,6 +41,44 @@ const invite = (
       },
       options,
     );
+  });
+
+/**
+ * Three invitations a listing returns (two created at one instant, one a millisecond later) and one it must not:
+ * `fields` places each in or out of the listing, `list` is the operation under test.
+ */
+const arrangeInvitations = (
+  fields: (
+    index: number,
+    matching: boolean,
+  ) => {
+    readonly email: string;
+    readonly inviterId: Users.UserId;
+    readonly organizationId: string;
+  },
+  list: (
+    records: InvitationRecords.InvitationRecordsShape,
+  ) => Effect.Effect<ReadonlyArray<InvitationRecords.InvitationRecord>, unknown>,
+) =>
+  Effect.gen(function* () {
+    const records = yield* InvitationRecords.InvitationRecords;
+    const expiresAt = yield* future(48);
+    const create = (index: number, matching: boolean) =>
+      records.create({
+        ...fields(index, matching),
+        role: ["member"],
+        expiresAt,
+        tokenHash: nextHash(),
+      });
+    const tiedFirst = yield* create(1, true);
+    const tiedSecond = yield* create(2, true);
+    yield* TestClock.adjust(Duration.millis(1));
+    const later = yield* create(3, true);
+    yield* create(4, false);
+    return {
+      groups: [[tiedFirst.id, tiedSecond.id], [later.id]],
+      listed: Effect.map(list(records), (rows) => rows.map((row) => row.id)),
+    };
   });
 
 let isolationCounter = 0;
@@ -344,71 +383,104 @@ export const invitationRecords = RecordsContract.suite(InvitationRecords.Invitat
       ],
     },
     listByOrganization: {
-      read: [
-        {
-          name: "listByOrganization and listByEmail filter correctly",
-          run: Effect.gen(function* () {
-            const records = yield* InvitationRecords.InvitationRecords;
-            const expiresAt = yield* future(48);
-            yield* records.create({
-              email: "a@example.com",
-              inviterId: inviter,
-              organizationId: "org-a",
-              role: ["member"],
-              expiresAt,
-              tokenHash: nextHash(),
-            });
-            yield* records.create({
-              email: "a@example.com",
-              inviterId: inviter,
-              organizationId: "org-b",
-              role: ["member"],
-              expiresAt,
-              tokenHash: nextHash(),
-            });
-            assert.strictEqual((yield* records.listByOrganization("org-a")).length, 1);
-            assert.strictEqual((yield* records.listByEmail(grant, "a@example.com")).length, 2);
+      list: {
+        order: InvitationRecords.invitationOrder,
+        arrange: arrangeInvitations(
+          (index, matching) => ({
+            email: `member-${index}@example.com`,
+            inviterId: inviter,
+            organizationId: matching ? "org-a" : "org-b",
           }),
-        },
-      ],
+          (records) => records.listByOrganization("org-a"),
+        ),
+        cases: [
+          {
+            name: "listByOrganization and listByEmail filter correctly",
+            run: Effect.gen(function* () {
+              const records = yield* InvitationRecords.InvitationRecords;
+              const expiresAt = yield* future(48);
+              yield* records.create({
+                email: "a@example.com",
+                inviterId: inviter,
+                organizationId: "org-a",
+                role: ["member"],
+                expiresAt,
+                tokenHash: nextHash(),
+              });
+              yield* records.create({
+                email: "a@example.com",
+                inviterId: inviter,
+                organizationId: "org-b",
+                role: ["member"],
+                expiresAt,
+                tokenHash: nextHash(),
+              });
+              assert.strictEqual((yield* records.listByOrganization("org-a")).length, 1);
+              assert.strictEqual((yield* records.listByEmail(grant, "a@example.com")).length, 2);
+            }),
+          },
+        ],
+      },
     },
     listByEmail: {
-      read: [
-        {
-          name: "lists an email's invitations across organizations, case-insensitively",
-          run: Effect.gen(function* () {
-            const records = yield* InvitationRecords.InvitationRecords;
-            yield* invite("Who@Example.com");
-            yield* records.create({
-              email: "who@example.com",
-              inviterId: inviter,
-              organizationId: "org-2",
-              role: ["member"],
-              expiresAt: yield* future(48),
-              tokenHash: nextHash(),
-            });
-            assert.strictEqual((yield* records.listByEmail(grant, "WHO@example.com")).length, 2);
+      list: {
+        order: InvitationRecords.invitationOrder,
+        arrange: arrangeInvitations(
+          (index, matching) => ({
+            email: matching ? "who@example.com" : "other@example.com",
+            inviterId: inviter,
+            organizationId: `org-${index}`,
           }),
-        },
-      ],
+          (records) => records.listByEmail(grant, "WHO@example.com"),
+        ),
+        cases: [
+          {
+            name: "lists an email's invitations across organizations, case-insensitively",
+            run: Effect.gen(function* () {
+              const records = yield* InvitationRecords.InvitationRecords;
+              yield* invite("Who@Example.com");
+              yield* records.create({
+                email: "who@example.com",
+                inviterId: inviter,
+                organizationId: "org-2",
+                role: ["member"],
+                expiresAt: yield* future(48),
+                tokenHash: nextHash(),
+              });
+              assert.strictEqual((yield* records.listByEmail(grant, "WHO@example.com")).length, 2);
+            }),
+          },
+        ],
+      },
     },
     listByInviter: {
-      read: [
-        {
-          name: "lists every invitation the user sent, any status",
-          run: Effect.gen(function* () {
-            const records = yield* InvitationRecords.InvitationRecords;
-            const a = yield* invite("a@example.com");
-            yield* invite("b@example.com");
-            yield* records.transition(orgId, a.id, { from: "pending", to: "rejected" });
-            assert.strictEqual((yield* records.listByInviter(grant, inviter)).length, 2);
-            assert.strictEqual(
-              (yield* records.listByInviter(grant, Users.UserId("nobody"))).length,
-              0,
-            );
+      list: {
+        order: InvitationRecords.invitationOrder,
+        arrange: arrangeInvitations(
+          (index, matching) => ({
+            email: `invitee-${index}@example.com`,
+            inviterId: matching ? inviter : Users.UserId("nobody"),
+            organizationId: orgId,
           }),
-        },
-      ],
+          (records) => records.listByInviter(grant, inviter),
+        ),
+        cases: [
+          {
+            name: "lists every invitation the user sent, any status",
+            run: Effect.gen(function* () {
+              const records = yield* InvitationRecords.InvitationRecords;
+              const a = yield* invite("a@example.com");
+              yield* invite("b@example.com");
+              yield* records.transition(orgId, a.id, { from: "pending", to: "rejected" });
+              assert.strictEqual((yield* records.listByInviter(grant, inviter)).length, 2);
+              assert.strictEqual(
+                (yield* records.listByInviter(grant, Users.UserId("nobody"))).length,
+                0,
+              );
+            }),
+          },
+        ],
+      },
     },
     countPendingByInviter: {
       read: [

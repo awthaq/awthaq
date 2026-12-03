@@ -7,7 +7,8 @@
 // caller (`Organization.ts`) transitions it explicitly via `transition` (a compare-and-set from `pending`).
 
 import { Users } from "@awthaq/core";
-import { Models as SqlModels, SqlStore, StoreFailure, TenantScoped } from "@awthaq/sql";
+import { Keyset } from "@awthaq/ports";
+import { KeysetSql, Models as SqlModels, SqlStore, StoreFailure, TenantScoped } from "@awthaq/sql";
 import * as Context from "effect/Context";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Data from "effect/Data";
@@ -16,6 +17,7 @@ import * as Effect from "effect/Effect";
 import * as HashMap from "effect/HashMap";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
+import * as Ord from "effect/Order";
 import * as Ref from "effect/Ref";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
@@ -42,6 +44,25 @@ export interface InvitationRecord {
    */
   readonly tokenHash: Option.Option<string>;
 }
+
+/** The one order every invitation listing answers in on both adapters: `(createdAt, id)` ascending, `id` by code unit. */
+export const invitationOrder: Keyset.Order<InvitationRecord> = {
+  keys: [
+    Keyset.key({
+      column: "createdAt",
+      direction: "asc",
+      order: DateTime.Order,
+      row: (record) => record.createdAt,
+    }),
+    Keyset.key({
+      column: "id",
+      direction: "asc",
+      text: "canonical",
+      order: Ord.String,
+      row: (record) => record.id,
+    }),
+  ],
+};
 
 export class InvitationRecordNotFound extends Data.TaggedError("InvitationRecordNotFound")<{
   readonly id: string;
@@ -259,6 +280,7 @@ export const layerMemory = Layer.effect(
         Effect.map((s) =>
           Array.from(HashMap.values(s)).filter((row) => row.organizationId === organizationId),
         ),
+        Effect.map((rows) => Keyset.sorted(invitationOrder, rows)),
       );
 
     const listByEmail: InvitationRecordsShape["listByEmail"] = (_grant, email) =>
@@ -266,6 +288,7 @@ export const layerMemory = Layer.effect(
         Effect.map((s) =>
           Array.from(HashMap.values(s)).filter((row) => row.email === email.toLowerCase()),
         ),
+        Effect.map((rows) => Keyset.sorted(invitationOrder, rows)),
       );
 
     const listByInviter: InvitationRecordsShape["listByInviter"] = (_grant, inviterId) =>
@@ -273,6 +296,7 @@ export const layerMemory = Layer.effect(
         Effect.map((s) =>
           Array.from(HashMap.values(s)).filter((row) => row.inviterId === inviterId),
         ),
+        Effect.map((rows) => Keyset.sorted(invitationOrder, rows)),
       );
 
     const countPendingByInviter: InvitationRecordsShape["countPendingByInviter"] = (
@@ -451,20 +475,24 @@ export const layerSql = Layer.effect(
       Request: Schema.String,
       Result: InvitationRow,
       execute: (organizationId) =>
-        sql`SELECT * FROM organization_invitation WHERE "organizationId" = ${organizationId}`,
+        sql`SELECT * FROM organization_invitation WHERE "organizationId" = ${organizationId}
+              ORDER BY ${KeysetSql.orderBy(invitationOrder)(sql)}`,
     });
 
     const listByEmailQuery = SqlSchema.findAll({
       Request: Schema.String,
       Result: InvitationRow,
-      execute: (email) => sql`SELECT * FROM organization_invitation WHERE email = ${email}`,
+      execute: (email) =>
+        sql`SELECT * FROM organization_invitation WHERE email = ${email}
+              ORDER BY ${KeysetSql.orderBy(invitationOrder)(sql)}`,
     });
 
     const listByInviterQuery = SqlSchema.findAll({
       Request: Schema.String,
       Result: InvitationRow,
       execute: (inviterId) =>
-        sql`SELECT * FROM organization_invitation WHERE "inviterId" = ${inviterId}`,
+        sql`SELECT * FROM organization_invitation WHERE "inviterId" = ${inviterId}
+              ORDER BY ${KeysetSql.orderBy(invitationOrder)(sql)}`,
     });
 
     // MTI-005: a COUNT(*), never a full-row materialization.
