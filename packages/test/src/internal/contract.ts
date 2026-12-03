@@ -116,8 +116,12 @@ const backendBefore = Effect.gen(function* () {
     );
 });
 
-/** How long one `pages(limit)` walk may take before the case fails: a cursor that never advances loops for ever. */
-const PAGES_BOUND: Duration.Input = "10 seconds";
+/**
+ * How long one `pages(limit)` walk may take before the case fails: a cursor that never advances loops for ever.
+ * A walk is a handful of rows, so 3 s is far above a real one; it stays under vitest's default 5 s `testTimeout`
+ * (memory and SQLite runs), which would otherwise end the case first with a generic timeout and no named refusal.
+ */
+const PAGES_BOUND: Duration.Input = "3 seconds";
 
 /** A real-clock timer (cases run under `TestClock`, so `Effect.timeout` would never fire); interruption clears it. */
 const realTimer = (duration: Duration.Input) =>
