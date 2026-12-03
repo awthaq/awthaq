@@ -8,7 +8,7 @@
 
 import { Users } from "@awthaq/core";
 import { Defects, Keyset } from "@awthaq/ports";
-import { Models as SqlModels, StoreFailure } from "@awthaq/sql";
+import { KeysetSql, Models as SqlModels, StoreFailure } from "@awthaq/sql";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -95,17 +95,6 @@ export const apiKeyClientOrder: Keyset.Order<ApiKeyClientRecord> = {
 
 // ---- layerMemory ------------------------------------------------------------
 
-const newestFirst = (
-  records: ReadonlyArray<ApiKeyClientRecord>,
-): ReadonlyArray<ApiKeyClientRecord> =>
-  [...records].sort(
-    Keyset.chronological({
-      createdAt: (record: ApiKeyClientRecord) => record.createdAt,
-      id: (record) => record.clientId,
-      direction: "desc",
-    }),
-  );
-
 type Clients = HashMap.HashMap<string, ApiKeyClientRecord>;
 
 /** The memory twin of SQL's primary-key violation: a caller-minted id is never reused. */
@@ -140,7 +129,10 @@ export const layerMemory = Layer.effect(
       listByOwner: (ownerId) =>
         Ref.get(state).pipe(
           Effect.map((records) =>
-            newestFirst(HashMap.toValues(records).filter((record) => record.ownerId === ownerId)),
+            Keyset.sorted(
+              apiKeyClientOrder,
+              HashMap.toValues(records).filter((record) => record.ownerId === ownerId),
+            ),
           ),
         ),
       revoke: (clientId, at) =>
@@ -224,7 +216,7 @@ export const layerSql = Layer.effect(
       Result: Row,
       execute: (ownerId) => sql`
         SELECT * FROM apikey_client WHERE "ownerId" = ${ownerId}
-        ORDER BY "createdAt" DESC, "clientId" DESC
+        ORDER BY ${KeysetSql.orderBy(apiKeyClientOrder)(sql)}
       `,
     });
 
