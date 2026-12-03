@@ -592,3 +592,90 @@ describe("getSession delivers the settled rotation (RES-02)", () => {
       assert.strictEqual(session?.rotated?.cookie.name, Api.SessionCookie.key);
     }));
 });
+
+/** RES-03: the memory `Users` decorated to count every `findById` (one shared counter); every other member passes through. */
+const countingUsers = () => {
+  const reads = { findById: 0 };
+  const layer = Layer.effect(
+    Users.Users,
+    Effect.gen(function* () {
+      const real = yield* Users.Users;
+      return Users.Users.of({
+        ...real,
+        findById: (id) =>
+          Effect.suspend(() => {
+            reads.findById += 1;
+            return real.findById(id);
+          }),
+      });
+    }),
+  ).pipe(Layer.provide(Users.layer.pipe(Layer.provide(Persistence.memory))));
+  return { layer, reads };
+};
+
+/** `TestLayer`'s composition with one `Users` layer value feeding both the runtime and the resolver (one instance). */
+const oneUsersLayer = <RU>(
+  users: Layer.Layer<Users.Users, never, RU>,
+  resolver: Layer.Layer<Credentials.PrincipalResolver, never, Users.Users>,
+) =>
+  Layer.mergeAll(
+    resolver,
+    Sessions.layer.pipe(Layer.provide(Persistence.memory)),
+    TestClock.layer(),
+  ).pipe(
+    Layer.provideMerge(users),
+    Layer.provideMerge(NodeCrypto.layer),
+    Layer.provideMerge(AuthEvents.layer),
+    Layer.provideMerge(AuditLog.layer.pipe(Layer.provide(Persistence.memory))),
+    Layer.provideMerge(Hooks.HooksLive),
+  );
+
+/** Creates a user and a session, resets the counter, calls `getSession` once; the answer and the reads it made. */
+const readsOfOneGetSession = <R>(
+  layer: Layer.Layer<R | Users.Users | Sessions.Sessions | Credentials.PrincipalResolver>,
+  reads: { findById: number },
+) =>
+  withRuntime(layer, async (runtime) => {
+    const issued = await runtime.runPromise(
+      Effect.gen(function* () {
+        const users = yield* Users.Users;
+        const sessions = yield* Sessions.Sessions;
+        const user = yield* users.create({
+          identity: { _tag: "Email", email: "one-read@example.com" },
+          name: "One read",
+        });
+        return {
+          user,
+          issued: yield* sessions.issue({ userId: user.id }).pipe(TestAuth.withoutRequest),
+        };
+      }),
+    );
+    reads.findById = 0;
+    const session = await getSession(
+      headersWithCookie(cookieHeaderFor(issued.issued.token)),
+      runtime,
+    );
+    return { resolvedUser: session?.user.id === issued.user.id, findById: reads.findById };
+  });
+
+describe("getSession reads the user once (RES-03)", () => {
+  // Held until 14-05's one call: today the resolver's own read and the one beside it make two.
+  it.fails("R1 under PrincipalResolverWithUserFactsLive one getSession makes exactly one findById", async () => {
+    const { layer, reads } = countingUsers();
+    assert.deepStrictEqual(
+      await readsOfOneGetSession(
+        oneUsersLayer(layer, Credentials.PrincipalResolverWithUserFactsLive),
+        reads,
+      ),
+      { resolvedUser: true, findById: 1 },
+    );
+  });
+
+  it("R2 under PrincipalResolverLive one getSession makes exactly one findById", async () => {
+    const { layer, reads } = countingUsers();
+    assert.deepStrictEqual(
+      await readsOfOneGetSession(oneUsersLayer(layer, Credentials.PrincipalResolverLive), reads),
+      { resolvedUser: true, findById: 1 },
+    );
+  });
+});
