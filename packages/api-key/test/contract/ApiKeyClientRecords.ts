@@ -18,6 +18,9 @@ const other = Users.UserId("owner-2");
 
 const at = (millis: number) => DateTime.makeUnsafe(millis);
 
+/** The BASE-06 client ids: one instant, ordered among themselves by each backend's own comparison. */
+const tied = ["key-1", "Key-1", "key_1", "KEY1", "key10"] as const;
+
 /** A client as `ApiKey.registerClient` would build it. */
 const client = (
   clientId: string,
@@ -93,23 +96,39 @@ export const apiKeyClientRecords = RecordsContract.suite(ApiKeyClientRecords.Api
       ],
     },
     listByOwner: {
-      read: [
-        {
-          name: "the owner's clients, newest first, equal times by client id descending; nobody else's",
-          run: Effect.gen(function* () {
-            const records = yield* ApiKeyClientRecords.ApiKeyClientRecords;
-            yield* records.insert(client("a", { createdAt: at(1_000) }));
-            yield* records.insert(client("b", { createdAt: at(2_000) }));
-            yield* records.insert(client("c", { createdAt: at(2_000) }));
-            yield* records.insert(client("d", { ownerId: other, createdAt: at(3_000) }));
-            assert.deepStrictEqual(
-              (yield* records.listByOwner(owner)).map((record) => record.clientId),
-              ["c", "b", "a"],
-            );
-            assert.deepStrictEqual(yield* records.listByOwner(Users.UserId("nobody")), []);
-          }),
-        },
-      ],
+      list: {
+        order: ApiKeyClientRecords.apiKeyClientOrder,
+        // The five tied ids come back together, the same way twice; `key2` is newer, so it comes first.
+        arrange: Effect.gen(function* () {
+          const records = yield* ApiKeyClientRecords.ApiKeyClientRecords;
+          for (const id of tied) yield* records.insert(client(id, { createdAt: at(1_000) }));
+          yield* records.insert(client("key2", { createdAt: at(1_001) }));
+          yield* records.insert(client("other-owner", { ownerId: other, createdAt: at(1_000) }));
+          return {
+            groups: [[...tied], ["key2"]],
+            listed: Effect.map(records.listByOwner(owner), (listed) =>
+              listed.map((record) => record.clientId),
+            ),
+          };
+        }),
+        cases: [
+          {
+            name: "the owner's clients, newest first, equal times by client id descending; nobody else's",
+            run: Effect.gen(function* () {
+              const records = yield* ApiKeyClientRecords.ApiKeyClientRecords;
+              yield* records.insert(client("a", { createdAt: at(1_000) }));
+              yield* records.insert(client("b", { createdAt: at(2_000) }));
+              yield* records.insert(client("c", { createdAt: at(2_000) }));
+              yield* records.insert(client("d", { ownerId: other, createdAt: at(3_000) }));
+              assert.deepStrictEqual(
+                (yield* records.listByOwner(owner)).map((record) => record.clientId),
+                ["c", "b", "a"],
+              );
+              assert.deepStrictEqual(yield* records.listByOwner(Users.UserId("nobody")), []);
+            }),
+          },
+        ],
+      },
     },
     revoke: {
       atomic: [

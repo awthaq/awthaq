@@ -15,6 +15,7 @@ import * as Effect from "effect/Effect";
 import * as HashMap from "effect/HashMap";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
+import * as Ord from "effect/Order";
 import * as Ref from "effect/Ref";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
@@ -69,6 +70,28 @@ export class ApiKeyClientRecords extends Context.Service<
   ApiKeyClientRecords,
   ApiKeyClientRecordsShape
 >()("awthaq/api-key/records/ApiKeyClientRecords") {}
+
+/**
+ * The one order both adapters answer `listByOwner` in: newest first, equal times by client id descending. A
+ * client id is caller-supplied text, so equal-time ties follow each backend's own comparison of it.
+ */
+export const apiKeyClientOrder: Keyset.Order<ApiKeyClientRecord> = {
+  keys: [
+    Keyset.key({
+      column: "createdAt",
+      direction: "desc",
+      order: DateTime.Order,
+      row: (record: ApiKeyClientRecord) => record.createdAt,
+    }),
+    Keyset.key({
+      column: "clientId",
+      direction: "desc",
+      text: "collation",
+      order: Ord.String,
+      row: (record: ApiKeyClientRecord) => record.clientId,
+    }),
+  ],
+};
 
 // ---- layerMemory ------------------------------------------------------------
 
