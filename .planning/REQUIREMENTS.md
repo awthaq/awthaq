@@ -74,7 +74,7 @@ The open findings of `.planning/phases/11-live-organization-write-gate/11-CENSUS
 - [x] **CEN-04**: Organization deletion removes the team forest under the team-forest key, so team removal and team move serialize with it: red first on Postgres (deadlock, closure residue), then green (F2, F3, D-07)
 - [x] **CEN-05**: Account erasure removes organization memberships before team memberships, so it no longer deadlocks with organization deletion: red first on Postgres, then green (F5, D-08)
 - [x] **CEN-06**: Roster apply converges on a concurrent membership removal or add, answers `TeamNotFound` when the team is gone (as `rename` and `addMember` do), leaves no team membership for a removed team, and returns only what it wrote (F6, census P9, D-09, D-10, D-12)
-- [ ] **CEN-07**: Team removal deletes memberships and closure before the team row, so it no longer deadlocks with member removal, member-from-organization-teams removal or erasure: red first on Postgres, then green, without reopening the P9 orphan (F8, D-14)
+- [x] **CEN-07**: Team removal deletes memberships and closure before the team row, so it no longer deadlocks with member removal, member-from-organization-teams removal or erasure: red first on Postgres, then green, without reopening the P9 orphan (F8, D-14)
 - [ ] **CEN-08**: Census section 9 records every finding's outcome (F1 to F8, F1d "no standalone path", residuals), every census cite matches the tree and `11-census-check.sh` exits 0 with the new gated rows; ADR-EA-041 Revision 1.11 records the lock-order change; the Phase 8 draft and its script are marked superseded; BEH-EA-287 and BEH-EA-289 record the shipped answers (F7, D-02, D-03)
 - [ ] **CEN-09**: The phase closes with three consecutive full-parallel `pnpm test:pg` runs green, every gate compared with the Phase 14 close (unit 7027 / 1 / 54; Postgres vitest 7100 / 1 / 2) plus the named movement (D-06b)
 
@@ -157,7 +157,7 @@ Which phases cover which requirements. Updated during roadmap creation.
 | CEN-04 | Phase 14.1 | Complete |
 | CEN-05 | Phase 14.1 | Complete |
 | CEN-06 | Phase 14.1 | Complete |
-| CEN-07 | Phase 14.1 | Pending |
+| CEN-07 | Phase 14.1 | Complete |
 | CEN-08 | Phase 14.1 | Pending |
 | CEN-09 | Phase 14.1 | Pending |
 

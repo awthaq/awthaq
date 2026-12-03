@@ -297,7 +297,7 @@ Phases execute in numeric order: 8 → 9 → 10 → 11 → 12 → 13 → 14
 | 12. Tenancy catalogue | v1.1 | 4/4 | Complete    | 2026-12-02 |
 | 13. One declared order per Records listing | v1.1 | 12/12 | Complete    | 2026-12-03 |
 | 14. Credentials one-call resolution (droppable) | v1.1 | 8/8 | Complete    | 2026-12-03 |
-| 14.1. Address tech debt: live-gate census F1-F7 (INSERTED) | v1.1 | 5/8 | In Progress | - |
+| 14.1. Address tech debt: live-gate census F1-F7 (INSERTED) | v1.1 | 6/8 | In Progress | - |
 
 ### Phase 14.1: Address tech debt: live-gate census F1-F7 (INSERTED)
 
@@ -310,7 +310,7 @@ Phases execute in numeric order: 8 → 9 → 10 → 11 → 12 → 13 → 14
   3. Roster apply skips a membership a concurrent call already removed or added, answers `TeamNotFound` when the team is gone (as `rename` and `addMember` do), never leaves a team membership for a removed team, and returns only what it wrote, matching its events.
   4. `11-CENSUS.md` section 9 records each finding's outcome (F1 to F8, F1d "no standalone path", residuals), every cite matches the tree and `11-census-check.sh` exits 0 with the new gated rows; ADR-EA-041 Revision 1.11 records the lock-order change; the Phase 8 draft and its script are marked superseded; BEH-EA-287 and BEH-EA-289 carry the shipped answers.
   5. The phase closes with three consecutive full-parallel `pnpm test:pg` runs green and every gate compared with the Phase 14 close plus the named movement.
-**Plans:** 5/8 plans executed
+**Plans:** 6/8 plans executed
 
 Plans:
 **Wave 1**
@@ -329,7 +329,7 @@ Plans:
 - [x] 14.1-05-PLAN.md — F1b: the SAML session record under the gate, skipped on refusal, ACS-over-Postgres races and twin (CEN-02)
 
 **Wave 6** *(blocked on Wave 5 completion)*
-- [ ] 14.1-06-PLAN.md — F8 red on three paths, the P9 guard race, the measured conflict with D-14's order decided at a checkpoint, then the `removeTeam` reorder (CEN-07)
+- [x] 14.1-06-PLAN.md — F8 red on three paths, the P9 guard race, the measured conflict with D-14's order decided at a checkpoint, then the `removeTeam` reorder (CEN-07)
 
 **Wave 7** *(blocked on Wave 6 completion)*
 - [ ] 14.1-07-PLAN.md — census section 9 and every cite re-pointed, `11-census-check.sh` to G16, ADR-EA-041 1.11, BEH-EA-287/289, F7 supersede marks (CEN-08)
