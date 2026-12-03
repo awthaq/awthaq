@@ -5,16 +5,16 @@ milestone_name: Architecture Deepening, batch 4
 current_phase: 13
 current_phase_name: One declared order per Records listing
 status: executing
-stopped_at: Completed 13-05-PLAN.md
-last_updated: "2026-12-03T01:51:56.921Z"
+stopped_at: Completed 13-06-PLAN.md
+last_updated: "2026-12-03T02:01:51.429Z"
 last_activity: 2026-12-03
 last_activity_desc: Phase 13 execution started
-state_head: 46086508fa3a56c4bf3c22b43ba9fd6de1c63821
+state_head: 8e6da89709fad99e93342d52c10461ac48b974fb
 progress:
   total_phases: 7
   completed_phases: 5
   total_plans: 45
-  completed_plans: 38
+  completed_plans: 39
   percent: 71
 ---
 
@@ -30,7 +30,7 @@ See: .planning/PROJECT.md (updated 2026-12-02)
 ## Current Position
 
 Phase: 13 (One declared order per Records listing) — EXECUTING
-Plan: 6 of 12
+Plan: 7 of 12
 Status: Ready to execute
 Last activity: 2026-12-03 — Phase 13 execution started
 
@@ -100,6 +100,7 @@ Progress: [███████░░░] 71%
 | Phase 13 P03 | 35 min | 3 tasks | 6 files |
 | Phase 13 P04 | 18 min | 3 tasks | 8 files |
 | Phase 13 P05 | 20 min | 3 tasks | 4 files |
+| Phase 13 P06 | about 15 min | 2 tasks | 4 files |
 
 ## Accumulated Context
 
@@ -167,6 +168,7 @@ Recent decisions affecting current work:
 - [Phase 13]: 13-04: listByIds keeps no argument order (memory Set filter then Keyset.sorted(pageOrder); SQL IN plus derived ORDER BY, empty guard kept)
 - [Phase 13]: 13-04: Membership offset paging orders before it windows (ORDER BY derived from membershipOrder, Keyset.reverse for desc, then LIMIT/OFFSET in one statement)
 - [Phase 13]: 13-05: teamOrder is qualified (t.createdAt, t.id) so the aliased single-table and join statements share it; ancestorOrder is the single key c.depth; Positioned { team, depth } rows carry the closure depth on memory
+- [Phase 13]: 13-06: SamlRecords.sessionOrder sessionId key is canonical (core mints session ids as UUIDv7); SCIM list keeps offset/total with ORDER BY derived before LIMIT/OFFSET
 
 ### Pending Todos
 
@@ -194,8 +196,8 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-12-03T01:51:56.527Z
-Stopped at: Completed 13-05-PLAN.md
+Last session: 2026-12-03T02:01:50.896Z
+Stopped at: Completed 13-06-PLAN.md
 Resume file: None
 
 ## Operator Next Steps
