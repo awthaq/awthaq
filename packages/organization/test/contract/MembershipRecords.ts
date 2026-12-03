@@ -280,76 +280,111 @@ export const membershipRecords = RecordsContract.suite(MembershipRecords.Members
       ],
     },
     listByOrganization: {
-      read: [
-        {
-          name: "listByOrganization returns every member, oldest-first by default",
-          run: Effect.gen(function* () {
-            const records = yield* MembershipRecords.MembershipRecords;
-            yield* records.create({ userId: userA, organizationId: orgId, role: ["owner"] });
-            yield* TestClock.adjust(Duration.millis(1));
-            yield* records.create({ userId: userB, organizationId: orgId, role: ["member"] });
-
-            const all = yield* records.listByOrganization(orgId);
-            assert.strictEqual(all.length, 2);
-            assert.strictEqual(all[0]?.userId, userA);
-            assert.strictEqual(all[1]?.userId, userB);
-          }),
-        },
-        {
-          name: "honours sortDirection desc, and pages after ordering (plan 24 R1)",
-          run: Effect.gen(function* () {
-            const records = yield* MembershipRecords.MembershipRecords;
-            for (const id of ["m1", "m2", "m3"]) {
-              yield* records.create({
-                userId: Users.UserId(id),
-                organizationId: orgId,
-                role: ["member"],
-              });
+      list: {
+        order: MembershipRecords.membershipOrder,
+        arrange: Effect.gen(function* () {
+          const records = yield* MembershipRecords.MembershipRecords;
+          const tied = yield* Effect.forEach(["t1", "t2", "t3"], (id) =>
+            records.create({ userId: Users.UserId(id), organizationId: orgId, role: ["member"] }),
+          );
+          yield* TestClock.adjust(Duration.millis(1));
+          const later = yield* records.create({
+            userId: Users.UserId("t4"),
+            organizationId: orgId,
+            role: ["member"],
+          });
+          yield* records.create({
+            userId: Users.UserId("t5"),
+            organizationId: "org-other",
+            role: ["member"],
+          });
+          return {
+            groups: [tied.map((row) => row.id), [later.id]],
+            listed: Effect.map(records.listByOrganization(orgId), (rows) =>
+              rows.map((row) => row.id),
+            ),
+            pages: (limit: number) =>
+              Effect.gen(function* () {
+                const seen: Array<string> = [];
+                for (let offset = 0; ; offset += limit) {
+                  const page = yield* records.listByOrganization(orgId, { limit, offset });
+                  if (page.length === 0) return seen;
+                  seen.push(...page.map((row) => row.id));
+                }
+              }),
+          };
+        }),
+        cases: [
+          {
+            name: "listByOrganization returns every member, oldest-first by default",
+            run: Effect.gen(function* () {
+              const records = yield* MembershipRecords.MembershipRecords;
+              yield* records.create({ userId: userA, organizationId: orgId, role: ["owner"] });
               yield* TestClock.adjust(Duration.millis(1));
-            }
-            const desc = yield* records.listByOrganization(orgId, { sortDirection: "desc" });
-            assert.deepStrictEqual(
-              desc.map((row) => row.userId),
-              ["m3", "m2", "m1"],
-            );
-            const page = yield* records.listByOrganization(orgId, {
-              sortDirection: "desc",
-              offset: 1,
-              limit: 1,
-            });
-            assert.deepStrictEqual(
-              page.map((row) => row.userId),
-              ["m2"],
-            );
-            const ascPage = yield* records.listByOrganization(orgId, { offset: 1 });
-            assert.deepStrictEqual(
-              ascPage.map((row) => row.userId),
-              ["m2", "m3"],
-            );
-          }),
-        },
-        {
-          name: "equal createdAt orders by id, in both directions (plan 24 R2)",
-          run: Effect.gen(function* () {
-            const records = yield* MembershipRecords.MembershipRecords;
-            for (const id of ["t1", "t2", "t3"]) {
-              yield* records.create({
-                userId: Users.UserId(id),
-                organizationId: orgId,
-                role: ["member"],
+              yield* records.create({ userId: userB, organizationId: orgId, role: ["member"] });
+
+              const all = yield* records.listByOrganization(orgId);
+              assert.strictEqual(all.length, 2);
+              assert.strictEqual(all[0]?.userId, userA);
+              assert.strictEqual(all[1]?.userId, userB);
+            }),
+          },
+          {
+            name: "honours sortDirection desc, and pages after ordering (plan 24 R1)",
+            run: Effect.gen(function* () {
+              const records = yield* MembershipRecords.MembershipRecords;
+              for (const id of ["m1", "m2", "m3"]) {
+                yield* records.create({
+                  userId: Users.UserId(id),
+                  organizationId: orgId,
+                  role: ["member"],
+                });
+                yield* TestClock.adjust(Duration.millis(1));
+              }
+              const desc = yield* records.listByOrganization(orgId, { sortDirection: "desc" });
+              assert.deepStrictEqual(
+                desc.map((row) => row.userId),
+                ["m3", "m2", "m1"],
+              );
+              const page = yield* records.listByOrganization(orgId, {
+                sortDirection: "desc",
+                offset: 1,
+                limit: 1,
               });
-            }
-            const asc = yield* records.listByOrganization(orgId);
-            const ids = asc.map((row) => row.id);
-            assert.deepStrictEqual(ids, [...ids].sort());
-            const desc = yield* records.listByOrganization(orgId, { sortDirection: "desc" });
-            assert.deepStrictEqual(
-              desc.map((row) => row.id),
-              [...ids].reverse(),
-            );
-          }),
-        },
-      ],
+              assert.deepStrictEqual(
+                page.map((row) => row.userId),
+                ["m2"],
+              );
+              const ascPage = yield* records.listByOrganization(orgId, { offset: 1 });
+              assert.deepStrictEqual(
+                ascPage.map((row) => row.userId),
+                ["m2", "m3"],
+              );
+            }),
+          },
+          {
+            name: "equal createdAt orders by id, in both directions (plan 24 R2)",
+            run: Effect.gen(function* () {
+              const records = yield* MembershipRecords.MembershipRecords;
+              for (const id of ["t1", "t2", "t3"]) {
+                yield* records.create({
+                  userId: Users.UserId(id),
+                  organizationId: orgId,
+                  role: ["member"],
+                });
+              }
+              const asc = yield* records.listByOrganization(orgId);
+              const ids = asc.map((row) => row.id);
+              assert.deepStrictEqual(ids, [...ids].sort());
+              const desc = yield* records.listByOrganization(orgId, { sortDirection: "desc" });
+              assert.deepStrictEqual(
+                desc.map((row) => row.id),
+                [...ids].reverse(),
+              );
+            }),
+          },
+        ],
+      },
     },
     listByUser: {
       read: [
