@@ -4,12 +4,12 @@
 > | Property | Value |
 > |---|---|
 > | Document ID | EFAUTH-BEH-24 |
-> | Revision | 1.3 |
-> | Effective Date | 2026-09-29 |
+> | Revision | 1.4 |
+> | Effective Date | 2026-12-03 |
 > | Status | Effective |
 > | Author | awthaq Engineering |
 > | Classification | Functional Specification |
-> | Change History | 1.0 (2026-09-12): Initial release (CCR-EA-001) <br> 1.1 (2026-09-29): Examples updated to the shipped signatures (`getSession(headers, runtime)`, `withNextCookies(response, jar)`) and the banner given implementation pointers; requirement texts unchanged (NAM-010, BO-008, IC-006, CCR-EA-006) <br> 1.2 (2026-10-18): BEH-EA-185 reads and renders under the runtime's `SessionCookieConfig`; BEH-EA-188 `hasSessionCookie` takes the cookie mode (plan 11 phase 0) <br> 1.3 (2026-11-08): BEH-EA-344, one in-process user agent (`UserAgent`, `CookieStore`); BEH-EA-189 *As shipped*: the server-action client is that agent under the `trusted` policy and honours `Expires`/`Path` (architecture plan 20) |
+> | Change History | 1.0 (2026-09-12): Initial release (CCR-EA-001) <br> 1.1 (2026-09-29): Examples updated to the shipped signatures (`getSession(headers, runtime)`, `withNextCookies(response, jar)`) and the banner given implementation pointers; requirement texts unchanged (NAM-010, BO-008, IC-006, CCR-EA-006) <br> 1.2 (2026-10-18): BEH-EA-185 reads and renders under the runtime's `SessionCookieConfig`; BEH-EA-188 `hasSessionCookie` takes the cookie mode (plan 11 phase 0) <br> 1.3 (2026-11-08): BEH-EA-344, one in-process user agent (`UserAgent`, `CookieStore`); BEH-EA-189 *As shipped*: the server-action client is that agent under the `trusted` policy and honours `Expires`/`Path` (architecture plan 20) <br> 1.4 (2026-12-03): BEH-EA-185: a store outage from Sessions or Users rejects getSession; a missing user answers undefined (RES-01) |
 ---
 
 > Implemented in `@awthaq/web` — the framework-neutral core (`Session.ts`, `HasSessionCookie.ts`, `CookieJar.ts`, `CookieStore.ts`, `UserAgent.ts`, `InProcessClient.ts`; tests `packages/web/test`; BO-004) — and `@awthaq/next`, the Next adapter over it (`GetSession.ts`'s `React.cache` dedup, `WithNextCookies.ts`/`ServerActionClient.ts` name aliases, `edge.ts`, `Seed.ts`; tests `packages/next/test`) — the code and tests behind each BEH id are mapped in [`spec/traceability.md`](../traceability.md) §5. The examples below use the shipped signatures: `getSession(headers, runtime)` and `withNextCookies(response, jar)`. Its BDD scenarios are `@skip @unwired`.
@@ -32,6 +32,8 @@ REQUIREMENT: `getSession`, called from a React Server Component or a server
 `usage-examples-v4.md` §13 states this directly: "`getSession` reads the cookie and verifies against the database, server-side." Cookie presence is a legitimate optimistic signal for `proxy.ts` (BEH-EA-188), but it is not proof of a valid session — only a database (or equivalently authoritative) lookup is, which is why the two checks are named separately and used in different places.
 
 **Configured cookie names (IC-007, plan 11).** `getSession` reads the session and impersonation cookies under the runtime's `SessionCookieConfig`, so under `SessionCookie.SecureDomain` it reads `__Secure-session` and `__Secure-impersonation`, never the default names. `Session.rotated` carries the rotation already rendered under that config (name, `Domain`, `SameSite`, and a `Max-Age` computed from the runtime `Clock`) for the cookie kind it came in on; `applyRotatedSession` writes it into the jar unchanged. A planted ordinary session's rotation in the impersonation cookie is not rendered. `getSession` resolves through `Credentials` (the user tier, ADR-EA-042); the dedup unit an adapter injects is the whole cookie-header resolution (`resolveSessionCookies`; `@awthaq/next` passes `React.cache(resolveSessionCookies)`).
+
+**Store outage (RES-01).** A `StoreUnavailable` from `Sessions` or `Users` rejects `getSession`; only a missing, malformed, expired or unknown session cookie, or a session whose user no longer exists, answers `undefined`.
 
 _Previous: [BEH-EA-184](23-react.md#beh-ea-184-one-evaluation-path-across-server-client-and-tests) | Next: [BEH-EA-186](24-nextjs-ssr.md#beh-ea-186-server-side-decide-produces-the-client-seed)_
 
