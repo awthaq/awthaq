@@ -138,9 +138,9 @@ const resolveCookies = (cookieHeader: string | null) =>
     const user = yield* Ref.get(found);
     // BEH-EA-185: the session's user is gone.
     if (Option.isNone(user)) return undefined;
-    // Only the resolved session's rotation is rendered: a planted ordinary session's rotation in the
-    // impersonation cookie is collected but dropped (it fails after `rotationGrace` and the request falls through).
-    const own = (yield* rotations).find((rotation) => rotation.session.id === resolved.session.id);
+    // `collecting` receives only the settled session's rotation (a planted ordinary session's rotation in the
+    // impersonation cookie is never collected: it fails after `rotationGrace` and the request falls through).
+    const [own] = yield* rotations;
     const rotated =
       own === undefined
         ? undefined
