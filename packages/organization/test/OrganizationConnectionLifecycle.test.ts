@@ -377,7 +377,7 @@ const suite = <E>(leg: string, Live: Layer.Layer<Needs, E>) => {
     );
 
     // D-11 (14.1-04): `gated` puts a no-domain update's write under the live gate; claims stay untouched.
-    it.effect.fails(
+    it.effect(
       "a gated update naming no domain is refused when prepare itself deleted the organization, write not run",
       () =>
         run(
@@ -408,7 +408,7 @@ const suite = <E>(leg: string, Live: Layer.Layer<Needs, E>) => {
         ),
     );
 
-    it.effect.fails(
+    it.effect(
       "a gated update naming no domain is refused when prepare itself suspended the organization, write not run",
       () =>
         run(

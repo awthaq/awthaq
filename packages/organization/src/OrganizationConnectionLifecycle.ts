@@ -179,7 +179,7 @@ export interface OrganizationConnectionLifecycleShape {
   >;
   /**
    * The same checks, then claim and write as one unit under the live gate when the update names domains; the
-   * write alone, ungated, otherwise.
+   * write alone under the live gate when the preparation sets `gated`; the write alone, ungated, otherwise.
    */
   readonly update: <Refused, Taken, A, E, R, EP, RP>(
     protocol: ConnectionProtocol<Refused, Taken>,
@@ -375,10 +375,24 @@ export class OrganizationConnectionLifecycle extends Context.Service<
       ) =>
         Effect.gen(function* () {
           yield* requireActive(protocol, organizationId);
-          const { connectionId, domains, write } = yield* prepare;
-          if (domains === undefined) return yield* write;
-          const before = yield* domainsOf(connectionId);
+          const { connectionId, domains, write, gated } = yield* prepare;
+          if (domains === undefined && gated !== true) return yield* write;
           const inGate = liveGate.child(organizationId);
+          // D-11: the preparation asked for the gate without naming a domain: the write alone, nothing claimed.
+          if (domains === undefined) {
+            return yield* inGate(write).pipe(
+              Effect.catchTag("OrganizationLiveGate/Gone", () =>
+                Effect.fail(protocol.refuse(GONE)),
+              ),
+              Effect.catchTag(
+                "SqlError",
+                StoreFailure.storeUnavailable(
+                  "OrganizationConnectionLifecycle.update",
+                ),
+              ),
+            );
+          }
+          const before = yield* domainsOf(connectionId);
           return yield* inGate(
             compensated(
               "OrganizationConnectionLifecycle.update",
