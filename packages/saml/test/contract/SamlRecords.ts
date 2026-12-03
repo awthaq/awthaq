@@ -333,12 +333,13 @@ export const samlRecords = RecordsContract.suite(SamlRecords.SamlRecords, {
         order: SamlRecords.connectionOrder,
         arrange: Effect.gen(function* () {
           const records = yield* SamlRecords.SamlRecords;
-          // The tied pair goes in by descending id, so insertion order cannot pass for id order.
-          const tiedSecond = yield* records.create(input(uuid(2), "org-1"));
-          const tiedFirst = yield* records.create(input(uuid(1), "org-1"));
+          // The tied pair goes in by descending id, so insertion order cannot pass for id order, and the later row
+          // holds the smallest id, so an order by id alone cannot pass.
+          const tiedSecond = yield* records.create(input(uuid(3), "org-1"));
+          const tiedFirst = yield* records.create(input(uuid(2), "org-1"));
           yield* records.create(input(uuid(4), "org-2"));
           yield* TestClock.adjust(Duration.millis(1));
-          const later = yield* records.create(input(uuid(3), "org-1"));
+          const later = yield* records.create(input(uuid(1), "org-1"));
           return {
             groups: [[tiedFirst.id, tiedSecond.id], [later.id]],
             listed: Effect.map(records.listByOrganization("org-1"), (rows) =>
@@ -571,11 +572,12 @@ export const samlRecords = RecordsContract.suite(SamlRecords.SamlRecords, {
         order: SamlRecords.spKeyOrder,
         arrange: Effect.gen(function* () {
           const records = yield* SamlRecords.SamlRecords;
-          // The tied pair goes in by ascending id, so insertion order cannot pass for the descending tie.
-          const earlier = yield* records.saveSpKey(spKey(uuid(1), "c1"));
+          // The tied pair goes in by ascending id, so insertion order cannot pass for the descending tie, and the
+          // earlier key holds the largest id, so an order by id alone cannot pass.
+          const earlier = yield* records.saveSpKey(spKey(uuid(3), "c1"));
           yield* TestClock.adjust(Duration.millis(1));
-          const tiedFirst = yield* records.saveSpKey(spKey(uuid(2), "c1"));
-          const tiedSecond = yield* records.saveSpKey(spKey(uuid(3), "c1"));
+          const tiedFirst = yield* records.saveSpKey(spKey(uuid(1), "c1"));
+          const tiedSecond = yield* records.saveSpKey(spKey(uuid(2), "c1"));
           yield* records.saveSpKey(spKey(uuid(4), "other"));
           return {
             groups: [[earlier.id], [tiedFirst.id, tiedSecond.id]],
@@ -678,14 +680,15 @@ export const samlRecords = RecordsContract.suite(SamlRecords.SamlRecords, {
           const records = yield* SamlRecords.SamlRecords;
           const save = (sessionId: string, nameId: string, connectionId = "c1") =>
             records.saveSession({ sessionId, connectionId, nameId });
-          // The tied pair goes in by descending id, so insertion order cannot pass for id order.
+          // The tied pair goes in by descending id, so insertion order cannot pass for id order, and the later
+          // session holds the smallest id, so an order by id alone cannot pass.
+          yield* save(uuid(3), "ada");
           yield* save(uuid(2), "ada");
-          yield* save(uuid(1), "ada");
           yield* save(uuid(4), "grace");
           yield* TestClock.adjust(Duration.millis(1));
-          yield* save(uuid(3), "ada");
+          yield* save(uuid(1), "ada");
           return {
-            groups: [[uuid(1), uuid(2)], [uuid(3)]],
+            groups: [[uuid(2), uuid(3)], [uuid(1)]],
             listed: Effect.map(
               records.findSessions({ connectionId: "c1", nameId: "ada" }),
               (rows) => rows.map((row) => row.sessionId),

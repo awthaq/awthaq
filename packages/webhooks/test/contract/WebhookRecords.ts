@@ -507,14 +507,15 @@ export const webhookRecords = RecordsContract.suite(WebhookRecords.WebhookRecord
         order: WebhookRecords.endpointOrder,
         arrange: Effect.gen(function* () {
           const records = yield* WebhookRecords.WebhookRecords;
-          // The tied pair goes in by descending id, so insertion order cannot pass for id order.
+          // The tied pair goes in by descending id, so insertion order cannot pass for id order, and the later row
+          // holds the smallest id, so an order by id alone cannot pass.
+          yield* records.createEndpoint(endpointInput(uuid(3)));
           yield* records.createEndpoint(endpointInput(uuid(2)));
-          yield* records.createEndpoint(endpointInput(uuid(1)));
           yield* records.createEndpoint(endpointInput(uuid(4))).pipe(Tenant.withTenant("org-a"));
           yield* tick;
-          yield* records.createEndpoint(endpointInput(uuid(3)));
+          yield* records.createEndpoint(endpointInput(uuid(1)));
           return {
-            groups: [[uuid(1), uuid(2)], [uuid(3)]],
+            groups: [[uuid(2), uuid(3)], [uuid(1)]],
             listed: Effect.map(records.listEndpoints, (rows) => rows.map((row) => row.id)),
           };
         }),
@@ -1297,14 +1298,15 @@ export const webhookRecords = RecordsContract.suite(WebhookRecords.WebhookRecord
           const enqueue = (id: string, eventId: string, subject: string) =>
             records.enqueue([newDelivery(id, "a", eventId, at(1_000), subject)]);
           yield* records.createEndpoint(endpointInput("a"));
-          // The tied pair goes in by descending id, so insertion order cannot pass for id order.
+          // The tied pair goes in by descending id, so insertion order cannot pass for id order, and the later row
+          // holds the smallest id, so an order by id alone cannot pass.
+          yield* enqueue(uuid(3), "e3", "user-1");
           yield* enqueue(uuid(2), "e2", "user-1");
-          yield* enqueue(uuid(1), "e1", "user-1");
           yield* enqueue(uuid(4), "e4", "user-2");
           yield* tick;
-          yield* enqueue(uuid(3), "e3", "user-1");
+          yield* enqueue(uuid(1), "e1", "user-1");
           return {
-            groups: [[uuid(1), uuid(2)], [uuid(3)]],
+            groups: [[uuid(2), uuid(3)], [uuid(1)]],
             listed: Effect.map(records.listBySubject(relay, "user-1"), (rows) =>
               rows.map((row) => row.id),
             ),

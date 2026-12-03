@@ -252,12 +252,16 @@ const entry = (n: number, createdAt: number, owner = "o", name = `entry-${n}`): 
 
 const ids = (entries: ReadonlyArray<EntryRecord>) => entries.map((item) => item.id);
 
-/** Rows inserted out of id order: ids 1-3 tied at 1000, id 4 later; `other` is a second owner's row at the same instant. */
+/**
+ * Ids 2-4 tied at 1000, id 1 later: the later row holds the smallest id, so an order by id alone cannot pass, and
+ * the rows go in neither in the declared order nor in id order, so storage order cannot either. `other` is a second
+ * owner's row at the same instant.
+ */
 const arrangeTied = (records: EntryRecordsShape, withOther: boolean) =>
   Effect.gen(function* () {
+    yield* records.add(entry(4, 1000));
+    yield* records.add(entry(1, 2000));
     yield* records.add(entry(3, 1000));
-    yield* records.add(entry(1, 1000));
-    yield* records.add(entry(4, 2000));
     yield* records.add(entry(2, 1000));
     if (withOther) yield* records.add(entry(5, 1000, "other"));
   });
@@ -266,7 +270,7 @@ const byOwnerArrangement = Effect.gen(function* () {
   const records = yield* EntryRecords;
   yield* arrangeTied(records, true);
   const arranged: ListArrangement<EntryRecords> = {
-    groups: [[entryId(1), entryId(2), entryId(3)], [entryId(4)]],
+    groups: [[entryId(2), entryId(3), entryId(4)], [entryId(1)]],
     listed: Effect.map(records.byOwner("o"), ids),
   };
   return arranged;
@@ -307,7 +311,7 @@ const pageArrangement = Effect.gen(function* () {
   const records = yield* EntryRecords;
   yield* arrangeTied(records, false);
   const arranged: ListArrangement<EntryRecords> = {
-    groups: [[entryId(1), entryId(2), entryId(3)], [entryId(4)]],
+    groups: [[entryId(2), entryId(3), entryId(4)], [entryId(1)]],
     listed: walk(Keyset.MAX_LIMIT),
     pages: walk,
   };

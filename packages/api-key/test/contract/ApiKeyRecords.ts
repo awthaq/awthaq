@@ -128,12 +128,13 @@ export const apiKeyRecords = RecordsContract.suite(ApiKeyRecords.ApiKeyRecords, 
     listByOwner: {
       list: {
         order: ApiKeyRecords.apiKeyOrder,
-        // Tied ids go in ascending, so an adapter that answers in insertion order fails the descending tie.
+        // Tied ids go in ascending, so an adapter that answers in insertion order fails the descending tie, and the
+        // oldest key holds the largest id, so an order by id alone cannot pass.
         arrange: Effect.gen(function* () {
           const records = yield* ApiKeyRecords.ApiKeyRecords;
-          const oldest = "019a8f00-0000-7000-8000-000000000001";
-          const tiedFirst = "019a8f00-0000-7000-8000-000000000002";
-          const tiedSecond = "019a8f00-0000-7000-8000-000000000003";
+          const oldest = "019a8f00-0000-7000-8000-000000000003";
+          const tiedFirst = "019a8f00-0000-7000-8000-000000000001";
+          const tiedSecond = "019a8f00-0000-7000-8000-000000000002";
           yield* records.insert(key(oldest, { createdAt: at(1_000) }));
           yield* records.insert(key(tiedFirst, { createdAt: at(2_000) }));
           yield* records.insert(key(tiedSecond, { createdAt: at(2_000) }));

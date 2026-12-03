@@ -167,6 +167,20 @@ export const orderCase = <R>(
     const direction = grouping[0]?.direction;
     if (grouping.some((k) => k.direction !== direction))
       return yield* refuse("the grouping keys do not share one direction", names, []);
+    const ascending = groups.map((group) => [...group].sort(Ord.String));
+    const expected = (direction === "desc" ? ascending.reverse() : ascending).flatMap((group) =>
+      last.direction === "desc" ? group.reverse() : group,
+    );
+    // An adapter that orders by the id alone must not pass: the groups' order has to differ from the names' order.
+    if (last.text === "canonical" && groups.length > 1) {
+      const idOnly = [...names].sort(last.direction === "desc" ? Ord.flip(Ord.String) : Ord.String);
+      if (idOnly.join("\n") === expected.join("\n"))
+        return yield* refuse(
+          "the arrangement cannot tell the leading keys from the id order (some name of an earlier group must sort after a later group's)",
+          expected,
+          [],
+        );
+    }
     const once = yield* listed;
     if (last.text === "collation") {
       // The backend's collation decides inside a tie group: each group must come back contiguous, in its
@@ -196,10 +210,6 @@ export const orderCase = <R>(
         }
       }
     } else {
-      const ascending = groups.map((group) => [...group].sort(Ord.String));
-      const expected = (direction === "desc" ? ascending.reverse() : ascending).flatMap((group) =>
-        last.direction === "desc" ? group.reverse() : group,
-      );
       if (once.join("\n") !== expected.join("\n"))
         return yield* refuse("the listing is not in the declared order", expected, once);
     }

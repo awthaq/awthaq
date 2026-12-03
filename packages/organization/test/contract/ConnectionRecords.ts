@@ -176,12 +176,13 @@ export const connectionRecords = RecordsContract.suite(ConnectionRecords.Connect
         arrange: Effect.gen(function* () {
           const records = yield* ConnectionRecords.ConnectionRecords;
           const id = (n: number) => `019a8f00-0000-7000-8000-00000000000${n}`;
-          // The tied pair goes in by descending id, so insertion order cannot pass for id order.
-          const tiedSecond = yield* records.create(input(id(2), "org-1"));
-          const tiedFirst = yield* records.create(input(id(1), "org-1"));
+          // The tied pair goes in by descending id, so insertion order cannot pass for id order, and the later row
+          // holds the smallest id, so an order by id alone cannot pass.
+          const tiedSecond = yield* records.create(input(id(3), "org-1"));
+          const tiedFirst = yield* records.create(input(id(2), "org-1"));
           yield* records.create(input(id(4), "org-2"));
           yield* TestClock.adjust("1 millis");
-          const later = yield* records.create(input(id(3), "org-1"));
+          const later = yield* records.create(input(id(1), "org-1"));
           return {
             groups: [[tiedFirst.id, tiedSecond.id], [later.id]],
             listed: Effect.map(records.listByOrganization("org-1"), (rows) =>

@@ -430,13 +430,14 @@ export const deviceGrantRecords = RecordsContract.suite(DeviceGrantRecords.Devic
     listByUser: {
       list: {
         order: DeviceGrantRecords.deviceGrantOrder,
-        // The tied pair goes in by descending id, so insertion order cannot pass for id order.
+        // The tied pair goes in by descending id, so insertion order cannot pass for id order, and the later row
+        // holds the smallest id, so an order by id alone cannot pass.
         arrange: Effect.gen(function* () {
           const records = yield* DeviceGrantRecords.DeviceGrantRecords;
           for (const [n, createdAt] of [
+            [3, 910_000],
             [2, 910_000],
-            [1, 910_000],
-            [3, 950_000],
+            [1, 950_000],
           ] as const) {
             yield* records.insert(grant(uuid(n), { createdAt: at(createdAt) }));
             yield* records.claim(uuid(n), owner);
@@ -444,7 +445,7 @@ export const deviceGrantRecords = RecordsContract.suite(DeviceGrantRecords.Devic
           yield* records.insert(grant(uuid(4), { createdAt: at(910_000) }));
           yield* records.claim(uuid(4), rival);
           return {
-            groups: [[uuid(1), uuid(2)], [uuid(3)]],
+            groups: [[uuid(2), uuid(3)], [uuid(1)]],
             listed: Effect.map(records.listByUser(owner), (listed) =>
               listed.map((record) => record.id),
             ),

@@ -5,6 +5,7 @@ import { Tenant, Users } from "@awthaq/core";
 import { TenantScope, TenantScoped } from "@awthaq/sql";
 import { RecordsContract, type TestAuth, TestSql } from "@awthaq/test";
 import { assert } from "@effect/vitest";
+import * as Clock from "effect/Clock";
 import * as DateTime from "effect/DateTime";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
@@ -479,12 +480,16 @@ export const impersonationRecords = RecordsContract.suite(
         list: {
           order: ImpersonationRecords.pageOrder,
           // Two episodes start at one instant and a third a millisecond later: only the id tiebreak orders the pair.
+          // The later one is seeded first and the pair after it, with the clock set back: the minted ids still rise
+          // with insertion, so the pair's ids sit above the later one's and an order by id alone cannot pass.
           arrange: Effect.gen(function* () {
             const records = yield* ImpersonationRecords.ImpersonationRecords;
-            const tiedFirst = yield* seed(records, "session-tied-1");
-            const tiedSecond = yield* seed(records, "session-tied-2");
+            const start = yield* Clock.currentTimeMillis;
             yield* TestClock.adjust(Duration.millis(1));
             const later = yield* seed(records, "session-later");
+            yield* TestClock.setTime(start);
+            const tiedFirst = yield* seed(records, "session-tied-1");
+            const tiedSecond = yield* seed(records, "session-tied-2");
             const ids = (rows: ReadonlyArray<ImpersonationRecords.ImpersonationRecord>) =>
               rows.map((row) => row.id);
             return {

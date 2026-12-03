@@ -159,6 +159,13 @@ const idKey = Keyset.key({
   order: Ord.String,
   row: (row: Probe) => row.id,
 });
+const idKeyDesc = Keyset.key({
+  column: "id",
+  direction: "desc",
+  text: "canonical",
+  order: Ord.String,
+  row: (row: Probe) => row.id,
+});
 const nameKey = (direction: Keyset.Direction) =>
   Keyset.key({
     column: "name",
@@ -227,6 +234,31 @@ describe("orderCase refuses a weak arrangement, naming the operation", () => {
     );
     assert.include(message, "probe [list]");
     assert.include(message, "do not share one direction");
+  });
+
+  it("groups whose order is the names' order, so an id-only order would pass", async () => {
+    const message = await refusal(timeThenId, arrangement(["a", "b"], ["c"]));
+    assert.include(message, "probe [list]");
+    assert.include(message, "cannot tell the leading keys from the id order");
+  });
+
+  it("the same, for a descending order", async () => {
+    const message = await refusal(
+      { keys: [numberKey("at", "desc"), idKeyDesc] },
+      arrangement(["a"], ["b", "c"]),
+    );
+    assert.include(message, "probe [list]");
+    assert.include(message, "cannot tell the leading keys from the id order");
+  });
+
+  it("groups with one inversion pass the guard (the listing is read next)", async () => {
+    const message = await refusal(timeThenId, arrangement(["b", "c"], ["a"]));
+    assert.include(message, "the listing is not in the declared order");
+    const mirrored = await refusal(
+      { keys: [numberKey("at", "desc"), idKeyDesc] },
+      arrangement(["b", "c"], ["a"]),
+    );
+    assert.include(mirrored, "the listing is not in the declared order");
   });
 
   it("a pages walk that never terminates fails the case instead of hanging it", async () => {
