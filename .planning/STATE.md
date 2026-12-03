@@ -4,17 +4,17 @@ milestone: v1.1
 milestone_name: Architecture Deepening, batch 4
 current_phase: 14
 current_phase_name: Credentials one-call resolution (droppable)
-status: executing
-stopped_at: Completed 14-07-PLAN.md
-last_updated: "2026-12-03T07:18:44.386Z"
+status: verifying
+stopped_at: Completed 14-08-PLAN.md
+last_updated: "2026-12-03T07:31:11.597Z"
 last_activity: 2026-12-03
 last_activity_desc: Phase 14 execution resumed (wave continue)
-state_head: bfee5d66946f5cc3de4ec150efef7508e4e43619
+state_head: 24b81512d4fad0cc24f8837ff630a9ac7afa0920
 progress:
   total_phases: 7
   completed_phases: 6
   total_plans: 53
-  completed_plans: 52
+  completed_plans: 53
   percent: 86
 ---
 
@@ -31,7 +31,7 @@ See: .planning/PROJECT.md (updated 2026-12-03)
 
 Phase: 14 (Credentials one-call resolution (droppable)) — EXECUTING
 Plan: 8 of 8
-Status: Ready to execute
+Status: Phase complete — ready for verification
 Last activity: 2026-12-03 — Phase 14 execution resumed (wave continue)
 
 Progress: [█████████░] 86%
@@ -115,6 +115,7 @@ Progress: [█████████░] 86%
 | Phase 14 P05 | 12 min | 2 tasks | 7 files |
 | Phase 14 P06 | 15 min | 2 tasks | 3 files |
 | Phase 14 P07 | 11 min | 3 tasks | 8 files |
+| Phase 14 P08 | 40 min | 2 tasks | 2 files |
 
 ## Accumulated Context
 
@@ -199,6 +200,7 @@ Recent decisions affecting current work:
 - [Phase 14]: 14-06: layerWithUsers merges the users layer by name (layerFor's output cannot carry Users: Layer<in ROut> reduces the ?? Layer.empty union)
 - [Phase 14]: 14-06: U7 races a real timer, not Effect.timeout under TestClock.withLive (the live clock expires TestClock-issued sessions)
 - [Phase 14]: 14-07: the HTTP user-read limit is recorded in ADR-EA-042 decision 10(d), no follow-up item; spec/overview.md left unchanged (no Credentials entry)
+- [Phase 14]: Phase 14 closed with every gate at the baseline plus the named +26 movement (unit 7027 / 1 / 54, Postgres vitest 7100 / 1 / 2); CI confirmation open (no git remote)
 
 ### Pending Todos
 
@@ -226,8 +228,8 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-12-03T07:18:43.939Z
-Stopped at: Completed 14-07-PLAN.md
+Last session: 2026-12-03T07:31:11.302Z
+Stopped at: Completed 14-08-PLAN.md
 Resume file: None
 
 ## Operator Next Steps

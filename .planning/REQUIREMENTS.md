@@ -59,10 +59,10 @@ Every phase keeps the v1.0 discipline: pins and red tests commit before any `src
 
 ### Credentials one-call resolution (C6, last phase, droppable)
 
-- [ ] **RES-01**: If BASE-03 is red, `@awthaq/web` `getSession` propagates a `Users` `StoreUnavailable` while a missing user still answers signed out; this lands on its own even if RES-02..04 are dropped
-- [ ] **RES-02**: Rotation delivery uses one rule in shared code: only the rotation of the resolved session is delivered, on both the HTTP path and web, pinned by a test per path, with rotations still delivered at verify time when a later step fails
-- [ ] **RES-03**: Credentials resolves a request in one call returning principal, session, optional user facts and the rotation to deliver, with one user read concurrent with principal resolution; `@awthaq/web` stops decorating `PrincipalResolver`
-- [ ] **RES-04**: Path A keeps one `step` per declared scheme, the `CredentialsSurface` type pins pass under `tsc -b`, and ADR-EA-042 is revised (additive, not reopened)
+- [x] **RES-01**: If BASE-03 is red, `@awthaq/web` `getSession` propagates a `Users` `StoreUnavailable` while a missing user still answers signed out; this lands on its own even if RES-02..04 are dropped
+- [x] **RES-02**: Rotation delivery uses one rule in shared code: only the rotation of the resolved session is delivered, on both the HTTP path and web, pinned by a test per path, with rotations still delivered at verify time when a later step fails
+- [x] **RES-03**: Credentials resolves a request in one call returning principal, session, optional user facts and the rotation to deliver, with one user read concurrent with principal resolution; `@awthaq/web` stops decorating `PrincipalResolver`
+- [x] **RES-04**: Path A keeps one `step` per declared scheme, the `CredentialsSurface` type pins pass under `tsc -b`, and ADR-EA-042 is revised (additive, not reopened)
 
 ## Future Requirements
 
@@ -134,10 +134,10 @@ Which phases cover which requirements. Updated during roadmap creation.
 | ORD-03 | Phase 13 | Complete |
 | ORD-04 | Phase 13 | Complete |
 | ORD-05 | Phase 13 | Complete |
-| RES-01 | Phase 14 | Pending |
-| RES-02 | Phase 14 | Pending |
-| RES-03 | Phase 14 | Pending |
-| RES-04 | Phase 14 | Pending |
+| RES-01 | Phase 14 | Complete |
+| RES-02 | Phase 14 | Complete |
+| RES-03 | Phase 14 | Complete |
+| RES-04 | Phase 14 | Complete |
 
 **Coverage:**
 - v1.1 requirements: 34 total
