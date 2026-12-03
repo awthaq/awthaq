@@ -5,16 +5,16 @@ milestone_name: Architecture Deepening, batch 4
 current_phase: 13
 current_phase_name: One declared order per Records listing
 status: executing
-stopped_at: Completed 13-02-PLAN.md
-last_updated: "2026-12-03T00:55:30.897Z"
+stopped_at: Completed 13-03-PLAN.md
+last_updated: "2026-12-03T01:16:14.020Z"
 last_activity: 2026-12-03
 last_activity_desc: Phase 13 execution started
-state_head: 524b88b338952f4ede684f29614bf4f6470a9103
+state_head: 9c6b5c499181ecb8bb2d1c2cac095e5c5652f1df
 progress:
   total_phases: 7
   completed_phases: 5
   total_plans: 45
-  completed_plans: 35
+  completed_plans: 36
   percent: 71
 ---
 
@@ -30,7 +30,7 @@ See: .planning/PROJECT.md (updated 2026-12-02)
 ## Current Position
 
 Phase: 13 (One declared order per Records listing) — EXECUTING
-Plan: 3 of 12
+Plan: 4 of 12
 Status: Ready to execute
 Last activity: 2026-12-03 — Phase 13 execution started
 
@@ -97,6 +97,7 @@ Progress: [███████░░░] 71%
 | Phase 12 P04 | 13 min | 3 tasks | 7 files |
 | Phase 13 P01 | 17min | 3 tasks | 6 files |
 | Phase 13 P02 | 25 min | 3 tasks | 13 files |
+| Phase 13 P03 | 35 min | 3 tasks | 6 files |
 
 ## Accumulated Context
 
@@ -160,6 +161,7 @@ Recent decisions affecting current work:
 - [Phase 13]: 13-01: census of 39 operations (28 listings + 11 outside; 33 adopt, 6 exempt) checked by 13-order-census-check.sh; pin map fixes the generated list-case title format 13-02 must produce
 - [Phase 13]: 13-02: list verdict is { order, arrange, cases? }; ListArrangement.listed is an Effect read twice; orderCase refuses via assert.fail in Effect.sync (language service rejects global Error in Effect.fail)
 - [Phase 13]: 13-02: Keyset.key text rule enforced by TextOf; src page orders and apiKeyOrder state text canonical; Pin change commits carry 13-pin-neutral.sh output
+- [Phase 13]: 13-03: collation last key checked against the backend's own < (code unit with no SQL client), contiguous tie groups, a collation key that is not last refused; ListArrangement.pages walks every size; list gains { unordered, cases } registering 'declares no order: <reason>' with a blank reason refused at suite build
 
 ### Pending Todos
 
@@ -187,8 +189,8 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-12-03T00:55:30.308Z
-Stopped at: Completed 13-02-PLAN.md
+Last session: 2026-12-03T01:16:13.836Z
+Stopped at: Completed 13-03-PLAN.md
 Resume file: None
 
 ## Operator Next Steps
