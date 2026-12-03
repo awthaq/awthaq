@@ -2,19 +2,19 @@
 gsd_state_version: "1.0"
 milestone: v1.1
 milestone_name: Architecture Deepening, batch 4
-current_phase: "14.1"
-status: completed
+status: Awaiting next milestone
 stopped_at: Phase 14.1 complete — all phases complete
-last_updated: "2026-12-03T11:22:13.267Z"
+last_updated: "2026-12-03T11:31:06.987Z"
 last_activity: 2026-12-03
-last_activity_desc: Phase 14.1 complete
-state_head: 8b4916bbaecc59aa505de8e6e8af1972f05986fa
+last_activity_desc: Milestone v1.1 completed and archived
+state_head: 8cec0d8843c74584475ac107f302ee4fde5c25da
 progress:
   total_phases: 8
   completed_phases: 8
   total_plans: 61
   completed_plans: 61
   percent: 100
+current_phase: "14.1"
 ---
 
 # Project State
@@ -28,12 +28,10 @@ See: .planning/PROJECT.md (updated 2026-12-03)
 
 ## Current Position
 
-Phase: 14.1
-Plan: Not started
-Status: All phases complete
-Last activity: 2026-12-03 — Phase 14.1 complete
-
-Progress: [██████████] 100%
+Phase: Milestone v1.1 complete
+Plan: —
+Status: Awaiting next milestone
+Last activity: 2026-12-03 — Milestone v1.1 completed and archived
 
 ## Performance Metrics
 
@@ -256,6 +254,5 @@ Resume file: None
 
 ## Operator Next Steps
 
-- `main` is fast-forwarded to each completed phase branch at the user's request (phases 10-14 via `git fetch . gsd/phase-NN:main`); `gsd/phase-14.1` is not merged yet
-- Next: /gsd-complete-milestone v1.1, then /gsd-cleanup
-- CI confirmation stays open for Phases 8-14 until a git remote exists
+
+- Start the next milestone with /gsd-new-milestone

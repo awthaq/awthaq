@@ -15,14 +15,15 @@ Composition is checked by the compiler: a missing plugin, port or duplicate slot
 - ✓ Plugin architecture, ports, core modules, SQL adapters, 20+ plugin packages and the CLI are implemented with passing suites (`spec/overview.md`, status banner)
 - ✓ Architecture deepening plans 01-30 (batches 1-2, see `.planning/README.md`)
 - ✓ Architecture deepening batch 3 (plans 31-40 and phases 1-7) — v1.0, plus the follow-up round in `.planning/milestones/v1.0-FOLLOWUP.md`
+- ✓ Architecture deepening batch 4: the six candidates of the 2026-12-01 review (listing order, domain routing, live-organization gate, event capture, tenancy catalogue, one-call credentials) plus the live-gate census close-out (Phase 14.1) — v1.1, 43/43 requirements (`.planning/milestones/v1.1-REQUIREMENTS.md`)
 
 ### Active
 
-- [ ] Resolve the six deepening candidates from the 2026-12-01 architecture review (see Current Milestone)
+(None: the next milestone's requirements are defined by `/gsd-new-milestone`. Carried-over candidates are listed under Next Milestone Goals.)
 
 ### Out of Scope
 
-- New end-user features: this milestone only deepens existing modules
+- New end-user features: the deepening milestones only deepen existing modules
 - Publishing to npm: the project stays unpublished
 
 ## Context
@@ -30,7 +31,8 @@ Composition is checked by the compiler: a missing plugin, port or duplicate slot
 - Brownfield monorepo, `packages/*` plus `features/` (BDD) and `spec/` (ADR-EA-NNN, BEH-EA-NNN, traceability).
 - `.planning/NN-name/PLAN.md` holds the earlier numbered deepening plans (01-30); `.planning/IMPLEMENTING.md` is their agent process. GSD artifacts now sit beside them.
 - Decisions live in `spec/decisions/`; the domain glossary is `spec/overview.md`. Architecture vocabulary: module, interface, implementation, depth, seam, adapter, leverage, locality.
-- The v1.1 review report is `/var/folders/vn/44p0pxgs4z98v7cl11l4_r4c0000gp/T/architecture-review-20261201-203215.html` (a temp file; its six candidates are restated in Current Milestone and REQUIREMENTS.md). Candidates 3 and 6 were reproduced in Phase 8 (BASE-02 and BASE-03 both red, held as expected-failure tests).
+- The v1.1 review report is `/var/folders/vn/44p0pxgs4z98v7cl11l4_r4c0000gp/T/architecture-review-20261201-203215.html` (a temp file; its six candidates are restated in Current Milestone and REQUIREMENTS.md). Candidates 3 and 6 were reproduced in Phase 8 (BASE-02 and BASE-03 both red) and fixed in Phases 11 and 14.
+- After v1.1 (2026-12-03): `pnpm test` 7051 passed, full `pnpm test:pg` 7140 passed, BDD 1588 passed; Postgres legs run locally on Debian `postgres:16`, with CI confirmation open (no git remote). Phase work lives on `gsd/phase-NN` branches that the user fast-forwards into `main`.
 
 ## Constraints
 
@@ -43,8 +45,8 @@ Composition is checked by the compiler: a missing plugin, port or duplicate slot
 
 | Decision | Rationale | Outcome |
 |----------|-----------|---------|
-| Bootstrap GSD beside the existing numbered plans | User chose this on 2026-11-14 over continuing the plan-NN format | — Pending |
-| Scope all 8 review candidates | User: "resolve all the Arch issues" | — Pending |
+| Bootstrap GSD beside the existing numbered plans | User chose this on 2026-11-14 over continuing the plan-NN format | ✓ Good (v1.0, v1.1 run through it) |
+| Scope all 8 review candidates | User: "resolve all the Arch issues" | ✓ v1.0 |
 | Run executors sequentially in the milestone worktree (`workflow.use_worktrees=false`) | The worktree is the only checkout with `node_modules` and a built `lib/`; per-plan sub-worktrees would need a fresh install and merge-back | ✓ Phase 1 |
 | Pin output before moving it: baseline and test matrix commit green before any `src` change | A behaviour-preserving refactor needs an oracle that predates it | ✓ Phase 1 |
 | `config list` inlined into `Cli.ts`, `ConfigList` removed from the `@awthaq/cli` export (minor changeset with `Migration:` line) | A single-use module behind a public export was a pass-through; the ECS-005 canary guards redaction | ✓ Phase 1 |
@@ -70,7 +72,20 @@ Composition is checked by the compiler: a missing plugin, port or duplicate slot
 | `@awthaq/web` `getSession` reads the user through `readUser`, which maps only `UserNotFound` to "no user" (a `Users` `StoreUnavailable` rejects); a rotated session secret is delivered by one rule, `settle` in `Resolution.ts`, once per (scope, session id) on the carrier the session resolved through, after tier admission and the impersonation `actingAs` rule, or before a principal-stage `StoreUnavailable` surfaces; `credentials.resolve(presented, tier, scope, { user: true })` returns `ResolvedWithUser` from one lazy single-flight user read (`PrincipalFacts`) that `PrincipalResolver.resolve(session, facts?)` shares; `Resolved` carries `rotation`; web makes one call and no longer decorates `PrincipalResolver`; `Credentials.make` keeps `R = Sessions | PrincipalResolver` (ADR-EA-042 1.3 decision 10) | `getSession` reported a `Users` outage as signed out (BASE-03 red), and rotations were delivered at verify time for sessions that never resolved the request (planted, tier-refused, impersonation without `actingAs`), with a second copy of the rule in web; one settle rule and one shared read close both and halve web's user reads | ✓ Phase 14 (RES-01..04; RES-01 landed alone first; Path A keeps one `step` per scheme under a structural guard; three declared `Pin change:` commits; review WR-01 closed by test W1, IN-01 (`collecting`'s unused `rotations`) deferred; accepted: an interrupt between verify and settle loses that rotation (grace window), the HTTP path's `WithUserFactsLive` still reads the user itself; unit 7028, BDD 1587, full Postgres 7100; CI confirmation open) |
 | Close the Phase 11 live-gate census in code: the SAML SP signing key (generated inside the lifecycle `write`, opt-in `PreparedUpdate.gated`), the `saml_session` record (a `Gone` refusal skips the record, sign-in still succeeds) and the active-organization pointer (`Gone` answers `MembershipNotFound`) are written under `OrganizationLiveGate.child`; organization deletion runs its team deletes under `forest(organizationId)`; erasure removes organization memberships before team memberships; `removeTeam` deletes memberships, closure, team row, then sweeps memberships once more (the user's option-a at the 14.1-06 checkpoint); roster apply, rename and `addMember` converge or answer `TeamNotFound` | Each finding had been recorded as reasoned, not reproduced; go/no-go rules R1-R20 were committed before any race, every case was red on Postgres before its fix commit and green after (mutation-rechecked at verification); the literal D-14 order reopened P9 (`memberRows: 1`), so the sweep was measured in | ✓ Phase 14.1 (CEN-01..09; census `sites=35 gated=16 missing=0`; ADR-EA-041 1.11, BEH 35-organization 1.14, Phase 8 draft superseded; three full-parallel Postgres runs 7140 passed; residuals: `SamlAdmin.rotateSigningKey` ungated, option-a sweep deadlock window, invitation accept vs team removal; RSA keygen held under the gate unmeasured (review WR-02); review WR-01 `waitForRowLockWaiter` precision open; CI confirmation open) |
 
-## Current Milestone: v1.1 Architecture Deepening, batch 4
+## Current State
+
+v1.1 Architecture Deepening, batch 4 shipped 2026-12-03 (Phases 8-14.1, 61 plans). Each of the six review candidates now lives in one module behind a small interface, and the live-gate census is closed in code. Audit: `tech_debt`, with no blockers (`.planning/milestones/v1.1-MILESTONE-AUDIT.md`).
+
+## Next Milestone Goals
+
+To be defined with `/gsd-new-milestone`. Candidates carried from the v1.1 audit's tech debt:
+- The live-gate residuals: `SamlAdmin.rotateSigningKey` writes an ungated key, the option-a sweep window, and invitation accept racing team removal. Also RSA keygen held under the gate (review WR-02: move it to `prepare`, or amend the "no IO under the gate" wording).
+- `Rendezvous.waitForRowLockWaiter` precision (review WR-01).
+- Deferred review items from Phases 10-14 (`SamlRecords.refresh` duplicate, batched `domainsOf`, the unused `Credentials.collecting` rotations, and the tenancy Derived-parent unification).
+- CI confirmation of the Postgres legs once a git remote exists.
+
+<details>
+<summary>v1.1 milestone goal (archived)</summary>
 
 **Goal:** Resolve the six deepening candidates from the 2026-12-01 architecture review, so each piece of knowledge (listing order, domain routing, the live-organization guarantee, event capture, tenancy resolution, request credential resolution) lives in one module behind a small interface.
 
@@ -81,6 +96,8 @@ Composition is checked by the compiler: a missing plugin, port or duplicate slot
 - An event recorder in `@awthaq/test` beside `TestMailbox`, adopted by the 42 "adopt" sites of the 59 hand-written capture sites (BASE-05)
 - A tenancy catalogue in `@awthaq/sql` that validates declarations and derives coverage; `Auth.make` only calls it
 - Credentials resolves a whole request in one call (principal, session, optional user facts, rotation to deliver); `@awthaq/web` stops decorating `PrincipalResolver`
+
+</details>
 
 ## Evolution
 
@@ -100,4 +117,4 @@ This document evolves at phase transitions and milestone boundaries.
 4. Update Context with current state
 
 ---
-*Last updated: 2026-12-03 after Phase 14.1*
+*Last updated: 2026-12-03 after v1.1 milestone*
