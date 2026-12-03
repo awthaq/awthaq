@@ -41,10 +41,11 @@ export const organizationErasure = Erasure.contribute({
     const invitations = yield* InvitationRecords.InvitationRecords;
     const activeContext = yield* ActiveContextRecords.ActiveContextRecords;
     return (subject: Erasure.ErasureSubject) =>
+      // D-08: organization memberships first, the table organization deletion and member remove lock first (F5).
       Effect.all(
         [
-          teams.removeUserFromAllTeams(erasureGrant, subject.userId),
           members.deleteAllByUser(erasureGrant, subject.userId),
+          teams.removeUserFromAllTeams(erasureGrant, subject.userId),
           activeContext.deleteAllByUser(erasureGrant, subject.userId),
           invitations.removeAllForUser(erasureGrant, subject.userId, subject.email),
         ],

@@ -210,7 +210,7 @@ describe.skipIf(process.env["AWTHAQ_POSTGRES_URL"] === undefined)(
       { timeout: 30_000 },
     );
 
-    it.live.fails(
+    it.live(
       "R3 F5: the erasure contribution racing a deletion parked at its invitation delete erases, no deadlock",
       () => {
         const { layer, arrange } = world("organization_DeletionRaces_r3");
