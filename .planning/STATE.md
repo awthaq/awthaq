@@ -1,19 +1,19 @@
 ---
 gsd_state_version: "1.0"
 milestone: v1.1
-milestone_name: Architecture Deepening, batch 4
 status: Awaiting next milestone
 stopped_at: Milestone v1.1 completed and archived
-last_updated: "2026-12-03T11:31:06.987Z"
+last_updated: "2026-12-03T11:37:23.753Z"
 last_activity: 2026-12-03
-last_activity_desc: Milestone v1.1 completed and archived
-state_head: 8cec0d8843c74584475ac107f302ee4fde5c25da
+last_activity_desc: "Milestone v1.1 shipped as draft PR #86 (architecture/deepening-batch-4)"
+state_head: d7733aa3bc8f32903130bee57887a6819c8c3ef9
 progress:
   total_phases: 8
   completed_phases: 8
   total_plans: 61
   completed_plans: 61
   percent: 100
+milestone_name: Architecture Deepening, batch 4
 current_phase: "14.1"
 ---
 
@@ -31,7 +31,7 @@ See: .planning/PROJECT.md (updated 2026-12-03)
 Phase: Milestone v1.1 complete
 Plan: —
 Status: Awaiting next milestone
-Last activity: 2026-12-03 — Milestone v1.1 completed and archived
+Last activity: 2026-12-03 -- Milestone v1.1 shipped as draft PR #86 (architecture/deepening-batch-4)
 
 ## Performance Metrics
 
@@ -142,7 +142,7 @@ None yet.
 - [v1.1 instruments]: the Phase 8 censuses and `11-census-check.sh` are line-anchored point-in-time checks (now under `milestones/v1.1-phases/`); re-anchor before using them as gates
 - [Phase 12 follow-up]: `enableRls` is not atomic on a bad plugin identifier; a plugin table named like a core table replaces core's policy (matrix case 39); unifying the two Derived-parent rules is a coverage-changing decision for a later phase
 - [Phase 13 follow-up]: on the 12 ascending listings whose ids are minted by `uuidV7` in insertion order, the generated case cannot invert a tie by id, so an adapter that dropped only the id tie-break there would pass (a missing ORDER BY or an id-only order is caught); review IN-01 (collation-last rule enforced only by `orderCase`), IN-02 (`describe` → `describeOrder`), IN-03 (collation guard after the first read) deferred
-- [v1.0-v1.1]: every Postgres leg so far is a local Debian `postgres:16` run with CI confirmation open. The phase records say "no git remote", but `origin` (git@github.com:awthaq/awthaq.git) is configured as of 2026-12-03; nothing from v1.1 has been pushed
+- [v1.0-v1.1]: every Postgres leg so far is a local Debian `postgres:16` run with CI confirmation open. The phase records say "no git remote", but `origin` (git@github.com:awthaq/awthaq.git) is configured as of 2026-12-03; v1.1 was pushed as draft PR #86 on 2026-12-03 (its first hosted CI run)
 - [Known open from v1.0]: worker-keyed schema collisions when two vitest processes share a database, and load-induced timing flakes; new race and recorder tests are flake candidates, assert counts never timing
 
 ### Roadmap Evolution
@@ -165,5 +165,5 @@ Resume file: None
 
 ## Operator Next Steps
 
-- `main` is fast-forwarded to each completed phase branch only at the user's request (`git fetch . gsd/phase-NN:main`). `gsd/phase-14.1`, which carries the v1.1 close, is not merged yet
+- `main` is fast-forwarded to each completed phase branch only at the user's request (`git fetch . gsd/phase-NN:main`). `gsd/phase-14.1`, which carries the v1.1 close, is pushed as `origin/architecture/deepening-batch-4` (draft PR #86 into `main`) and is not merged yet
 - Start the next milestone with /gsd-new-milestone, then /gsd-cleanup if wanted
