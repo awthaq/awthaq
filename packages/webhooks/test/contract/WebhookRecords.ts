@@ -29,6 +29,9 @@ const fineGrained = Effect.provideService(Scheduler.MaxOpsBeforeYield, 4);
 
 const at = (millis: number) => DateTime.makeUnsafe(millis);
 
+/** A canonical, lowercase uuid-shaped id, so the declared orders' `id` keys compare the same on every backend. */
+const uuid = (n: number) => `019a8f00-0000-7000-8000-00000000000${n}`;
+
 /** Two `createdAt`s that sort (the cases run under a `TestClock`). */
 const tick = TestClock.adjust(Duration.millis(5));
 
@@ -500,42 +503,80 @@ export const webhookRecords = RecordsContract.suite(WebhookRecords.WebhookRecord
       ],
     },
     listEndpoints: {
-      read: [
-        {
-          name: "the ambient tenant's endpoints, oldest first",
-          run: Effect.gen(function* () {
-            const records = yield* WebhookRecords.WebhookRecords;
-            yield* records.createEndpoint(endpointInput("a"));
-            yield* tick;
-            yield* records.createEndpoint(endpointInput("b"));
-            yield* records.createEndpoint(endpointInput("other")).pipe(Tenant.withTenant("org-a"));
-            assert.deepStrictEqual(
-              (yield* records.listEndpoints).map((row) => row.id),
-              ["a", "b"],
-            );
-          }),
-        },
-      ],
+      list: {
+        order: WebhookRecords.endpointOrder,
+        arrange: Effect.gen(function* () {
+          const records = yield* WebhookRecords.WebhookRecords;
+          // The tied pair goes in by descending id, so insertion order cannot pass for id order.
+          yield* records.createEndpoint(endpointInput(uuid(2)));
+          yield* records.createEndpoint(endpointInput(uuid(1)));
+          yield* records.createEndpoint(endpointInput(uuid(4))).pipe(Tenant.withTenant("org-a"));
+          yield* tick;
+          yield* records.createEndpoint(endpointInput(uuid(3)));
+          return {
+            groups: [[uuid(1), uuid(2)], [uuid(3)]],
+            listed: Effect.map(records.listEndpoints, (rows) => rows.map((row) => row.id)),
+          };
+        }),
+        cases: [
+          {
+            name: "the ambient tenant's endpoints, oldest first",
+            run: Effect.gen(function* () {
+              const records = yield* WebhookRecords.WebhookRecords;
+              yield* records.createEndpoint(endpointInput("a"));
+              yield* tick;
+              yield* records.createEndpoint(endpointInput("b"));
+              yield* records
+                .createEndpoint(endpointInput("other"))
+                .pipe(Tenant.withTenant("org-a"));
+              assert.deepStrictEqual(
+                (yield* records.listEndpoints).map((row) => row.id),
+                ["a", "b"],
+              );
+            }),
+          },
+        ],
+      },
     },
     listEnabledEndpoints: {
-      read: [
-        {
-          name: "every tenant's enabled endpoints, oldest first",
-          run: Effect.gen(function* () {
-            const records = yield* WebhookRecords.WebhookRecords;
-            yield* records.createEndpoint(endpointInput("a"));
-            yield* tick;
-            yield* records.createEndpoint(endpointInput("b")).pipe(Tenant.withTenant("org-a"));
-            yield* tick;
-            yield* records.createEndpoint(endpointInput("off"));
-            yield* records.setDisabled("off", { at: at(0), reason: "manual" });
-            assert.deepStrictEqual(
-              (yield* records.listEnabledEndpoints(relay)).map((row) => row.id),
-              ["a", "b"],
-            );
-          }),
-        },
-      ],
+      list: {
+        order: WebhookRecords.endpointOrder,
+        arrange: Effect.gen(function* () {
+          const records = yield* WebhookRecords.WebhookRecords;
+          // The tied rows go in by descending id, so insertion order cannot pass for id order.
+          yield* records.createEndpoint(endpointInput(uuid(4))).pipe(Tenant.withTenant("org-a"));
+          yield* records.createEndpoint(endpointInput(uuid(2)));
+          yield* records.createEndpoint(endpointInput(uuid(1)));
+          yield* records.createEndpoint(endpointInput(uuid(5)));
+          yield* records.setDisabled(uuid(5), { at: at(0), reason: "manual" });
+          yield* tick;
+          yield* records.createEndpoint(endpointInput(uuid(3)));
+          return {
+            groups: [[uuid(1), uuid(2), uuid(4)], [uuid(3)]],
+            listed: Effect.map(records.listEnabledEndpoints(relay), (rows) =>
+              rows.map((row) => row.id),
+            ),
+          };
+        }),
+        cases: [
+          {
+            name: "every tenant's enabled endpoints, oldest first",
+            run: Effect.gen(function* () {
+              const records = yield* WebhookRecords.WebhookRecords;
+              yield* records.createEndpoint(endpointInput("a"));
+              yield* tick;
+              yield* records.createEndpoint(endpointInput("b")).pipe(Tenant.withTenant("org-a"));
+              yield* tick;
+              yield* records.createEndpoint(endpointInput("off"));
+              yield* records.setDisabled("off", { at: at(0), reason: "manual" });
+              assert.deepStrictEqual(
+                (yield* records.listEnabledEndpoints(relay)).map((row) => row.id),
+                ["a", "b"],
+              );
+            }),
+          },
+        ],
+      },
     },
     findEndpointForDelivery: {
       read: [
@@ -1213,25 +1254,46 @@ export const webhookRecords = RecordsContract.suite(WebhookRecords.WebhookRecord
       ],
     },
     listBySubject: {
-      read: [
-        {
-          name: "every tenant's deliveries about one user",
-          run: Effect.gen(function* () {
-            const records = yield* WebhookRecords.WebhookRecords;
-            yield* records.createEndpoint(endpointInput("a"));
-            yield* records.createEndpoint(endpointInput("b")).pipe(Tenant.withTenant("org-a"));
-            yield* records.enqueue([
-              newDelivery("d1", "a", "e1", at(1_000), "user-1"),
-              newDelivery("d2", "b", "e1", at(1_000), "user-1"),
-              newDelivery("d3", "b", "e2", at(1_000), "user-2"),
-            ]);
-            assert.deepStrictEqual(
-              (yield* records.listBySubject(relay, "user-1")).map((row) => row.id).sort(),
-              ["d1", "d2"],
-            );
-          }),
-        },
-      ],
+      list: {
+        order: WebhookRecords.subjectDeliveryOrder,
+        arrange: Effect.gen(function* () {
+          const records = yield* WebhookRecords.WebhookRecords;
+          const enqueue = (id: string, eventId: string, subject: string) =>
+            records.enqueue([newDelivery(id, "a", eventId, at(1_000), subject)]);
+          yield* records.createEndpoint(endpointInput("a"));
+          // The tied pair goes in by descending id, so insertion order cannot pass for id order.
+          yield* enqueue(uuid(2), "e2", "user-1");
+          yield* enqueue(uuid(1), "e1", "user-1");
+          yield* enqueue(uuid(4), "e4", "user-2");
+          yield* tick;
+          yield* enqueue(uuid(3), "e3", "user-1");
+          return {
+            groups: [[uuid(1), uuid(2)], [uuid(3)]],
+            listed: Effect.map(records.listBySubject(relay, "user-1"), (rows) =>
+              rows.map((row) => row.id),
+            ),
+          };
+        }),
+        cases: [
+          {
+            name: "every tenant's deliveries about one user",
+            run: Effect.gen(function* () {
+              const records = yield* WebhookRecords.WebhookRecords;
+              yield* records.createEndpoint(endpointInput("a"));
+              yield* records.createEndpoint(endpointInput("b")).pipe(Tenant.withTenant("org-a"));
+              yield* records.enqueue([
+                newDelivery("d1", "a", "e1", at(1_000), "user-1"),
+                newDelivery("d2", "b", "e1", at(1_000), "user-1"),
+                newDelivery("d3", "b", "e2", at(1_000), "user-2"),
+              ]);
+              assert.deepStrictEqual(
+                (yield* records.listBySubject(relay, "user-1")).map((row) => row.id).sort(),
+                ["d1", "d2"],
+              );
+            }),
+          },
+        ],
+      },
     },
     deleteBySubject: {
       write: [

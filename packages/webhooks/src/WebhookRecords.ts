@@ -41,6 +41,7 @@ import type * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
+import * as Ord from "effect/Order";
 import * as Redacted from "effect/Redacted";
 import * as Ref from "effect/Ref";
 import * as Result from "effect/Result";
@@ -310,6 +311,44 @@ export class WebhookRecords extends Context.Service<WebhookRecords, WebhookRecor
 ) {}
 
 const notFound = (id: string): WebhookRecordNotFound => new WebhookRecordNotFound({ id });
+
+/** The one order `listEndpoints` and `listEnabledEndpoints` answer in on every adapter: `(createdAt, id)` ascending, `id` by code unit. */
+export const endpointOrder: Keyset.Order<EndpointRecord> = {
+  keys: [
+    Keyset.key({
+      column: "createdAt",
+      direction: "asc",
+      order: DateTime.Order,
+      row: (record) => record.createdAt,
+    }),
+    Keyset.key({
+      column: "id",
+      direction: "asc",
+      text: "canonical",
+      order: Ord.String,
+      row: (record) => record.id,
+    }),
+  ],
+};
+
+/** The one order `listBySubject` answers in on every adapter: `(createdAt, id)` ascending, `id` by code unit. */
+export const subjectDeliveryOrder: Keyset.Order<DeliveryRecord> = {
+  keys: [
+    Keyset.key({
+      column: "createdAt",
+      direction: "asc",
+      order: DateTime.Order,
+      row: (record) => record.createdAt,
+    }),
+    Keyset.key({
+      column: "id",
+      direction: "asc",
+      text: "canonical",
+      order: Ord.String,
+      row: (record) => record.id,
+    }),
+  ],
+};
 
 const byCreation = <A extends { readonly createdAt: DateTime.Utc; readonly id: string }>(
   rows: ReadonlyArray<A>,
