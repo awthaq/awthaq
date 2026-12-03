@@ -1299,10 +1299,11 @@ export const layerSql = Layer.effect(
         }),
       );
 
+    // D-07: deletion takes the team-forest key, so removeTeam and moveTeam serialize with its team deletes (F2, F3).
     const removeAllTeamsForOrganization: TeamRecordsShape["removeAllTeamsForOrganization"] = (
       organizationId,
     ) =>
-      SqlTransaction.transactional(sql)(
+      forest(organizationId)(
         Effect.gen(function* () {
           yield* sql`
               DELETE FROM organization_team_membership

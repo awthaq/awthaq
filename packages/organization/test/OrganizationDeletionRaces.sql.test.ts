@@ -81,7 +81,7 @@ const world = (suite: string) => {
 describe.skipIf(process.env["AWTHAQ_POSTGRES_URL"] === undefined)(
   "organization deletion racing team writes (real Postgres, phase 14.1)",
   () => {
-    it.live.fails(
+    it.live(
       "R1 F2: teams.remove racing a deletion parked at its closure delete answers TeamNotFound, no deadlock",
       () => {
         const { layer, arrange } = world("organization_DeletionRaces_r1");
@@ -145,7 +145,7 @@ describe.skipIf(process.env["AWTHAQ_POSTGRES_URL"] === undefined)(
       { timeout: 30_000 },
     );
 
-    it.live.fails(
+    it.live(
       "R2 F3: teams.move racing a deletion parked at its team delete answers TeamNotFound, no closure residue",
       () => {
         const { layer, arrange } = world("organization_DeletionRaces_r2");
