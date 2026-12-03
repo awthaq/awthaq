@@ -5,16 +5,16 @@ milestone_name: Architecture Deepening, batch 4
 current_phase: 14
 current_phase_name: Credentials one-call resolution (droppable)
 status: executing
-stopped_at: Completed 14-02-PLAN.md
-last_updated: "2026-12-03T06:16:26.953Z"
+stopped_at: Completed 14-03-PLAN.md
+last_updated: "2026-12-03T06:23:14.530Z"
 last_activity: 2026-12-03
 last_activity_desc: Phase 14 execution resumed (wave continue)
-state_head: d073ed6b1a82856dbf92822a495105e60c877855
+state_head: 5722432b0968028f29fb269427d15e18a9aaeb4a
 progress:
   total_phases: 7
   completed_phases: 6
   total_plans: 53
-  completed_plans: 47
+  completed_plans: 48
   percent: 86
 ---
 
@@ -30,7 +30,7 @@ See: .planning/PROJECT.md (updated 2026-12-03)
 ## Current Position
 
 Phase: 14 (Credentials one-call resolution (droppable)) — EXECUTING
-Plan: 3 of 8
+Plan: 4 of 8
 Status: Ready to execute
 Last activity: 2026-12-03 — Phase 14 execution resumed (wave continue)
 
@@ -110,6 +110,7 @@ Progress: [█████████░] 86%
 | Phase 13 P12 | 35 min | 2 tasks | 2 files |
 | Phase 14 P01 | 20 min | 3 tasks | 7 files |
 | Phase 14 P02 | 12 min | 2 tasks | 3 files |
+| Phase 14 P03 | 7 min | 3 tasks | 10 files |
 
 ## Accumulated Context
 
@@ -188,6 +189,7 @@ Recent decisions affecting current work:
 - [Phase 13]: code review 3 iterations, 0 critical / 0 warning at close: the generated `list` case refuses an arrangement an id-only or name-only order would pass (canonical and collation keys, both directions), minted-id suites create the later group first then rewind the TestClock, and each `pages` walk is bounded at 3 s; verification 5/5, full Postgres 7074 / BDD 1588 at close
 - [Phase 14]: RES-01: getSession's concurrent Users read catches only UserNotFound (to none); StoreUnavailable propagates and rejects; BASE-03 case flipped to a plain it in the fix commit
 - [Phase 14]: 14-02: RES-02 pins held first (HTTP P1/P2/P4, engine E1/E2/E3/E5, web W2) after a recorded unwrapped red run each; P5 and E4 pin the resolver-outage delivery as passing
+- [Phase 14]: 14-03: settle (Resolution.ts) delivers a rotation once per (scope, session id) on the resolving carrier after admission and the actingAs rule, and on a principal-stage StoreUnavailable; verify only memoises; PIL-005 rev 1.13
 
 ### Pending Todos
 
@@ -215,8 +217,8 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-12-03T06:16:26.362Z
-Stopped at: Completed 14-02-PLAN.md
+Last session: 2026-12-03T06:23:14.310Z
+Stopped at: Completed 14-03-PLAN.md
 Resume file: None
 
 ## Operator Next Steps
