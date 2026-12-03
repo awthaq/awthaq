@@ -108,14 +108,14 @@ Both new generated cases also pass on Postgres. Existing cases of every operatio
 |---|---|---|
 | `OrganizationConnectionLifecycle.ts:216` | `routes` | pass-through to callers, which look a route up by field (below) |
 | `OrganizationConnectionLifecycle.ts:219` | `domainsOf` | pass-through |
-| `OrganizationConnectionLifecycle.ts:335` and `:373` | `domainsOf` (`before`) | the set re-claimed by `reclaim` (`:261`) on compensation: set |
-| `OrganizationConnections.ts:533` | `domainsOf` | the domains of an update that names none, shown in the view: display |
-| `OrganizationConnections.ts:565` | `viewDomains.toSorted()` | the view sorts the domains itself: display |
-| `OrganizationConnections.ts:595-599` (`list`) | `domainsOf` per connection | display |
+| `OrganizationConnectionLifecycle.ts:336` and `:374` | `domainsOf` (`before`) | the set re-claimed by `reclaim` (`:261`) on compensation: set |
+| `OrganizationConnections.ts:536` | `domainsOf` | the domains of an update that names none, shown in the view: display |
+| `OrganizationConnections.ts:566` | `viewDomains.toSorted()` | the view sorts the domains itself: display |
+| `OrganizationConnections.ts:597` (`list`) | `domainsOf` per connection | display |
 | `OrganizationConnections.ts:611` | `routes` | `.find` by `protocol`: lookup by field |
 | `Sso.ts:231-232` | `routes` | `.find` by `protocol === "saml"`: lookup by field |
 | `SamlConnections.ts:519-520` | `routes` | `.find` by `protocol`: lookup by field |
-| `SamlConnections.ts:408-409` | `domainsOf` | display (the connection view) |
+| `SamlConnections.ts:409`, `:444`, `:468`, `:491`, `:539` | `domainsOf` | display (the connection view; `:468` sorts the view's domains itself) |
 | `Saml.ts:1152` | `domainsOf` | handed to `FederatedIdentity.trusted(domains)`, a trusted-domain list: membership |
 | `Roles.ts:180-182` | `roleNames`, `holders`, `outside` | pass-through (`listRoleNames`, `holders`, `listUnknownAssignments`; no other src caller of `listUnknownAssignments`) |
 | `Roles.ts:212` | `roleNames` | mapped over each name to its catalog role: set |

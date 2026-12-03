@@ -5,16 +5,16 @@ milestone_name: Architecture Deepening, batch 4
 current_phase: 13
 current_phase_name: One declared order per Records listing
 status: executing
-stopped_at: Completed 13-08-PLAN.md
-last_updated: "2026-12-03T02:26:42.906Z"
+stopped_at: Completed 13-09-PLAN.md
+last_updated: "2026-12-03T02:35:23.504Z"
 last_activity: 2026-12-03
 last_activity_desc: Phase 13 execution started
-state_head: 7ccfae67734ee2476034c9dc64638722a80c5f81
+state_head: 70af96c67423ec5877247694183bfac119852e7e
 progress:
   total_phases: 7
   completed_phases: 5
   total_plans: 45
-  completed_plans: 41
+  completed_plans: 42
   percent: 71
 ---
 
@@ -30,7 +30,7 @@ See: .planning/PROJECT.md (updated 2026-12-02)
 ## Current Position
 
 Phase: 13 (One declared order per Records listing) — EXECUTING
-Plan: 9 of 12
+Plan: 10 of 12
 Status: Ready to execute
 Last activity: 2026-12-03 — Phase 13 execution started
 
@@ -103,6 +103,7 @@ Progress: [███████░░░] 71%
 | Phase 13 P06 | about 15 min | 2 tasks | 4 files |
 | Phase 13 P07 | 12 min | 2 tasks | 2 files |
 | Phase 13 P08 | about 35 min | 3 tasks | 10 files |
+| Phase 13 P09 | 25 min | 3 tasks | 7 files |
 
 ## Accumulated Context
 
@@ -173,6 +174,7 @@ Recent decisions affecting current work:
 - [Phase 13]: 13-06: SamlRecords.sessionOrder sessionId key is canonical (core mints session ids as UUIDv7); SCIM list keeps offset/total with ORDER BY derived before LIMIT/OFFSET
 - [Phase 13]: 13-07: listDeliveries adopts a Keyset.Declaration on id desc (cursor { id }) with no paginate clamp; claimDue stays an exempt queue claim and only its memory tiebreak moves to code unit
 - [Phase 13]: 13-08: client ids and kids declared text collation, proven by self-consistency, no COLLATE; SigningKeyRecords.findCurrent derives from signingKeyOrder; impersonation list reuses the exported pageOrder with a pages walk
+- [Phase 13]: 13-09: passkey credential ids are collation-defined (credentialOrder, createdAt asc, id asc); template noteOrder uses canonical uuidV7 ids; six outside-census operations take the unordered list form with census reasons, no consumer order-dependent
 
 ### Pending Todos
 
@@ -200,8 +202,8 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-12-03T02:26:42.708Z
-Stopped at: Completed 13-08-PLAN.md
+Last session: 2026-12-03T02:35:23.312Z
+Stopped at: Completed 13-09-PLAN.md
 Resume file: None
 
 ## Operator Next Steps
