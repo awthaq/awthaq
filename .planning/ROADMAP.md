@@ -297,7 +297,7 @@ Phases execute in numeric order: 8 → 9 → 10 → 11 → 12 → 13 → 14
 | 12. Tenancy catalogue | v1.1 | 4/4 | Complete    | 2026-12-02 |
 | 13. One declared order per Records listing | v1.1 | 12/12 | Complete    | 2026-12-03 |
 | 14. Credentials one-call resolution (droppable) | v1.1 | 8/8 | Complete    | 2026-12-03 |
-| 14.1. Address tech debt: live-gate census F1-F7 (INSERTED) | v1.1 | 0/8 | Planned | - |
+| 14.1. Address tech debt: live-gate census F1-F7 (INSERTED) | v1.1 | 1/8 | In Progress | - |
 
 ### Phase 14.1: Address tech debt: live-gate census F1-F7 (INSERTED)
 
@@ -310,11 +310,11 @@ Phases execute in numeric order: 8 → 9 → 10 → 11 → 12 → 13 → 14
   3. Roster apply skips a membership a concurrent call already removed or added, answers `TeamNotFound` when the team is gone (as `rename` and `addMember` do), never leaves a team membership for a removed team, and returns only what it wrote, matching its events.
   4. `11-CENSUS.md` section 9 records each finding's outcome (F1 to F8, F1d "no standalone path", residuals), every cite matches the tree and `11-census-check.sh` exits 0 with the new gated rows; ADR-EA-041 Revision 1.11 records the lock-order change; the Phase 8 draft and its script are marked superseded; BEH-EA-287 and BEH-EA-289 carry the shipped answers.
   5. The phase closes with three consecutive full-parallel `pnpm test:pg` runs green and every gate compared with the Phase 14 close plus the named movement.
-**Plans:** 8 plans
+**Plans:** 1/8 plans executed
 
 Plans:
 **Wave 1**
-- [ ] 14.1-01-PLAN.md — baseline and go/no-go rules first, then the tracer: `Rendezvous.waitForRowLockWaiter`, F2 and F3 held red on Postgres, deletion under the team-forest key turns both green (CEN-04)
+- [x] 14.1-01-PLAN.md — baseline and go/no-go rules first, then the tracer: `Rendezvous.waitForRowLockWaiter`, F2 and F3 held red on Postgres, deletion under the team-forest key turns both green (CEN-04)
 
 **Wave 2** *(blocked on Wave 1 completion)*
 - [ ] 14.1-02-PLAN.md — F5 red then the erasure order fix; F1c red in both interleavings and a SQLite twin, then `setOrganization` under the gate (CEN-05, CEN-03)

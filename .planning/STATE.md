@@ -4,18 +4,18 @@ milestone: v1.1
 milestone_name: Architecture Deepening, batch 4
 current_phase: "14.1"
 current_phase_name: "Address tech debt: live-gate census F1-F7"
-status: completed
-stopped_at: Phase 14.1 context gathered
-last_updated: "2026-12-03T09:06:42.415Z"
+status: executing
+stopped_at: Completed 14.1-01-PLAN.md
+last_updated: "2026-12-03T09:34:11.278Z"
 last_activity: 2026-12-03
-last_activity_desc: Phase 14 complete
-state_head: 591fd898b0286119ef087d630f8a21773e51beaf
+last_activity_desc: Phase 14.1 execution started
+state_head: 5cf130b4d7611ee39aa8f712d0693ef13ebe7ac2
 progress:
   total_phases: 8
   completed_phases: 7
   total_plans: 61
-  completed_plans: 53
-  percent: 87
+  completed_plans: 54
+  percent: 88
 ---
 
 # Project State
@@ -25,16 +25,16 @@ progress:
 See: .planning/PROJECT.md (updated 2026-12-03)
 
 **Core value:** Composition is checked by the compiler: a missing plugin, port or duplicate slot is a compile error, not a runtime surprise.
-**Current focus:** Phase 14.1 — Address tech debt: live-gate census F1-F7 (inserted after the v1.1 audit)
+**Current focus:** Phase 14.1 — Address tech debt: live-gate census F1-F7
 
 ## Current Position
 
-Phase: 14.1 (Address tech debt: live-gate census F1-F7) — READY TO EXECUTE
-Plan: Not planned yet
-Status: Milestone audit tech_debt; the user chose to address debt first — next /gsd-plan-phase 14.1
-Last activity: 2026-12-03 — Phase 14 complete
+Phase: 14.1 (Address tech debt: live-gate census F1-F7) — EXECUTING
+Plan: 2 of 8
+Status: Ready to execute
+Last activity: 2026-12-03 — Phase 14.1 execution started
 
-Progress: [█████████░] 87%
+Progress: [█████████░] 88%
 
 ## Performance Metrics
 
@@ -117,6 +117,7 @@ Progress: [█████████░] 87%
 | Phase 14 P06 | 15 min | 2 tasks | 3 files |
 | Phase 14 P07 | 11 min | 3 tasks | 8 files |
 | Phase 14 P08 | 40 min | 2 tasks | 2 files |
+| Phase 14.1 P01 | 23 min | 3 tasks | 7 files |
 
 ## Accumulated Context
 
@@ -202,6 +203,7 @@ Recent decisions affecting current work:
 - [Phase 14]: 14-06: U7 races a real timer, not Effect.timeout under TestClock.withLive (the live clock expires TestClock-issued sessions)
 - [Phase 14]: 14-07: the HTTP user-read limit is recorded in ADR-EA-042 decision 10(d), no follow-up item; spec/overview.md left unchanged (no Credentials entry)
 - [Phase 14]: Phase 14 closed with every gate at the baseline plus the named +26 movement (unit 7027 / 1 / 54, Postgres vitest 7100 / 1 / 2); CI confirmation open (no git remote)
+- [Phase 14.1]: D-07 applied: organization deletion runs its team deletes under forest(organizationId); R1 (F2, deadlock) and R2 (F3, defect) red then green on Postgres
 
 ### Pending Todos
 
@@ -233,9 +235,9 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-12-03T08:12:14.479Z
-Stopped at: Phase 14.1 context gathered
-Resume file: .planning/phases/14.1-address-tech-debt-live-gate-census-f1-f7/14.1-CONTEXT.md
+Last session: 2026-12-03T09:34:10.806Z
+Stopped at: Completed 14.1-01-PLAN.md
+Resume file: None
 
 ## Operator Next Steps
 

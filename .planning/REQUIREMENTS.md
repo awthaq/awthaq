@@ -71,7 +71,7 @@ The open findings of `.planning/phases/11-live-organization-write-gate/11-CENSUS
 - [ ] **CEN-01**: The SAML SP signing key (`saml_sp_key`) is generated inside the gated connection create and update unit, including a signing update that names no domain (an optional `gated` field on the lifecycle's update preparation); Postgres races in both interleavings leave no key for a deleted organization (F1a, D-01, D-11)
 - [ ] **CEN-02**: The `saml_session` record is written under the live gate shared; a gone organization or connection skips the record and the sign-in still succeeds (F1b, D-01, D-13)
 - [ ] **CEN-03**: `setActive` writes the active-organization pointer under the live gate shared; a gone or suspended organization answers `MembershipNotFound` and leaves no pointer (F1c, D-01)
-- [ ] **CEN-04**: Organization deletion removes the team forest under the team-forest key, so team removal and team move serialize with it: red first on Postgres (deadlock, closure residue), then green (F2, F3, D-07)
+- [x] **CEN-04**: Organization deletion removes the team forest under the team-forest key, so team removal and team move serialize with it: red first on Postgres (deadlock, closure residue), then green (F2, F3, D-07)
 - [ ] **CEN-05**: Account erasure removes organization memberships before team memberships, so it no longer deadlocks with organization deletion: red first on Postgres, then green (F5, D-08)
 - [ ] **CEN-06**: Roster apply converges on a concurrent membership removal or add, answers `TeamNotFound` when the team is gone (as `rename` and `addMember` do), leaves no team membership for a removed team, and returns only what it wrote (F6, census P9, D-09, D-10, D-12)
 - [ ] **CEN-07**: Team removal deletes memberships and closure before the team row, so it no longer deadlocks with member removal, member-from-organization-teams removal or erasure: red first on Postgres, then green, without reopening the P9 orphan (F8, D-14)
@@ -154,7 +154,7 @@ Which phases cover which requirements. Updated during roadmap creation.
 | CEN-01 | Phase 14.1 | Pending |
 | CEN-02 | Phase 14.1 | Pending |
 | CEN-03 | Phase 14.1 | Pending |
-| CEN-04 | Phase 14.1 | Pending |
+| CEN-04 | Phase 14.1 | Complete |
 | CEN-05 | Phase 14.1 | Pending |
 | CEN-06 | Phase 14.1 | Pending |
 | CEN-07 | Phase 14.1 | Pending |
