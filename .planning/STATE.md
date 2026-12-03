@@ -5,16 +5,16 @@ milestone_name: Architecture Deepening, batch 4
 current_phase: 13
 current_phase_name: One declared order per Records listing
 status: executing
-stopped_at: Phase 12 complete, ready to plan Phase 13
-last_updated: "2026-12-03T00:26:45.855Z"
-last_activity: 2026-12-02
-last_activity_desc: Phase 12 complete, transitioned to Phase 13
-state_head: 2977843387675564c3eb653f3faa5548a81e5847
+stopped_at: Completed 13-01-PLAN.md
+last_updated: "2026-12-03T00:42:17.396Z"
+last_activity: 2026-12-03
+last_activity_desc: Phase 13 execution started
+state_head: 72aa390baed83a2b2d4deca57af235e6b191b04d
 progress:
   total_phases: 7
   completed_phases: 5
   total_plans: 45
-  completed_plans: 33
+  completed_plans: 34
   percent: 71
 ---
 
@@ -29,10 +29,10 @@ See: .planning/PROJECT.md (updated 2026-12-02)
 
 ## Current Position
 
-Phase: 13 (One declared order per Records listing) — READY TO EXECUTE
-Plan: Not started
+Phase: 13 (One declared order per Records listing) — EXECUTING
+Plan: 2 of 12
 Status: Ready to execute
-Last activity: 2026-12-02 — Phase 12 complete, transitioned to Phase 13
+Last activity: 2026-12-03 — Phase 13 execution started
 
 Progress: [███████░░░] 71%
 
@@ -95,6 +95,7 @@ Progress: [███████░░░] 71%
 | Phase 12 P02 | 8 min | 3 tasks | 7 files |
 | Phase 12 P03 | 14min | 3 tasks | 13 files |
 | Phase 12 P04 | 13 min | 3 tasks | 7 files |
+| Phase 13 P01 | 17min | 3 tasks | 6 files |
 
 ## Accumulated Context
 
@@ -155,6 +156,7 @@ Recent decisions affecting current work:
 - [Phase 12]: 12-03: 12-pin-neutral.sh also ignores a formatter-added trailing comma before a closing bracket, so an oxfmt call wrap in a pin file is not reported as a content change
 - [Phase 12]: TEN-04: core's CoreTables.Tenancy (partitioned, directory, none) stays separate from the four plugin kinds; rationale written in ADR-EA-018 decision 10 and BEH-EA-328, unification of the two Derived-parent rules deferred
 - [Phase 12]: code review 0 critical / 0 warning / 4 info: IN-01 (local `declared` shadow) and IN-02 (core could reuse `TenancyCatalogue.Violation["cause"]`) deferred; IN-03/IN-04 skipped with reasons in 12-REVIEW-DISPOSITION.md; verification 4/4
+- [Phase 13]: 13-01: census of 39 operations (28 listings + 11 outside; 33 adopt, 6 exempt) checked by 13-order-census-check.sh; pin map fixes the generated list-case title format 13-02 must produce
 
 ### Pending Todos
 
@@ -182,8 +184,8 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-12-02T22:44:02.202Z
-Stopped at: Phase 12 complete, ready to plan Phase 13
+Last session: 2026-12-03T00:42:16.979Z
+Stopped at: Completed 13-01-PLAN.md
 Resume file: None
 
 ## Operator Next Steps
