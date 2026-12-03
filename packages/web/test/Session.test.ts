@@ -659,8 +659,7 @@ const readsOfOneGetSession = <R>(
   });
 
 describe("getSession reads the user once (RES-03)", () => {
-  // Held until 14-05's one call: today the resolver's own read and the one beside it make two.
-  it.fails("R1 under PrincipalResolverWithUserFactsLive one getSession makes exactly one findById", async () => {
+  it("R1 under PrincipalResolverWithUserFactsLive one getSession makes exactly one findById", async () => {
     const { layer, reads } = countingUsers();
     assert.deepStrictEqual(
       await readsOfOneGetSession(

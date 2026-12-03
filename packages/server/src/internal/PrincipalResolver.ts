@@ -14,9 +14,9 @@ import * as Option from "effect/Option";
 
 /**
  * RES-03: the lazy, single-flight user read of the request, shared with the caller that asked for the user;
- * awaiting it does not read twice. Module-local until the engine and the facade import it.
+ * awaiting it does not read twice.
  */
-interface PrincipalFacts {
+export interface PrincipalFacts {
   readonly user: Effect.Effect<Option.Option<Users.UserRecord>, Api.StoreUnavailable>;
 }
 
@@ -38,6 +38,16 @@ export interface PrincipalResolverShape {
 export class PrincipalResolver extends Context.Service<PrincipalResolver, PrincipalResolverShape>()(
   "awthaq/server/PrincipalResolver",
 ) {}
+
+/**
+ * RES-03/RES-01: the one user read. Only a missing user is `None` (an ordinary answer); `StoreUnavailable` stays in
+ * the error channel, never read as "signed out".
+ */
+export const readUser = (users: Users.UsersShape, id: Users.UserId) =>
+  users.findById(id).pipe(
+    Effect.map(Option.some),
+    Effect.catchTag("UserNotFound", () => Effect.succeed(Option.none<Users.UserRecord>())),
+  );
 
 /**
  * The ordinary case: a session resolves to the `UserPrincipal` it belongs to.
@@ -83,13 +93,15 @@ export const PrincipalResolverWithUserFactsLive = Layer.effect(
   Effect.gen(function* () {
     const users = yield* Users.Users;
     return {
-      resolve: (session: Sessions.SessionView) =>
-        users.findById(session.userId).pipe(
-          Effect.map(Users.isEmailVerified),
-          Effect.catchTag("UserNotFound", () => Effect.succeed(false)),
+      resolve: (session: Sessions.SessionView, facts?: PrincipalFacts) =>
+        (facts === undefined ? readUser(users, session.userId) : facts.user).pipe(
+          // A missing user (None) resolves as unverified: fail-closed.
           Effect.map(
-            (emailVerified) =>
-              new Api.UserPrincipal({ ...userPrincipalOf(session), emailVerified }),
+            (user) =>
+              new Api.UserPrincipal({
+                ...userPrincipalOf(session),
+                emailVerified: Option.isSome(user) && Users.isEmailVerified(user.value),
+              }),
           ),
         ),
     };

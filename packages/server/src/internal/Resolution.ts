@@ -3,7 +3,7 @@
 // ADR-EA-042 decisions 1, 2 and 5: the resolution engine and the `Scope` seam types, with the per-request
 // memo tables beside `make`, one of the internal modules behind `Credentials.ts`.
 
-import { Observability, Sessions } from "@awthaq/core";
+import { Observability, Sessions, Users } from "@awthaq/core";
 import { Api } from "@awthaq/api";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
@@ -11,7 +11,8 @@ import * as Option from "effect/Option";
 import * as Predicate from "effect/Predicate";
 import * as Redacted from "effect/Redacted";
 import type { ClaimCarrier } from "./CredentialResolvers.ts";
-import { PrincipalResolver } from "./PrincipalResolver.ts";
+import { PrincipalResolver, readUser } from "./PrincipalResolver.ts";
+import type { PrincipalFacts } from "./PrincipalResolver.ts";
 import type { Carrier, Presented, SessionCarrier, Tier } from "./Presented.ts";
 
 // ---- the seam: a scope ----------------------------------------------------------------------------------
@@ -53,6 +54,21 @@ export type Resolved<P extends Api.Principal> =
     }
   | { readonly _tag: "Claimed"; readonly carrier: ClaimCarrier; readonly principal: P };
 
+/**
+ * RES-03: what `resolve` answers when asked for the user (`{ user: true }`). `Session` adds the session's user, `None`
+ * when it is gone; `Claimed` has no session, so no user. A flat union, so a structural pin can state it.
+ */
+export type ResolvedWithUser<P extends Api.Principal> =
+  | {
+      readonly _tag: "Session";
+      readonly carrier: SessionCarrier;
+      readonly principal: P;
+      readonly session: Sessions.SessionView;
+      readonly rotation: Option.Option<Rotation>;
+      readonly user: Option.Option<Users.UserRecord>;
+    }
+  | { readonly _tag: "Claimed"; readonly carrier: ClaimCarrier; readonly principal: P };
+
 type Failure = Api.Unauthenticated | Api.StoreUnavailable;
 
 // PCS-006/TS-003: single-flight per (scope, slot). One Deferred per credential, created in one synchronous
@@ -68,6 +84,11 @@ const claimMemo = new WeakMap<
   object,
   Map<string, Deferred.Deferred<Option.Option<Api.Principal>, Failure>>
 >();
+// RES-03: the one user read per (scope, user id), shared by the resolver and the caller that asked for the user.
+const userMemo = new WeakMap<
+  object,
+  Map<string, Deferred.Deferred<Option.Option<Users.UserRecord>, Api.StoreUnavailable>>
+>();
 // MA-004: Effect's security chain falls through to the next scheme on *any* typed failure and answers with
 // the last one's, so a `StoreUnavailable` from the cookie scheme would be overwritten by the bearer scheme's
 // ordinary `Unauthenticated`. The first carrier that sees an outage records it here (weak-keyed on the scope)
@@ -77,19 +98,19 @@ const outages = new WeakMap<object, Api.StoreUnavailable>();
 // session that several steps of one request resolve is delivered once.
 const settledSessions = new WeakMap<object, Set<string>>();
 
-const once = <A>(
-  table: WeakMap<object, Map<string, Deferred.Deferred<A, Failure>>>,
+const once = <A, E>(
+  table: WeakMap<object, Map<string, Deferred.Deferred<A, E>>>,
   key: object,
   slot: string,
-  effect: () => Effect.Effect<A, Failure>,
+  effect: () => Effect.Effect<A, E>,
 ) =>
   Effect.gen(function* () {
     const claimed = yield* Effect.sync(() => {
-      const perScope = table.get(key) ?? new Map<string, Deferred.Deferred<A, Failure>>();
+      const perScope = table.get(key) ?? new Map<string, Deferred.Deferred<A, E>>();
       table.set(key, perScope);
       const existing = perScope.get(slot);
       if (existing !== undefined) return { deferred: existing, owner: false, perScope };
-      const deferred = Deferred.makeUnsafe<A, Failure>();
+      const deferred = Deferred.makeUnsafe<A, E>();
       perScope.set(slot, deferred);
       return { deferred, owner: true, perScope };
     });
@@ -111,6 +132,15 @@ export const principalFields = (principal: Api.Principal) => ({
   [Observability.Field.principalType]: principal.ref.type,
   [Observability.Field.principalRef]: principal.ref.id,
   ...(principal._tag === "User" ? { [Observability.Field.sessionId]: principal.sessionId } : {}),
+});
+
+/** RES-03: the request's lazy user read for `session`, awaited by whoever needs it first, read once per (scope, user id). */
+const factsFor = (
+  users: Users.UsersShape,
+  scope: Scope,
+  session: Sessions.SessionView,
+): PrincipalFacts => ({
+  user: once(userMemo, scope.key, session.userId, () => readUser(users, session.userId)),
 });
 
 const annotatePrincipal = (principal: Api.Principal) =>
@@ -188,10 +218,27 @@ export const make = Effect.gen(function* () {
       ),
     );
 
+  /**
+   * RES-03: the principal. When the caller asked for the user, the resolver and the shared user read run concurrently
+   * (RSC-007: a resolver may await `facts.user` or ignore it); otherwise no facts, and no read here.
+   */
+  const principalStage = (
+    session: Sessions.SessionView,
+    scope: Scope,
+    users?: Users.UsersShape,
+  ) => {
+    if (users === undefined) return resolver.resolve(session);
+    const facts = factsFor(users, scope, session);
+    return Effect.all([resolver.resolve(session, facts), facts.user], {
+      concurrency: "unbounded",
+    }).pipe(Effect.map(([principal]) => principal));
+  };
+
   const viaSession = (
     carrier: SessionCarrier,
     credential: Redacted.Redacted<string>,
     scope: Scope,
+    users?: Users.UsersShape,
   ) =>
     verified(carrier, credential, scope).pipe(
       // APS-006: only a session carrying `actingAs` counts from the impersonation cookie — judged on the
@@ -201,8 +248,9 @@ export const make = Effect.gen(function* () {
         () => new Api.Unauthenticated(),
       ),
       Effect.flatMap(({ session, rotated }) =>
-        resolver.resolve(session).pipe(
-          // The principal stage's only failure is `StoreUnavailable`: deliver before it surfaces.
+        principalStage(session, scope, users).pipe(
+          // The principal stage's only failure is `StoreUnavailable` (the resolver's or the user read's): deliver
+          // before it surfaces.
           Effect.tapError(() => settle(scope, carrier, session, rotated)),
           Effect.map(
             (principal) => ({ _tag: "Session", carrier, principal, session, rotated }) as const,
@@ -211,7 +259,12 @@ export const make = Effect.gen(function* () {
       ),
     );
 
-  const viaClaim = (carrier: ClaimCarrier, credential: Redacted.Redacted<string>, scope: Scope) =>
+  const viaClaim = (
+    carrier: ClaimCarrier,
+    credential: Redacted.Redacted<string>,
+    scope: Scope,
+    users?: Users.UsersShape,
+  ) =>
     Effect.gen(function* () {
       const claimed = yield* once(
         claimMemo,
@@ -224,15 +277,15 @@ export const make = Effect.gen(function* () {
       }
       // MAPS-001: an unclaimed bearer is an opaque session token; an unclaimed api key is nothing.
       if (carrier !== "bearer") return yield* Effect.fail(new Api.Unauthenticated());
-      return yield* viaSession("bearer", credential, scope);
+      return yield* viaSession("bearer", credential, scope, users);
     });
 
-  /** One carrier: what Path A's handler for that declared scheme runs. */
-  const step = <P extends Api.Principal>(
+  const stepWith = <P extends Api.Principal>(
     carrier: Carrier,
     presentedCredentials: Presented,
     admission: Tier<P>,
     scope: Scope,
+    users?: Users.UsersShape,
   ) =>
     Effect.gen(function* () {
       const outage = outages.get(scope.key);
@@ -241,8 +294,8 @@ export const make = Effect.gen(function* () {
       if (Option.isNone(credential)) return yield* Effect.fail(new Api.Unauthenticated());
       const resolved =
         carrier === "impersonation" || carrier === "cookie"
-          ? yield* viaSession(carrier, credential.value, scope)
-          : yield* viaClaim(carrier, credential.value, scope);
+          ? yield* viaSession(carrier, credential.value, scope, users)
+          : yield* viaClaim(carrier, credential.value, scope, users);
       const principal = resolved.principal;
       // OCM-002: admission applies to every principal, session-derived or claimed.
       if (!admission.admits(principal)) return yield* Effect.fail(new Api.Unauthenticated());
@@ -270,25 +323,59 @@ export const make = Effect.gen(function* () {
       }),
     );
 
+  /** One carrier: what Path A's handler for that declared scheme runs (no user read). */
+  const step = <P extends Api.Principal>(
+    carrier: Carrier,
+    presentedCredentials: Presented,
+    admission: Tier<P>,
+    scope: Scope,
+  ) => stepWith(carrier, presentedCredentials, admission, scope);
+
   /**
    * The whole chain, for entry points with no security loop of their own (the optional tier, Path B, the web
    * adapter): the tier's carriers in declaration order, falling through on `Unauthenticated` exactly as
    * Effect's loop does. An outage stops it: `step` records it, so every later carrier fails with it.
+   *
+   * RES-03: `{ user: true }` also answers the session's user, read once and shared with the resolver; only that call
+   * needs `Users`, and a result without the option has no `user` field to forget.
    */
-  const resolve = <P extends Api.Principal>(
+  function resolve<P extends Api.Principal>(
     presentedCredentials: Presented,
     admission: Tier<P>,
     scope: Scope,
-  ) =>
-    admission.carriers.reduce<Effect.Effect<Resolved<P>, Failure>>(
-      (previous, carrier) =>
-        previous.pipe(
-          Effect.catchTag("Unauthenticated", () =>
-            step(carrier, presentedCredentials, admission, scope),
+  ): Effect.Effect<Resolved<P>, Failure>;
+  function resolve<P extends Api.Principal>(
+    presentedCredentials: Presented,
+    admission: Tier<P>,
+    scope: Scope,
+    options: { readonly user: true },
+  ): Effect.Effect<ResolvedWithUser<P>, Failure, Users.Users>;
+  function resolve<P extends Api.Principal>(
+    presentedCredentials: Presented,
+    admission: Tier<P>,
+    scope: Scope,
+    options?: { readonly user: true },
+  ): Effect.Effect<Resolved<P> | ResolvedWithUser<P>, Failure, Users.Users> {
+    const fold = (users?: Users.UsersShape) =>
+      admission.carriers.reduce<Effect.Effect<Resolved<P>, Failure>>(
+        (previous, carrier) =>
+          previous.pipe(
+            Effect.catchTag("Unauthenticated", () =>
+              stepWith(carrier, presentedCredentials, admission, scope, users),
+            ),
           ),
-        ),
-      Effect.fail(new Api.Unauthenticated()),
-    );
+        Effect.fail(new Api.Unauthenticated()),
+      );
+    if (options?.user !== true) return fold();
+    return Effect.gen(function* () {
+      const users = yield* Users.Users;
+      const resolved = yield* fold(users);
+      if (resolved._tag === "Claimed") return resolved;
+      // A memo hit: the principal stage already asked for this session's user.
+      const user = yield* factsFor(users, scope, resolved.session).user;
+      return { ...resolved, user };
+    });
+  }
 
   return { step, resolve };
 });

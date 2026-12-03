@@ -41,7 +41,6 @@ import * as Effect from "effect/Effect";
 import type * as ManagedRuntime from "effect/ManagedRuntime";
 import * as Option from "effect/Option";
 import type * as Redacted from "effect/Redacted";
-import * as Ref from "effect/Ref";
 import { findCookieValue } from "./CookieHeader.ts";
 import type { HeadersLike } from "./CookieHeader.ts";
 import { setCookie } from "./CookieJar.ts";
@@ -100,47 +99,24 @@ const cookieValue = (cookieHeader: string | null, name: string): string | undefi
  */
 const resolveCookies = (cookieHeader: string | null) =>
   Effect.gen(function* () {
-    const users = yield* Users.Users;
-    const base = yield* Credentials.PrincipalResolver;
-    // RSC-007: the user lookup runs beside the principal resolution, not after it, by decorating the resolver the
-    // module uses for this one call (no interface change to Credentials).
-    const found = yield* Ref.make(Option.none<Users.UserRecord>());
-    const alongside = Credentials.PrincipalResolver.of({
-      resolve: (session) =>
-        // RES-01: only a missing user is an ordinary answer; a store outage rejects.
-        Effect.all(
-          [
-            base.resolve(session),
-            users.findById(session.userId).pipe(
-              Effect.map(Option.some),
-              Effect.catchTag("UserNotFound", () =>
-                Effect.succeed(Option.none<Users.UserRecord>()),
-              ),
-            ),
-          ],
-          { concurrency: "unbounded" },
-        ).pipe(
-          Effect.tap(([, user]) => Ref.set(found, user)),
-          Effect.map(([principal]) => principal),
-        ),
-    });
-    const credentials = yield* Credentials.make.pipe(
-      Effect.provideService(Credentials.PrincipalResolver, alongside),
-    );
-    const { scope, rotations } = yield* Credentials.collecting;
+    const credentials = yield* Credentials.make;
+    const { scope } = yield* Credentials.collecting;
     const presented = yield* Credentials.presented({
       cookie: (name) => cookieValue(cookieHeader, name),
       header: () => undefined,
     });
-    const resolved = yield* credentials.resolve(presented, Credentials.userTier, scope);
+    // RSC-007/RES-03: one call; `{ user: true }` reads the user beside the principal resolution, shared with the resolver.
+    // RES-01: only a missing user is an ordinary answer; a store outage rejects.
+    const resolved = yield* credentials.resolve(presented, Credentials.userTier, scope, {
+      user: true,
+    });
     // A cookie-only call presents nothing claimable.
     if (resolved._tag === "Claimed") return undefined;
-    const user = yield* Ref.get(found);
     // BEH-EA-185: the session's user is gone.
-    if (Option.isNone(user)) return undefined;
-    // `collecting` receives only the settled session's rotation (a planted ordinary session's rotation in the
-    // impersonation cookie is never collected: it fails after `rotationGrace` and the request falls through).
-    const [own] = yield* rotations;
+    if (Option.isNone(resolved.user)) return undefined;
+    // `resolved.rotation` is only the settled session's rotation (a planted ordinary session's rotation in the
+    // impersonation cookie is never delivered: it fails after `rotationGrace` and the request falls through).
+    const own = Option.getOrUndefined(resolved.rotation);
     const rotated =
       own === undefined
         ? undefined
@@ -152,7 +128,12 @@ const resolveCookies = (cookieHeader: string | null) =>
               own.carrier === "impersonation" ? "impersonation" : "session",
             ),
           };
-    return { principal: resolved.principal, user: user.value, session: resolved.session, rotated };
+    return {
+      principal: resolved.principal,
+      user: resolved.user.value,
+      session: resolved.session,
+      rotated,
+    };
   }).pipe(Effect.catchTag("Unauthenticated", () => Effect.succeed(undefined)));
 
 /** The services `getSession` needs; a runtime may carry more (`Extra`). */
