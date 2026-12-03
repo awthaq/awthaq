@@ -24,13 +24,13 @@ progress:
 See: .planning/PROJECT.md (updated 2026-12-03)
 
 **Core value:** Composition is checked by the compiler: a missing plugin, port or duplicate slot is a compile error, not a runtime surprise.
-**Current focus:** Phase 14 — Credentials one-call resolution (droppable)
+**Current focus:** Milestone v1.1 complete (Phases 8-14) — milestone audit next
 
 ## Current Position
 
-Phase: 14
-Plan: Not started
-Status: All phases complete
+Phase: 14 of 14 (last phase of v1.1)
+Plan: 8/8 complete
+Status: All phases complete; milestone audit next
 Last activity: 2026-12-03 — Phase 14 complete
 
 Progress: [██████████] 100%
@@ -234,5 +234,6 @@ Resume file: None
 
 ## Operator Next Steps
 
-- Merge `gsd/phase-10` into `main` when ready (Phase 11 work stacks on it as `gsd/phase-11`)
-- Plan Phase 11 with /gsd-plan-phase 11 (or /gsd-discuss-phase 11 first)
+- `main` is fast-forwarded to each completed phase branch at the user's request (phases 10-14 via `git fetch . gsd/phase-NN:main`)
+- Milestone wrap-up: /gsd-audit-milestone, /gsd-complete-milestone v1.1, /gsd-cleanup
+- CI confirmation stays open for Phases 8-14 until a git remote exists
