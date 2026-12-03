@@ -1061,3 +1061,83 @@ describe("Credentials: the one user read (RES-03)", () => {
     );
   });
 });
+
+describe("Credentials: a resolver outage while the shared user read is in flight (RES-03, RES-02)", () => {
+  const rotatingConfig = Layer.succeed(Sessions.SessionConfig, {
+    absolute: Duration.millis(1000),
+    idle: Duration.millis(500),
+    touchEvery: Duration.millis(100),
+  });
+
+  it.effect(
+    "W1 asked, resolver down mid-read: StoreUnavailable, delivered once, the next resolve fails from the record",
+    () => {
+      const counter = { reads: 0, resolves: 0 };
+      const readStarted = Deferred.makeUnsafe<void>();
+      const delivered: Array<Credentials.Rotation> = [];
+      // The resolver fails as soon as the shared read has started, so the read's owner fiber is interrupted by it.
+      const resolverDown = Layer.succeed(Credentials.PrincipalResolver, {
+        resolve: () =>
+          Effect.suspend(() => {
+            counter.resolves += 1;
+            return Deferred.await(readStarted).pipe(
+              Effect.andThen(
+                Effect.fail(new Api.StoreUnavailable({ operation: "PrincipalResolver.resolve" })),
+              ),
+            );
+          }),
+      });
+      const hungUsers = Layer.mock(Users.Users)({
+        findById: () =>
+          Effect.suspend(() => {
+            counter.reads += 1;
+            return Deferred.succeed(readStarted, undefined).pipe(Effect.andThen(Effect.never));
+          }),
+      });
+      return Effect.gen(function* () {
+        const sessions = yield* Sessions.Sessions;
+        const issued = yield* sessions.issue({ userId: Users.UserId(A) });
+        yield* TestClock.adjust(Duration.millis(200));
+        const credentials = yield* Credentials.make;
+        const request = requestWith({
+          cookie: `${Api.SessionCookie.key}=${Redacted.value(issued.token)}`,
+        });
+        const presented = yield* Credentials.fromRequest(request);
+        const scope = {
+          ...Credentials.httpScope(request, Api.AuthRequestContext.noRequest),
+          deliver: (rotation: Credentials.Rotation) =>
+            Effect.sync(() => {
+              delivered.push(rotation);
+            }),
+        };
+        // A real timer, not `Effect.timeout`: the TestClock never advances here. A hang is the failure this guards.
+        const deadlock = Effect.callback<"deadlock">((resume) => {
+          const timer = setTimeout(() => resume(Effect.succeed("deadlock")), 500);
+          return Effect.sync(() => clearTimeout(timer));
+        });
+        const resolveAsked = credentials
+          .resolve(presented, Credentials.userTier, scope, { user: true })
+          .pipe(
+            Effect.flip,
+            Effect.map((failure) => failure._tag),
+          );
+        const first = yield* Effect.raceFirst(resolveAsked, deadlock);
+        assert.strictEqual(first, "StoreUnavailable");
+        assert.strictEqual(counter.reads, 1);
+        assert.strictEqual(delivered.length, 1);
+        assert.strictEqual(delivered[0]?.carrier, "cookie");
+        const second = yield* Effect.raceFirst(resolveAsked, deadlock);
+        assert.strictEqual(second, "StoreUnavailable");
+        // From the recorded outage: neither the resolver nor the user read ran again.
+        assert.strictEqual(counter.resolves, 1);
+        assert.strictEqual(counter.reads, 1);
+        assert.strictEqual(delivered.length, 1);
+      }).pipe(
+        Effect.provideService(Api.AuthRequestContext, Api.AuthRequestContext.noRequest),
+        Effect.provide(
+          layerWithUsers(hungUsers, { resolver: resolverDown, sessionConfig: rotatingConfig }),
+        ),
+      );
+    },
+  );
+});
