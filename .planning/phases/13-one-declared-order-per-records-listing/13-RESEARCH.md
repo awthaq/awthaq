@@ -565,12 +565,14 @@ Baseline to capture in `13-BASELINE.md` (Phase 12 figures at HEAD `841a195a`: ts
 | A8 | The SQL `<` adjacent check works for text params on both dialects (`$1 < $2` type inference on Postgres) | generated case | use a cast (`CAST(? AS TEXT)`) |
 | A9 | `OrganizationDirectory.listForUser` consumers do not depend on argument order | census row 2 | a wire response order changes (locked by CONTEXT either way) |
 
-## Open Questions
+## Open Questions (RESOLVED)
 
-1. **OQ-1 Team CTE: supported or exempt?** Recommendation supported (wrapper plus qualified columns), cost stated above; fallback exempt keeps the two CTE pins as hand-written `list.cases`. Needs a `checkpoint:decision`.
-2. **OQ-2 the seven operations outside the 14 modules.** `DomainClaims.routes/domainsOf` (exempt: in-code sort, Phase 10), `PasskeyCredentials.listByUser` (recommend adopt, collation text), `RoleAssignments` x3 and `TwoFactorRecoveryCodes.listUnused` (recommend exempt with reasons). Not in CONTEXT's locked nine; needs confirmation because adoption changes a user-visible passkey list order.
-3. **OQ-3 `findCurrent` and `claimDue`.** `findCurrent` should derive from the listing's `order` (recommended, one order per listing); `claimDue` stays exempt. Confirm.
-4. **OQ-4 index.** Whether any new ORDER BY deserves an index (a one-way migration); recommend no.
+All four were answered after research and recorded in 13-CONTEXT.md; each line below keeps the question and states the resolution.
+
+1. **OQ-1 Team CTE: supported or exempt?** RESOLVED: supported (13-CONTEXT.md, Orders callers see, "decided after research, OQ-1"). Recommendation supported (wrapper plus qualified columns), cost stated above; fallback exempt keeps the two CTE pins as hand-written `list.cases`. Needs a `checkpoint:decision`.
+2. **OQ-2 the seven operations outside the 14 modules.** RESOLVED: `PasskeyCredentials.listByUser` adopts `(createdAt, id)` with id `text: "collation"`; the other six declare no order with recorded reasons (13-CONTEXT.md, "decided after research, OQ-2"). `DomainClaims.routes/domainsOf` (exempt: in-code sort, Phase 10), `PasskeyCredentials.listByUser` (recommend adopt, collation text), `RoleAssignments` x3 and `TwoFactorRecoveryCodes.listUnused` (recommend exempt with reasons). Not in CONTEXT's locked nine; needs confirmation because adoption changes a user-visible passkey list order.
+3. **OQ-3 `findCurrent` and `claimDue`.** RESOLVED: `findCurrent` derives from the `listVerifiable` order; `claimDue` stays exempt without `localeCompare` (13-CONTEXT.md, Decided autonomously, [Order]). `findCurrent` should derive from the listing's `order` (recommended, one order per listing); `claimDue` stays exempt. Confirm.
+4. **OQ-4 index.** RESOLVED: no index, no migration (13-CONTEXT.md, Decided autonomously, [Index]). Whether any new ORDER BY deserves an index (a one-way migration); recommend no.
 
 ## Sources
 

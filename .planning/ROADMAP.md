@@ -215,7 +215,34 @@ Plans:
   3. `RecordsContract` fails a list operation with no declared order and runs one generated equal-`createdAt` case per declared listing on memory, SQLite and Postgres; the `RecordOrderPins` files are deleted only in the commit that proves the generated cases assert the same orders.
   4. Membership `offset` and SCIM `startIndex` stay on the wire with their `ORDER BY` derived from the declaration, cursor wire goldens pass unedited, and the plugin template and `docs/plugin-authoring.md` show the declaration.
   5. BEH-EA-036 is revised to reconcile the `COLLATE "C"` sentence with the lock-out, the v1.0 open `kid` collation item is closed as accepted (self-consistent), and the phase is confirmed on the Debian `postgres:16` CI image.
-**Plans**: TBD
+**Plans**: 12 plans
+
+Plans:
+**Wave 1**
+- [ ] 13-01-PLAN.md — baseline, order census and pin map with their check scripts (wave 1)
+
+**Wave 2** *(blocked on Wave 1 completion)*
+- [ ] 13-02-PLAN.md — tracer: `Keyset.Order`/`key` with `text`, `sorted`, `KeysetSql.orderBy`, the `list` verdict, ApiKeyRecords adopts (wave 2)
+
+**Wave 3** *(blocked on Wave 2 completion)*
+- [ ] 13-03-PLAN.md — `Keyset.reverse`, collation branch, `pages` walk, `unordered` form with a required reason, Listings fixture (wave 3)
+
+**Wave 4** *(blocked on Wave 3 completion)*
+- [ ] 13-04-PLAN.md — Organization, Membership (offset), Invitation, OrgRole adopt (wave 4)
+- [ ] 13-05-PLAN.md — Team flat and CTE listings, Connection adopt (wave 4)
+- [ ] 13-06-PLAN.md — SAML and SCIM (offset) adopt (wave 4)
+- [ ] 13-07-PLAN.md — webhooks adopt, `localeCompare` removed, delivery paging agrees (wave 4)
+- [ ] 13-08-PLAN.md — api-key and device clients, device grants, impersonation, signing keys (`kid` collation) adopt (wave 4)
+- [ ] 13-09-PLAN.md — passkey and plugin template adopt; DomainClaims, RoleAssignments, TwoFactor unordered with reasons (wave 4)
+
+**Wave 5** *(blocked on Wave 4 completion)*
+- [ ] 13-10-PLAN.md — read-ban, `Keyset.chronological` removed, census end state, pins deleted in the proving commit (wave 5)
+
+**Wave 6** *(blocked on Wave 5 completion)*
+- [ ] 13-11-PLAN.md — BEH-EA-036, ADR-EA-041, docs, changeset, `kid` follow-up closed (wave 6)
+
+**Wave 7** *(blocked on Wave 6 completion)*
+- [ ] 13-12-PLAN.md — phase close: every gate against the baseline, one full Postgres run, validation map (wave 7)
 **Research**: needed. Collation policy for non-id text keys (domain, `kid`, `clientId`), the type-level `list` verdict, whether `sql(k.column)` escapes qualified columns such as `c.depth` and `t."createdAt"` for the Team CTE (mixed-direction and qualified-column listings are supported or exempt with a reason).
 
 ### Phase 14: Credentials one-call resolution (droppable)
