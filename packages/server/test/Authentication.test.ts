@@ -1,5 +1,6 @@
 // Hand-wired on purpose: the authentication middleware is the unit under test; what the suites repeat (resolver, CSRF config and protection, token mint) lives in `test/support/Wiring.ts` (plan 08 exemption).
 // spec/behaviors/09-authentication-middleware.md, BEH-EA-065 through BEH-EA-072.
+import { readFileSync } from "node:fs";
 import {
   AuditLog,
   AuthEvents,
@@ -1133,4 +1134,29 @@ describe("PIL-005: settle, then deliver (RES-02)", () => {
       Effect.provide(rotationLayerResolvedBy(ResolverDown)),
     ),
   );
+});
+
+describe("Path A: one step per declared scheme (RES-04)", () => {
+  // shortcut: reads the module as text with regexes; upgrade to the compiler API if Authentication.ts gains a second module-level region that calls credentials.
+  it("Authentication.ts calls step once in tierHandlers and resolve once in OptionalAuthenticationLive", () => {
+    const source = readFileSync(new URL("../src/Authentication.ts", import.meta.url), "utf8")
+      .replace(/\/\*[\s\S]*?\*\//g, "")
+      .replace(/\/\/.*$/gm, "");
+    const handlersAt = source.indexOf("const tierHandlers");
+    const handlersEnd = source.indexOf("export const AuthenticationLive");
+    const optionalAt = source.indexOf("export const OptionalAuthenticationLive");
+    const steps = [...source.matchAll(/credentials\s*\.\s*step\(/g)];
+    assert.strictEqual(steps.length, 1);
+    assert.isTrue(
+      (steps[0]?.index ?? -1) > handlersAt && (steps[0]?.index ?? Infinity) < handlersEnd,
+    );
+    const resolves = [...source.matchAll(/credentials\s*\.\s*resolve\(/g)];
+    assert.strictEqual(resolves.length, 1);
+    assert.isTrue((resolves[0]?.index ?? -1) > optionalAt);
+    const squeezed = source.replace(/\s+/g, "");
+    for (const scheme of ["impersonation", "cookie", "apiKey"]) {
+      assert.include(squeezed, `${scheme}:handler("${scheme}")`);
+    }
+    assert.include(source.slice(handlersAt, handlersEnd).replace(/\s+/g, ""), "bearer,");
+  });
 });
