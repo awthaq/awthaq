@@ -569,3 +569,26 @@ describe("getSession under a Users outage (BASE-03, go/no-go for RES-01)", () =>
       },
     ));
 });
+
+describe("getSession delivers the settled rotation (RES-02)", () => {
+  it.fails("W2 one rotating token in both cookies is rendered under the session cookie's name", () =>
+    withRuntime(ShortTouchLayer, async (runtime) => {
+      const own = await runtime.runPromise(
+        Effect.gen(function* () {
+          const users = yield* Users.Users;
+          const sessions = yield* Sessions.Sessions;
+          const user = yield* users.create({
+            identity: { _tag: "Email", email: "same-token-rotation@example.com" },
+            name: "Same token",
+          });
+          return yield* sessions.issue({ userId: user.id }).pipe(TestAuth.withoutRequest);
+        }),
+      );
+      await runtime.runPromise(TestClock.adjust(Duration.minutes(2)));
+      const token = Redacted.value(own.token);
+      const header = `${Api.ImpersonationCookie.key}=${token}; ${Api.SessionCookie.key}=${token}`;
+      const session = await getSession(headersWithCookie(header), runtime);
+      assert.strictEqual(session?.session.id, own.session.id);
+      assert.strictEqual(session?.rotated?.cookie.name, Api.SessionCookie.key);
+    }));
+});

@@ -542,3 +542,173 @@ describe("Credentials: the collecting scope", () => {
     );
   });
 });
+
+// ---- group E: settle, then deliver (RES-02) -------------------------------------------------------------
+
+describe("Credentials: settle, then deliver (RES-02)", () => {
+  const B = "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb";
+  const layerWithConfig = (resolver?: Layer.Layer<Credentials.PrincipalResolver>) =>
+    layerFor({
+      ...(resolver === undefined ? {} : { resolver }),
+      sessionConfig: Layer.succeed(Sessions.SessionConfig, {
+        absolute: Duration.millis(1000),
+        idle: Duration.millis(500),
+        touchEvery: Duration.millis(100),
+      }),
+    });
+  const rotating = layerWithConfig();
+
+  /** `A` resolves to a service principal (the user tier refuses it); every other session resolves as live. */
+  const serviceForA = Layer.effect(
+    Credentials.PrincipalResolver,
+    Effect.gen(function* () {
+      const live = yield* Credentials.PrincipalResolver;
+      return {
+        resolve: (session: Sessions.SessionView) =>
+          session.userId === Users.UserId(A)
+            ? Effect.succeed(
+                new Api.ServicePrincipal({
+                  ref: new Api.PrincipalRef({ type: "service", id: "svc" }),
+                  scopes: [],
+                }),
+              )
+            : live.resolve(session),
+      };
+    }).pipe(Effect.provide(Credentials.PrincipalResolverLive)),
+  );
+
+  const resolverDown = Layer.succeed(Credentials.PrincipalResolver, {
+    resolve: () =>
+      Effect.fail(new Api.StoreUnavailable({ operation: "PrincipalResolver.resolve" })),
+  });
+
+  /** A scope over the request's own key whose deliveries are recorded instead of rendered. */
+  const recording = (request: HttpServerRequest.HttpServerRequest) => {
+    const delivered: Array<Credentials.Rotation> = [];
+    const scope = {
+      ...Credentials.httpScope(request, Api.AuthRequestContext.noRequest),
+      deliver: (rotation: Credentials.Rotation) =>
+        Effect.sync(() => {
+          delivered.push(rotation);
+        }),
+    };
+    return { delivered, scope };
+  };
+
+  const issue = (userId: string) =>
+    Sessions.Sessions.pipe(
+      Effect.flatMap((sessions) => sessions.issue({ userId: Users.UserId(userId) })),
+    );
+
+  it.effect.fails("E1 a planted session in the impersonation cookie is not delivered", () =>
+    Effect.gen(function* () {
+      const own = yield* issue(A);
+      const planted = yield* issue(B);
+      yield* TestClock.adjust(Duration.millis(200));
+      const credentials = yield* Credentials.make;
+      const request = requestWith({
+        cookie: `${Api.ImpersonationCookie.key}=${Redacted.value(planted.token)}; ${Api.SessionCookie.key}=${Redacted.value(own.token)}`,
+      });
+      const presented = yield* Credentials.fromRequest(request);
+      const { delivered, scope } = recording(request);
+      yield* credentials.resolve(presented, Credentials.userTier, scope);
+      assert.strictEqual(delivered.length, 1);
+      assert.strictEqual(delivered[0]?.carrier, "cookie");
+      assert.strictEqual(delivered[0]?.session.userId, Users.UserId(A));
+    }).pipe(
+      Effect.provideService(Api.AuthRequestContext, Api.AuthRequestContext.noRequest),
+      Effect.provide(rotating),
+    ),
+  );
+
+  it.effect.fails("E2 one rotating token in both cookies is delivered on the session cookie", () =>
+    Effect.gen(function* () {
+      const own = yield* issue(A);
+      yield* TestClock.adjust(Duration.millis(200));
+      const credentials = yield* Credentials.make;
+      const token = Redacted.value(own.token);
+      const request = requestWith({
+        cookie: `${Api.ImpersonationCookie.key}=${token}; ${Api.SessionCookie.key}=${token}`,
+      });
+      const presented = yield* Credentials.fromRequest(request);
+      const { delivered, scope } = recording(request);
+      yield* credentials.resolve(presented, Credentials.userTier, scope);
+      assert.strictEqual(delivered.length, 1);
+      assert.strictEqual(delivered[0]?.carrier, "cookie");
+    }).pipe(
+      Effect.provideService(Api.AuthRequestContext, Api.AuthRequestContext.noRequest),
+      Effect.provide(rotating),
+    ),
+  );
+
+  it.effect.fails("E3 a tier-refused session is not delivered; the bearer's is", () =>
+    Effect.gen(function* () {
+      const refused = yield* issue(A);
+      const bearer = yield* issue(B);
+      yield* TestClock.adjust(Duration.millis(200));
+      const credentials = yield* Credentials.make;
+      const request = requestWith({
+        cookie: `${Api.SessionCookie.key}=${Redacted.value(refused.token)}`,
+        authorization: `Bearer ${Redacted.value(bearer.token)}`,
+      });
+      const presented = yield* Credentials.fromRequest(request);
+      const { delivered, scope } = recording(request);
+      yield* credentials.resolve(presented, Credentials.userTier, scope);
+      assert.strictEqual(delivered.length, 1);
+      assert.strictEqual(delivered[0]?.carrier, "bearer");
+      assert.strictEqual(delivered[0]?.session.userId, Users.UserId(B));
+    }).pipe(
+      Effect.provideService(Api.AuthRequestContext, Api.AuthRequestContext.noRequest),
+      Effect.provide(layerWithConfig(serviceForA)),
+    ),
+  );
+
+  it.effect("E4 a resolver outage still delivers the rotation, then fails", () =>
+    Effect.gen(function* () {
+      const own = yield* issue(A);
+      yield* TestClock.adjust(Duration.millis(200));
+      const credentials = yield* Credentials.make;
+      const request = requestWith({
+        cookie: `${Api.SessionCookie.key}=${Redacted.value(own.token)}`,
+      });
+      const presented = yield* Credentials.fromRequest(request);
+      const { delivered, scope } = recording(request);
+      const failure = yield* credentials
+        .resolve(presented, Credentials.userTier, scope)
+        .pipe(Effect.flip);
+      assert.strictEqual(failure._tag, "StoreUnavailable");
+      assert.strictEqual(delivered.length, 1);
+      assert.strictEqual(delivered[0]?.carrier, "cookie");
+    }).pipe(
+      Effect.provideService(Api.AuthRequestContext, Api.AuthRequestContext.noRequest),
+      Effect.provide(layerWithConfig(resolverDown)),
+    ),
+  );
+
+  it.effect.fails("E5 Path A steps on one scope deliver once, on the resolving carrier", () =>
+    Effect.gen(function* () {
+      const own = yield* issue(A);
+      yield* TestClock.adjust(Duration.millis(200));
+      const credentials = yield* Credentials.make;
+      const token = Redacted.value(own.token);
+      const request = requestWith({
+        cookie: `${Api.ImpersonationCookie.key}=${token}; ${Api.SessionCookie.key}=${token}`,
+      });
+      const presented = yield* Credentials.fromRequest(request);
+      const { delivered, scope } = recording(request);
+      const refused = yield* credentials
+        .step("impersonation", presented, Credentials.userTier, scope)
+        .pipe(Effect.flip);
+      assert.strictEqual(refused._tag, "Unauthenticated");
+      const resolved = yield* credentials.step("cookie", presented, Credentials.userTier, scope);
+      assert.strictEqual(resolved.carrier, "cookie");
+      assert.strictEqual(delivered.length, 1);
+      assert.strictEqual(delivered[0]?.carrier, "cookie");
+      yield* credentials.step("cookie", presented, Credentials.userTier, scope);
+      assert.strictEqual(delivered.length, 1);
+    }).pipe(
+      Effect.provideService(Api.AuthRequestContext, Api.AuthRequestContext.noRequest),
+      Effect.provide(rotating),
+    ),
+  );
+});
