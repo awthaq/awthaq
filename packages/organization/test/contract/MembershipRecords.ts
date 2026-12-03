@@ -387,18 +387,47 @@ export const membershipRecords = RecordsContract.suite(MembershipRecords.Members
       },
     },
     listByUser: {
-      read: [
-        {
-          name: "listByUser returns every organization a user belongs to",
-          run: Effect.gen(function* () {
-            const records = yield* MembershipRecords.MembershipRecords;
-            yield* records.create({ userId: userA, organizationId: "org-1", role: ["owner"] });
-            yield* records.create({ userId: userA, organizationId: "org-2", role: ["member"] });
-            const found = yield* records.listByUser(grant, userA);
-            assert.strictEqual(found.length, 2);
-          }),
-        },
-      ],
+      list: {
+        order: MembershipRecords.membershipOrder,
+        arrange: Effect.gen(function* () {
+          const records = yield* MembershipRecords.MembershipRecords;
+          const tiedFirst = yield* records.create({
+            userId: userA,
+            organizationId: "org-1",
+            role: ["member"],
+          });
+          const tiedSecond = yield* records.create({
+            userId: userA,
+            organizationId: "org-2",
+            role: ["member"],
+          });
+          yield* TestClock.adjust(Duration.millis(1));
+          const later = yield* records.create({
+            userId: userA,
+            organizationId: "org-3",
+            role: ["member"],
+          });
+          yield* records.create({ userId: userB, organizationId: "org-1", role: ["member"] });
+          return {
+            groups: [[tiedFirst.id, tiedSecond.id], [later.id]],
+            listed: Effect.map(records.listByUser(grant, userA), (rows) =>
+              rows.map((row) => row.id),
+            ),
+          };
+        }),
+        cases: [
+          {
+            name: "listByUser returns every organization a user belongs to",
+            run: Effect.gen(function* () {
+              const records = yield* MembershipRecords.MembershipRecords;
+              yield* records.create({ userId: userA, organizationId: "org-1", role: ["owner"] });
+              yield* records.create({ userId: userA, organizationId: "org-2", role: ["member"] });
+              const found = yield* records.listByUser(grant, userA);
+              assert.strictEqual(found.length, 2);
+            }),
+          },
+        ],
+      },
     },
     countByOrganization: {
       read: [
