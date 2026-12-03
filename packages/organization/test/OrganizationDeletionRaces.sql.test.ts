@@ -93,6 +93,70 @@ const world = (suite: string) => {
   return { layer, arrange };
 };
 
+/**
+ * R6 to R8 (F8): a member removal parked at its member-count update (after it deleted the team membership), with
+ * `teams.remove` forked behind it. `remover` is the removal under test; it runs on a team the member belongs to.
+ */
+const memberRemovalRace = <R>(
+  suite: string,
+  trigger: string,
+  remover: (ids: {
+    readonly organizationId: string;
+    readonly teamId: string;
+  }) => Effect.Effect<unknown, { readonly _tag: string }, R>,
+) => {
+  const { layer, arrange } = world(suite);
+  return Effect.gen(function* () {
+    const { members, teams, org } = yield* arrange;
+    const { team } = yield* teams
+      .create(actor, { organizationId: org.id, name: "eng" })
+      .pipe(Effect.orDie);
+    yield* members
+      .add(actor, { organizationId: org.id, userId: MEMBER, role: ["member"], bound: unbounded })
+      .pipe(Effect.orDie);
+    yield* teams
+      .addMember(actor, {
+        organizationId: org.id,
+        teamId: team.id,
+        userId: MEMBER,
+        bound: unbounded,
+      })
+      .pipe(Effect.orDie);
+    const latch = yield* Rendezvous.holdAdvisoryLatch(LATCH_KEY);
+    // Installed after the arrangement; the team removal never updates `organization_team`, so only the member removal's count update parks.
+    const [member, removed] = yield* Rendezvous.withLatchTrigger({
+      name: trigger,
+      table: "organization_team",
+      event: "UPDATE",
+      key: LATCH_KEY,
+    })(
+      Effect.gen(function* () {
+        const leaving = yield* Effect.forkChild(
+          Effect.exit(remover({ organizationId: org.id, teamId: team.id })),
+        );
+        // The member removal has deleted the membership and is parked at the member-count update.
+        yield* Rendezvous.waitForAdvisoryWaiter(LATCH_KEY);
+        const removing = yield* Effect.forkChild(
+          Effect.exit(teams.remove(actor, { organizationId: org.id, teamId: team.id })),
+        );
+        // Before the fix the removal waits on the membership row the member removal deleted; after it, it still does.
+        yield* Effect.raceFirst(
+          Rendezvous.waitForRowLockWaiter("organization_team_membership"),
+          Effect.asVoid(Fiber.await(removing)),
+        );
+        yield* latch.release;
+        return [yield* Fiber.join(leaving), yield* Fiber.join(removing)] as const;
+      }).pipe(Effect.ensuring(latch.release)),
+    );
+    return {
+      member: outcome(member),
+      removed: outcome(removed),
+      teamRows: yield* countRows("organization_team", `"organizationId" = '${org.id}'`),
+      memberRows: yield* countRows("organization_team_membership", `"teamId" = '${team.id}'`),
+    };
+  }).pipe(Effect.provide(layer));
+};
+
 describe.skipIf(process.env["AWTHAQ_POSTGRES_URL"] === undefined)(
   "organization deletion racing team writes (real Postgres, phase 14.1)",
   () => {
@@ -519,6 +583,166 @@ describe.skipIf(process.env["AWTHAQ_POSTGRES_URL"] === undefined)(
               ),
             },
             { added: "TeamNotFound", removed: "ok", teamRows: 0, memberRows: 0 },
+          );
+        }).pipe(Effect.provide(layer));
+      },
+      { timeout: 30_000 },
+    );
+
+    it.live.fails(
+      "R6 F8: teams.remove racing teams.removeMember parked at its member-count update removes both, no deadlock",
+      () =>
+        Effect.gen(function* () {
+          const seen = yield* memberRemovalRace(
+            "organization_DeletionRaces_r6",
+            "deletion_races_r6",
+            ({ organizationId, teamId }) =>
+              Effect.gen(function* () {
+                const teams = yield* OrganizationTeams.OrganizationTeams;
+                return yield* teams.removeMember(actor, { organizationId, teamId, userId: MEMBER });
+              }),
+          );
+          assert.deepStrictEqual(
+            {
+              memberRemoved: seen.member,
+              teamRemoved: seen.removed,
+              teamRows: seen.teamRows,
+              memberRows: seen.memberRows,
+            },
+            { memberRemoved: "ok", teamRemoved: "ok", teamRows: 0, memberRows: 0 },
+          );
+        }),
+      { timeout: 30_000 },
+    );
+
+    it.live.fails(
+      "R7 F8: teams.remove racing an organization member remove parked at its team-membership cleanup removes both, no deadlock",
+      () =>
+        Effect.gen(function* () {
+          const seen = yield* memberRemovalRace(
+            "organization_DeletionRaces_r7",
+            "deletion_races_r7",
+            ({ organizationId }) =>
+              Effect.gen(function* () {
+                const members = yield* OrganizationMembers.OrganizationMembers;
+                return yield* members.remove(actor, { organizationId, userId: MEMBER });
+              }),
+          );
+          assert.deepStrictEqual(
+            {
+              memberRemoved: seen.member,
+              teamRemoved: seen.removed,
+              teamRows: seen.teamRows,
+              memberRows: seen.memberRows,
+            },
+            { memberRemoved: "ok", teamRemoved: "ok", teamRows: 0, memberRows: 0 },
+          );
+        }),
+      { timeout: 30_000 },
+    );
+
+    it.live.fails(
+      "R8 F8: teams.remove racing the erasure contribution parked at its team-membership cleanup removes both, no deadlock",
+      () =>
+        Effect.gen(function* () {
+          const seen = yield* memberRemovalRace(
+            "organization_DeletionRaces_r8",
+            "deletion_races_r8",
+            () =>
+              Effect.gen(function* () {
+                const registry = yield* Erasure.ErasureRegistry;
+                const transaction = yield* SqlTransaction.SqlTransaction;
+                const contribution = (yield* registry.contributions).find(
+                  (candidate) => candidate.id === "organization",
+                );
+                if (contribution === undefined)
+                  return yield* Effect.die(new Error("no organization erasure"));
+                // `eraseAccount` runs every contribution in one transaction; a bare `erase` would commit its team delete early.
+                return yield* transaction
+                  .withTransaction(
+                    contribution.erase({ userId: MEMBER, email: "member-r8@example.com" }),
+                  )
+                  .pipe(Effect.catchTag("SqlError", Effect.die));
+              }),
+          );
+          assert.deepStrictEqual(
+            {
+              erased: seen.member,
+              teamRemoved: seen.removed,
+              teamRows: seen.teamRows,
+              memberRows: seen.memberRows,
+            },
+            { erased: "ok", teamRemoved: "ok", teamRows: 0, memberRows: 0 },
+          );
+        }),
+      { timeout: 30_000 },
+    );
+
+    it.live(
+      "R9 P9 guard: a roster add racing teams.remove parked at its closure delete leaves no membership for the removed team",
+      () => {
+        const { layer, arrange } = world("organization_DeletionRaces_r9");
+        return Effect.gen(function* () {
+          const { members, teams, org } = yield* arrange;
+          const { team } = yield* teams
+            .create(actor, { organizationId: org.id, name: "eng" })
+            .pipe(Effect.orDie);
+          yield* members
+            .add(actor, {
+              organizationId: org.id,
+              userId: MEMBER,
+              role: ["member"],
+              bound: unbounded,
+            })
+            .pipe(Effect.orDie);
+          const latch = yield* Rendezvous.holdAdvisoryLatch(LATCH_KEY);
+          const [removed, rostered] = yield* Rendezvous.withLatchTrigger({
+            name: "deletion_races_r9",
+            table: "organization_team_closure",
+            event: "DELETE",
+            key: LATCH_KEY,
+          })(
+            Effect.gen(function* () {
+              const removing = yield* Effect.forkChild(
+                Effect.exit(teams.remove(actor, { organizationId: org.id, teamId: team.id })),
+              );
+              // The removal is parked at its closure delete; which of its other deletes ran is the order under test.
+              yield* Rendezvous.waitForAdvisoryWaiter(LATCH_KEY);
+              const rostering = yield* Effect.forkChild(
+                Effect.exit(
+                  teams.applyRoster(actor, {
+                    organizationId: org.id,
+                    teamId: team.id,
+                    add: [MEMBER],
+                    remove: [],
+                    bound: unbounded,
+                  }),
+                ),
+              );
+              // With the team row deleted first the add waits on that row; with it deleted last the add commits.
+              yield* Effect.raceFirst(
+                Rendezvous.waitForRowLockWaiter("organization_team"),
+                Effect.asVoid(Fiber.await(rostering)),
+              );
+              yield* latch.release;
+              return [yield* Fiber.join(removing), yield* Fiber.join(rostering)] as const;
+            }).pipe(Effect.ensuring(latch.release)),
+          );
+          const rosterAnswer = outcome(rostered);
+          assert.deepStrictEqual(
+            {
+              rostered:
+                rosterAnswer === "ok" || rosterAnswer === "TeamNotFound"
+                  ? "sequential"
+                  : rosterAnswer,
+              removed: outcome(removed),
+              teamRows: yield* countRows("organization_team", `"organizationId" = '${org.id}'`),
+              memberRows: yield* countRows(
+                "organization_team_membership",
+                `"teamId" = '${team.id}'`,
+              ),
+            },
+            { rostered: "sequential", removed: "ok", teamRows: 0, memberRows: 0 },
           );
         }).pipe(Effect.provide(layer));
       },
