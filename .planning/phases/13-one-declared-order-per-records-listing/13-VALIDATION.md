@@ -3,8 +3,8 @@ phase: "13"
 slug: "one-declared-order-per-records-listing"
 # status lifecycle: draft (seeded by plan-phase) → validated (set by validate-phase §6)
 # audit-milestone §5.5 distinguishes NOT-VALIDATED (draft) from PARTIAL (validated + nyquist_compliant: false) (#2117)
-status: draft
-nyquist_compliant: false
+status: validated
+nyquist_compliant: true
 wave_0_complete: true
 created: "2026-12-03"
 ---
@@ -52,7 +52,7 @@ Filled by the planner per task; requirement-level map from 13-RESEARCH.md:
 | ORD-02 | webhook `listDeliveries` memory and SQL agree and its `before` paging agrees with its sort; `claimDue` without `localeCompare` | contract | `pnpm exec vitest run packages/webhooks/test` (records suite); Postgres by file (`pnpm test:pg packages/webhooks/test/Contract.test.ts`, 13-07) | ✅ | ✅ green |
 | ORD-02 | nine unordered listings plus `PasskeyCredentials.listByUser` return `(createdAt, id)` ascending | contract (generated) | each package's records contract test on memory, SQLite and Postgres (the generated `list` cases of 13-04 to 13-09; full `pnpm test:pg`) | ✅ | ✅ green |
 | ORD-03 | `read` refused on array and `Keyset.Page` operations; `list` verdict registers its generated case | type + unit | `npx tsc -p tsconfig.test.json` (`packages/test/test/RecordsContract.types.test.ts`); `pnpm exec vitest run packages/test/test/RecordsContract.test.ts`; the read-ban negatives live in the new `packages/test/test/RecordsContract.list.types.test.ts`, not in `RecordsContract.types.test.ts` | ✅ (new `RecordsContract.list.types.test.ts`) | ✅ green |
-| ORD-03 | the generated equal-`createdAt` case fails a store with a wrong tie-break (mutation fixture) | unit | `pnpm exec vitest run packages/test/test/RecordsContract.list.test.ts` (11 passed) | ✅ | ✅ green |
+| ORD-03 | the generated equal-`createdAt` case fails a store with a wrong tie-break (mutation fixture); the review-fix guards refuse an arrangement an id-only or name-only order would pass (canonical and collation, both directions) and bound each `pages` walk (3 s) | unit | `pnpm exec vitest run packages/test/test/RecordsContract.list.test.ts` (17 passed; mutation proofs in `13-REVIEW-FIX.md` and its history) | ✅ | ✅ green |
 | ORD-03 | `RecordOrderPins` deleted only in the commit whose generated cases assert the same 11 orders | script | `13-pin-map-check.sh --run` and its five-mutation log, both in the 13-10 deletion commit `19952b37` body; the pin files are deleted since, so the script's static mode now fails by design and is not a gate | ✅ | ✅ green |
 | ORD-04 | Membership `sortDirection`/offset and SCIM `startIndex` unchanged on the wire | contract + wire + BDD | Membership records contract, `packages/scim/test/ScimHttp.test.ts`, SCIM listing tests, `pnpm test:bdd` (`1587 passed \| 45 skipped`) | ✅ | ✅ green |
 | ORD-04 | cursor wire goldens pass unedited | wire | `pnpm exec vitest run packages/admin/test/KeysetCursors.test.ts packages/admin/test/KeysetHttp.test.ts packages/admin/test/KeysetPins.test.ts`; `git diff --quiet 29778433 -- <those files>` (exit 0, 13-02 and 13-10) | ✅ | ✅ green |
@@ -87,11 +87,19 @@ Filled by the planner per task; requirement-level map from 13-RESEARCH.md:
 
 ## Validation Sign-Off
 
-- [ ] All tasks have `<automated>` verify or Wave 0 dependencies
-- [ ] Sampling continuity: no 3 consecutive tasks without automated verify
-- [ ] Wave 0 covers all MISSING references
-- [ ] No watch-mode flags
-- [ ] Feedback latency < 300s
-- [ ] `nyquist_compliant: true` set in frontmatter
+- [x] All tasks have `<automated>` verify or Wave 0 dependencies
+- [x] Sampling continuity: no 3 consecutive tasks without automated verify
+- [x] Wave 0 covers all MISSING references
+- [x] No watch-mode flags
+- [x] Feedback latency < 300s
+- [x] `nyquist_compliant: true` set in frontmatter
 
-**Approval:** pending
+**Approval:** validated 2026-12-03
+
+## Validation Audit 2026-12-03
+
+| Metric | Count |
+|---|---|
+| Gaps found | 0 |
+| Resolved | 0 |
+| Escalated | 0 |
