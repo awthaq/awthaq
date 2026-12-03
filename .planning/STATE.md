@@ -24,7 +24,7 @@ progress:
 See: .planning/PROJECT.md (updated 2026-12-03)
 
 **Core value:** Composition is checked by the compiler: a missing plugin, port or duplicate slot is a compile error, not a runtime surprise.
-**Current focus:** Phase 14.1 — Address tech debt: live-gate census F1-F7
+**Current focus:** Milestone v1.1 complete — ready for /gsd-complete-milestone v1.1
 
 ## Current Position
 
@@ -228,11 +228,11 @@ None yet.
 
 - [Phase 8 baseline]: `pnpm format:check` and `pnpm knip` exit 1 on the untouched tree because of untracked tool directories (`.codex/`, `.claude/`, `.reports/`); compare gates against `08-BASELINE.md`, not against exit 0. Do not "fix" knip by adding `@awthaq/core` to sql (cycle)
 - [Phase 8 baseline]: phase-close counts in `08-BASELINE.md` predate the two WR-01 control cases (+2 passed on Postgres, +2 skipped on SQLite, all in `OrganizationLiveGate.sql.test.ts`)
-- [Phase 11 follow-up]: F1 (`saml_sp_key`, `saml_session`, `organization_active_context` ungated), F2/F5 (deadlock candidates: `removeTeam`, erasure order vs deletion) and F3 (`moveTeam` closure race) recorded in `11-CENSUS.md`, not fixed; deferred review IN-02 (10/50 ms offsets in `SqlStore.test.ts` overlap cases)
+- [Phase 11 follow-up]: deferred review IN-02 (10/50 ms offsets in `SqlStore.test.ts` overlap cases); census findings F1-F8 closed in Phase 14.1
+- [Phase 14.1 follow-up]: census section 9 residuals: `SamlAdmin.rotateSigningKey` writes an ungated key, option-a sweep deadlock window (T-14.1-20), invitation accept's team membership vs team removal (D-12); review WR-01 (`waitForRowLockWaiter` counts lock rows not sessions, not tied to the table) and WR-02 (RSA keygen held under the live gate, unmeasured) open in `14.1-REVIEW-DISPOSITION.md`; IN-01 (memory twin has no rollback), IN-02 (removals-only roster vs removed team answers success)
 - [Phase 11]: `11-census-check.sh` matches lock sites by line number: an edit above a lock site needs the census cites re-pointed (happened once after the review fixes)
 - [Phase 12 follow-up]: `enableRls` is not atomic on a bad plugin identifier; a plugin table named like a core table replaces core's policy (matrix case 39); unifying the two Derived-parent rules is a coverage-changing decision for a later phase
 - [Phase 13 follow-up]: on the 12 ascending listings whose ids are minted by `uuidV7` in insertion order, the generated case cannot invert a tie by id, so an adapter that dropped only the id tie-break there would pass (a missing ORDER BY or an id-only order is caught); review IN-01 (collation-last rule enforced only by `orderCase`), IN-02 (`describe` → `describeOrder`), IN-03 (collation guard after the first read) deferred
-- [Phase 14]: RES-01 flips the held `it.fails` case in `packages/web/test/Session.test.ts` (BASE-03); cause is `Effect.option` at `Session.ts:110`
 - [Phase 11-13]: Hosted CI may be unavailable (no git remote); record "CI confirmation open" with the local Debian `postgres:16` run, as Phase 8 did
 - [Known open from v1.0]: worker-keyed schema collisions when two vitest processes share a database, and load-induced timing flakes; new race and recorder tests are flake candidates, assert counts never timing
 
@@ -250,12 +250,12 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-12-03T11:09:44.817Z
-Stopped at: Phase 14.1 complete — all phases complete
+Last session: 2026-12-03
+Stopped at: Phase 14.1 complete, milestone v1.1 ready to close
 Resume file: None
 
 ## Operator Next Steps
 
-- `main` is fast-forwarded to each completed phase branch at the user's request (phases 10-14 via `git fetch . gsd/phase-NN:main`)
-- Next: /gsd-plan-phase 14.1 (or /gsd-discuss-phase 14.1 first); then /gsd-complete-milestone v1.1, /gsd-cleanup
+- `main` is fast-forwarded to each completed phase branch at the user's request (phases 10-14 via `git fetch . gsd/phase-NN:main`); `gsd/phase-14.1` is not merged yet
+- Next: /gsd-complete-milestone v1.1, then /gsd-cleanup
 - CI confirmation stays open for Phases 8-14 until a git remote exists
