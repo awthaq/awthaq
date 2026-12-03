@@ -32,7 +32,7 @@ Composition is checked by the compiler: a missing plugin, port or duplicate slot
 - `.planning/NN-name/PLAN.md` holds the earlier numbered deepening plans (01-30); `.planning/IMPLEMENTING.md` is their agent process. GSD artifacts now sit beside them.
 - Decisions live in `spec/decisions/`; the domain glossary is `spec/overview.md`. Architecture vocabulary: module, interface, implementation, depth, seam, adapter, leverage, locality.
 - The v1.1 review report is `/var/folders/vn/44p0pxgs4z98v7cl11l4_r4c0000gp/T/architecture-review-20261201-203215.html` (a temp file; its six candidates are restated in Current Milestone and REQUIREMENTS.md). Candidates 3 and 6 were reproduced in Phase 8 (BASE-02 and BASE-03 both red) and fixed in Phases 11 and 14.
-- After v1.1 (2026-12-03): `pnpm test` 7051 passed, full `pnpm test:pg` 7140 passed, BDD 1588 passed; Postgres legs run locally on Debian `postgres:16`, with CI confirmation open (no git remote). Phase work lives on `gsd/phase-NN` branches that the user fast-forwards into `main`.
+- After v1.1 (2026-12-03): `pnpm test` 7051 passed, full `pnpm test:pg` 7140 passed, BDD 1588 passed; Postgres legs run locally on Debian `postgres:16`, with CI confirmation open (`origin` is configured, but nothing from v1.1 has been pushed). Phase work lives on `gsd/phase-NN` branches that the user fast-forwards into `main`.
 
 ## Constraints
 
@@ -82,7 +82,7 @@ To be defined with `/gsd-new-milestone`. Candidates carried from the v1.1 audit'
 - The live-gate residuals: `SamlAdmin.rotateSigningKey` writes an ungated key, the option-a sweep window, and invitation accept racing team removal. Also RSA keygen held under the gate (review WR-02: move it to `prepare`, or amend the "no IO under the gate" wording).
 - `Rendezvous.waitForRowLockWaiter` precision (review WR-01).
 - Deferred review items from Phases 10-14 (`SamlRecords.refresh` duplicate, batched `domainsOf`, the unused `Credentials.collecting` rotations, and the tenancy Derived-parent unification).
-- CI confirmation of the Postgres legs once a git remote exists.
+- CI confirmation of the Postgres legs, once v1.1 is pushed to `origin`.
 
 <details>
 <summary>v1.1 milestone goal (archived)</summary>

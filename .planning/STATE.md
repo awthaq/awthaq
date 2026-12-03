@@ -142,7 +142,7 @@ None yet.
 - [v1.1 instruments]: the Phase 8 censuses and `11-census-check.sh` are line-anchored point-in-time checks (now under `milestones/v1.1-phases/`); re-anchor before using them as gates
 - [Phase 12 follow-up]: `enableRls` is not atomic on a bad plugin identifier; a plugin table named like a core table replaces core's policy (matrix case 39); unifying the two Derived-parent rules is a coverage-changing decision for a later phase
 - [Phase 13 follow-up]: on the 12 ascending listings whose ids are minted by `uuidV7` in insertion order, the generated case cannot invert a tie by id, so an adapter that dropped only the id tie-break there would pass (a missing ORDER BY or an id-only order is caught); review IN-01 (collation-last rule enforced only by `orderCase`), IN-02 (`describe` → `describeOrder`), IN-03 (collation guard after the first read) deferred
-- [v1.0-v1.1]: Hosted CI unavailable (no git remote); every Postgres leg is a local Debian `postgres:16` run with CI confirmation open
+- [v1.0-v1.1]: every Postgres leg so far is a local Debian `postgres:16` run with CI confirmation open. The phase records say "no git remote", but `origin` (git@github.com:awthaq/awthaq.git) is configured as of 2026-12-03; nothing from v1.1 has been pushed
 - [Known open from v1.0]: worker-keyed schema collisions when two vitest processes share a database, and load-induced timing flakes; new race and recorder tests are flake candidates, assert counts never timing
 
 ### Roadmap Evolution
