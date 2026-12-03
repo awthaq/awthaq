@@ -7,7 +7,7 @@
 // beyond the membership witness.
 
 import { type CurrentUser, Errors, Users } from "@awthaq/core";
-import { TenantScoped } from "@awthaq/sql";
+import { StoreFailure, TenantScoped } from "@awthaq/sql";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -17,6 +17,7 @@ import * as ActiveContextRecords from "./ActiveContextRecords.ts";
 import * as MembershipRecords from "./MembershipRecords.ts";
 import * as OrganizationDirectory from "./OrganizationDirectory.ts";
 import * as OrganizationErrors from "./OrganizationErrors.ts";
+import * as OrganizationLiveGate from "./OrganizationLiveGate.ts";
 import * as TeamRecords from "./TeamRecords.ts";
 
 /** A session's own team pointer names its organization through the team, wherever that team lives. */
@@ -78,6 +79,7 @@ export class OrganizationActiveContext extends Context.Service<
       const members = yield* MembershipRecords.MembershipRecords;
       const activeContext = yield* ActiveContextRecords.ActiveContextRecords;
       const teams = yield* TeamRecords.TeamRecords;
+      const liveGate = yield* OrganizationLiveGate.OrganizationLiveGate;
 
       /** The pointers are read directly, so suspension (EP-003) is checked here. */
       const isSuspended = (organizationId: string) =>
@@ -155,7 +157,19 @@ export class OrganizationActiveContext extends Context.Service<
             return yield* new OrganizationErrors.MembershipNotFound();
           }
           // MTI-001: the membership record is the witness the setter requires.
-          return yield* activeContext.setOrganization(session.sessionId, membership.value);
+          // D-01 F1c: the pointer is a child write; a gone or suspended organization in the lock answers what the early check answers.
+          const inGate = liveGate.child(organizationId.value);
+          return yield* inGate(
+            activeContext.setOrganization(session.sessionId, membership.value),
+          ).pipe(
+            Effect.catchTag("OrganizationLiveGate/Gone", () =>
+              Effect.fail(new OrganizationErrors.MembershipNotFound()),
+            ),
+            Effect.catchTag(
+              "SqlError",
+              StoreFailure.storeUnavailable("OrganizationActiveContext.setOrganization"),
+            ),
+          );
         },
       );
 

@@ -309,7 +309,7 @@ describe.skipIf(process.env["AWTHAQ_POSTGRES_URL"] === undefined)(
       },
       { timeout: 30_000 },
     );
-    it.live.fails(
+    it.live(
       "R10 F1c: setOrganization parked at its pointer insert while the organization is deleted leaves no pointer",
       () => {
         const { layer, arrange } = world("organization_DeletionRaces_r10");
@@ -355,7 +355,7 @@ describe.skipIf(process.env["AWTHAQ_POSTGRES_URL"] === undefined)(
       { timeout: 30_000 },
     );
 
-    it.live.fails(
+    it.live(
       "R11 F1c: setOrganization racing a deletion parked at its organization delete answers MembershipNotFound, no pointer",
       () => {
         const { layer, arrange } = world("organization_DeletionRaces_r11");
@@ -404,7 +404,7 @@ describe.skipIf(process.env["AWTHAQ_POSTGRES_URL"] === undefined)(
 
 // SQLite and Postgres: no interleaving to force, the organization row is simply gone under a live membership.
 describe("organization deletion and the active-organization pointer (SQLite and Postgres, phase 14.1)", () => {
-  it.effect.fails(
+  it.effect(
     "R12 F1c twin: setOrganization naming an organization whose row is gone answers MembershipNotFound, no pointer",
     () => {
       const { layer, arrange } = world("organization_DeletionRaces_r12");
