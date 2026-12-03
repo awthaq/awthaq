@@ -74,6 +74,7 @@ const sessionStack = (decorate?: (base: Sessions.SessionsShape) => Sessions.Sess
 
 export interface Variant {
   readonly resolver?: Layer.Layer<Credentials.PrincipalResolver>;
+  readonly users?: Layer.Layer<Users.Users>;
   readonly cookie?: Layer.Layer<never>;
   readonly decorate?: (base: Sessions.SessionsShape) => Sessions.SessionsShape;
   readonly sessionConfig?: Layer.Layer<never>;
@@ -84,6 +85,7 @@ export const layerFor = (variant: Variant = {}) =>
     Layer.empty,
     variant.resolver ?? Credentials.PrincipalResolverLive,
     variant.cookie ?? Layer.empty,
+    variant.users ?? Layer.empty,
   ).pipe(
     Layer.provideMerge(contributions.pipe(Layer.provideMerge(Credentials.CredentialResolversLive))),
     Layer.provideMerge(sessionStack(variant.decorate)),
