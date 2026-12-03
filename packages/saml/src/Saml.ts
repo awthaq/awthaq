@@ -1132,20 +1132,19 @@ export class Saml extends AuthPlugin.Service<Saml, SamlShape>()("saml", {
               // D-13: a gone or suspended organization, or a gone connection, skips the record; the sign-in still succeeds, as role mapping does.
               if (Option.isSome(connection)) {
                 // BEH-EA-315: remember which identity the IdP knows this session by, so a Single Logout can find it again.
-                yield* liveGate
-                  .child(connection.value.organizationId)(
-                    records.saveSession({
-                      sessionId: context.sessionId,
-                      connectionId: payload.connectionId,
-                      nameId: payload.nameId,
-                      nameIdFormat: payload.nameIdFormat,
-                      sessionIndex: payload.sessionIndex,
-                    }),
-                  )
-                  .pipe(
-                    Effect.catchTag("OrganizationLiveGate/Gone", () => Effect.void),
-                    Effect.catchTag("SqlError", StoreFailure.storeUnavailable("Saml.saveSession")),
-                  );
+                const inGate = liveGate.child(connection.value.organizationId);
+                yield* inGate(
+                  records.saveSession({
+                    sessionId: context.sessionId,
+                    connectionId: payload.connectionId,
+                    nameId: payload.nameId,
+                    nameIdFormat: payload.nameIdFormat,
+                    sessionIndex: payload.sessionIndex,
+                  }),
+                ).pipe(
+                  Effect.catchTag("OrganizationLiveGate/Gone", () => Effect.void),
+                  Effect.catchTag("SqlError", StoreFailure.storeUnavailable("Saml.saveSession")),
+                );
               }
             }),
         ),
