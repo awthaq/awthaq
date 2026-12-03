@@ -113,6 +113,35 @@ export const waitForAdvisoryWaiter = (
   );
 
 /**
+ * Resolves once at least `waiters` (default 1) sessions wait on a row lock (a `transactionid` or `tuple` wait) of
+ * `table`. The advisory probe cannot see this: a blocked `UPDATE` or `DELETE` waits on another transaction, not on an
+ * advisory key. `to_regclass` resolves `table` through the connection's `search_path`, so only the caller's schema
+ * counts and other test files' waiters in the shared database are ignored. Run it under `it.live`: its schedule
+ * never fires on `TestClock`.
+ */
+export const waitForRowLockWaiter = (table: string, options?: { readonly waiters?: number }) =>
+  Effect.gen(function* () {
+    const sql = yield* SqlClient.SqlClient;
+    const rows = yield* sql<{ readonly n: number }>`
+      SELECT count(*)::int AS n FROM pg_locks l
+      WHERE l.locktype = 'relation' AND l.granted AND l.relation = to_regclass(${table})::oid
+        AND l.pid IN (
+          SELECT pid FROM pg_stat_activity
+          WHERE wait_event_type = 'Lock' AND wait_event IN ('transactionid', 'tuple'))`.pipe(
+      Effect.orDie,
+    );
+    return rows[0]?.n ?? 0;
+  }).pipe(
+    Effect.repeat({
+      until: (waiting) => waiting >= (options?.waiters ?? 1),
+      schedule: Schedule.spaced("20 millis"),
+    }),
+    Effect.timeout("10 seconds"),
+    Effect.orDie,
+    Effect.asVoid,
+  );
+
+/**
  * Whether the connection running this holds the advisory lock `key` (granted, in `mode` when given). Needs no
  * requirement: a veto tap's handler has none, so it reads the client with `serviceOption` and answers `false`
  * without one or off Postgres. Run it inside the unit being probed: the query uses that unit's connection.
@@ -162,7 +191,7 @@ export const holdAdvisoryLatch = (key: number) =>
   });
 
 /**
- * Runs `effect` with a statement-level `BEFORE <event>` trigger on `table` that takes the latch lock `key` before the
+ * Runs `effect` with a statement-level `BEFORE <event>` trigger (`INSERT`, `DELETE` or `UPDATE`) on `table` that takes the latch lock `key` before the
  * write (a statement trigger's return value is ignored, so the write still lands once the latch opens), dropped
  * afterwards whatever happens. Pair it with `holdAdvisoryLatch(key)`.
  */
@@ -170,7 +199,7 @@ export const withLatchTrigger =
   (options: {
     readonly name: string;
     readonly table: string;
-    readonly event: "INSERT" | "DELETE";
+    readonly event: "INSERT" | "DELETE" | "UPDATE";
     readonly key: number;
   }) =>
   <A, E, R>(effect: Effect.Effect<A, E, R>) =>
