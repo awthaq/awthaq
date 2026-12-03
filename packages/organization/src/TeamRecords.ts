@@ -323,6 +323,49 @@ export const teamMemberOrder: Keyset.Order<TeamMembershipRecord> = {
   ],
 };
 
+/** A team and its closure depth from the team asked about: `0` for that team, `1` for a parent or child, and so on. */
+export interface Positioned {
+  readonly team: TeamRecord;
+  readonly depth: number;
+}
+
+/** `getAncestors`' order: nearest first. A chain has one ancestor per depth, so the one key is total. */
+export const ancestorOrder: Keyset.Order<Positioned> = {
+  keys: [
+    Keyset.key({
+      column: "c.depth",
+      direction: "asc",
+      order: Ord.Number,
+      row: (position) => position.depth,
+    }),
+  ],
+};
+
+/** `getDescendants`' and `getSubtree`' order: by depth, then `(createdAt, id)` ascending within a depth. */
+export const descendantOrder: Keyset.Order<Positioned> = {
+  keys: [
+    Keyset.key({
+      column: "c.depth",
+      direction: "asc",
+      order: Ord.Number,
+      row: (position) => position.depth,
+    }),
+    Keyset.key({
+      column: "t.createdAt",
+      direction: "asc",
+      order: DateTime.Order,
+      row: (position) => position.team.createdAt,
+    }),
+    Keyset.key({
+      column: "t.id",
+      direction: "asc",
+      text: "canonical",
+      order: Ord.String,
+      row: (position) => position.team.id,
+    }),
+  ],
+};
+
 // ---- layerMemory ------------------------------------------------------------
 
 interface State {

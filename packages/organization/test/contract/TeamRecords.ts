@@ -299,6 +299,21 @@ const team = (name: string, parentId?: string) =>
     records.createTeam({ organizationId: orgId, name, parentId }),
   );
 
+/**
+ * A root with two children created at one instant, a grandchild under the first child at that same instant, and a
+ * third child a millisecond later: depth, not creation time, puts the grandchild last.
+ */
+const arrangeForest = Effect.gen(function* () {
+  const records = yield* TeamRecords.TeamRecords;
+  const root = yield* team("root");
+  const tiedFirst = yield* team("child-a", root.id);
+  const tiedSecond = yield* team("child-b", root.id);
+  const grandchild = yield* team("grandchild", tiedFirst.id);
+  yield* TestClock.adjust("1 millis");
+  const later = yield* team("child-c", root.id);
+  return { records, root, tiedFirst, tiedSecond, grandchild, later };
+});
+
 export const teamRecords = RecordsContract.suite(TeamRecords.TeamRecords, {
   operations: {
     createTeam: {
@@ -590,52 +605,91 @@ export const teamRecords = RecordsContract.suite(TeamRecords.TeamRecords, {
       ],
     },
     getAncestors: {
-      read: [
-        {
-          name: "nested creates expose parentId and single-lookup ancestor/descendant/subtree reads",
-          run: Effect.gen(function* () {
-            const { records, a, b, c } = yield* seedTree;
-            assert.deepStrictEqual(a.parentId, Option.none());
-            assert.deepStrictEqual(b.parentId, Option.some(a.id));
-            // Ancestors and descendants are nearest-first; neither includes the team itself.
-            assert.deepStrictEqual(names(yield* records.getAncestors(orgId, c.id)), ["B", "A"]);
-            assert.deepStrictEqual(names(yield* records.getDescendants(orgId, a.id)), ["B", "C"]);
-            assert.deepStrictEqual(names(yield* records.getAncestors(orgId, a.id)), []);
-            assert.deepStrictEqual(names(yield* records.getDescendants(orgId, c.id)), []);
-            // A subtree is the team itself, then its descendants.
-            assert.deepStrictEqual(names(yield* records.getSubtree(orgId, b.id)), ["B", "C"]);
-          }),
-        },
-      ],
+      list: {
+        order: TeamRecords.ancestorOrder,
+        arrange: Effect.gen(function* () {
+          const records = yield* TeamRecords.TeamRecords;
+          const root = yield* team("root");
+          const child = yield* team("child", root.id);
+          const grandchild = yield* team("grandchild", child.id);
+          return {
+            groups: [[child.id], [root.id]],
+            listed: Effect.map(records.getAncestors(orgId, grandchild.id), (rows) =>
+              rows.map((row) => row.id),
+            ),
+          };
+        }),
+        cases: [
+          {
+            name: "nested creates expose parentId and single-lookup ancestor/descendant/subtree reads",
+            run: Effect.gen(function* () {
+              const { records, a, b, c } = yield* seedTree;
+              assert.deepStrictEqual(a.parentId, Option.none());
+              assert.deepStrictEqual(b.parentId, Option.some(a.id));
+              // Ancestors and descendants are nearest-first; neither includes the team itself.
+              assert.deepStrictEqual(names(yield* records.getAncestors(orgId, c.id)), ["B", "A"]);
+              assert.deepStrictEqual(names(yield* records.getDescendants(orgId, a.id)), ["B", "C"]);
+              assert.deepStrictEqual(names(yield* records.getAncestors(orgId, a.id)), []);
+              assert.deepStrictEqual(names(yield* records.getDescendants(orgId, c.id)), []);
+              // A subtree is the team itself, then its descendants.
+              assert.deepStrictEqual(names(yield* records.getSubtree(orgId, b.id)), ["B", "C"]);
+            }),
+          },
+        ],
+      },
     },
     getDescendants: {
-      read: [
-        {
-          name: "every team below, nearest first, excluding the team",
-          run: Effect.gen(function* () {
-            const records = yield* TeamRecords.TeamRecords;
-            const a = yield* team("A");
-            const b = yield* team("B", a.id);
-            const c = yield* team("C", b.id);
-            const below = (yield* records.getDescendants(orgId, a.id)).map((row) => row.id);
-            assert.deepStrictEqual(below, [b.id, c.id]);
-          }),
-        },
-      ],
+      list: {
+        order: TeamRecords.descendantOrder,
+        arrange: Effect.gen(function* () {
+          const { records, root, tiedFirst, tiedSecond, grandchild, later } = yield* arrangeForest;
+          return {
+            groups: [[tiedFirst.id, tiedSecond.id], [later.id], [grandchild.id]],
+            listed: Effect.map(records.getDescendants(orgId, root.id), (rows) =>
+              rows.map((row) => row.id),
+            ),
+          };
+        }),
+        cases: [
+          {
+            name: "every team below, nearest first, excluding the team",
+            run: Effect.gen(function* () {
+              const records = yield* TeamRecords.TeamRecords;
+              const a = yield* team("A");
+              const b = yield* team("B", a.id);
+              const c = yield* team("C", b.id);
+              const below = (yield* records.getDescendants(orgId, a.id)).map((row) => row.id);
+              assert.deepStrictEqual(below, [b.id, c.id]);
+            }),
+          },
+        ],
+      },
     },
     getSubtree: {
-      read: [
-        {
-          name: "the team followed by its descendants",
-          run: Effect.gen(function* () {
-            const records = yield* TeamRecords.TeamRecords;
-            const a = yield* team("A");
-            const b = yield* team("B", a.id);
-            const subtree = (yield* records.getSubtree(orgId, a.id)).map((row) => row.id);
-            assert.deepStrictEqual(subtree, [a.id, b.id]);
-          }),
-        },
-      ],
+      list: {
+        order: TeamRecords.descendantOrder,
+        arrange: Effect.gen(function* () {
+          const { records, root, tiedFirst, tiedSecond, grandchild, later } = yield* arrangeForest;
+          return {
+            groups: [[root.id], [tiedFirst.id, tiedSecond.id], [later.id], [grandchild.id]],
+            listed: Effect.map(records.getSubtree(orgId, root.id), (rows) =>
+              rows.map((row) => row.id),
+            ),
+          };
+        }),
+        cases: [
+          {
+            name: "the team followed by its descendants",
+            run: Effect.gen(function* () {
+              const records = yield* TeamRecords.TeamRecords;
+              const a = yield* team("A");
+              const b = yield* team("B", a.id);
+              const subtree = (yield* records.getSubtree(orgId, a.id)).map((row) => row.id);
+              assert.deepStrictEqual(subtree, [a.id, b.id]);
+            }),
+          },
+        ],
+      },
     },
     removeTeam: {
       atomic: [
