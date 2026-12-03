@@ -4,6 +4,10 @@
 
 **Phases completed:** 8 phases, 61 plans, 73 tasks
 
+**Delivered:** the six deepening candidates of the 2026-12-01 architecture review, each moved into one module behind a small interface (declared listing order, `DomainClaims` as the only email-domain index, the live-organization write gate, the `TestEvents` recorder, the tenancy catalogue, one-call Credentials resolution), plus Phase 14.1 closing the live-gate census in code.
+
+**Closeout:** verified_closeout (all 8 phases verified `passed`, phases 8/10/11 re-verified 2026-12-03; audit `tech_debt`, no blockers; 43/43 requirements; open-artifact audit clear). Git range `28324954..HEAD` on `gsd/phase-14.1`, 199 files changed under packages/spec/scripts/features (+16548/-4569). CI confirmation open (no git remote).
+
 **Key accomplishments:**
 - Recorded gate baseline of 16 SQLite-leg gates plus a green `pnpm test:pg` run on Debian postgres:16, taken on a tree identical to 28324954 before the first gate and after the last.
 - The organization-delete race is red on Debian postgres:16: a member-create and a team-create parked past their liveness check both succeed and leave one child row for an organization that deletion removed (`{ create: "ok", deleted: "ok", childRows: 1, orgRows: 0 }`), so LIVE-01/03 start.
