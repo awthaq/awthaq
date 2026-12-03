@@ -3,13 +3,7 @@
 // same layer graph an application builds — plus helpers that play the two other parties: the IdP (a signed
 // response for a given AuthnRequest) and the browser (the state cookie).
 import { Api } from "@awthaq/api";
-import {
-  Auth,
-  CurrentUser,
-  type Accounts,
-  type Sessions,
-  type Users,
-} from "@awthaq/core";
+import { Auth, CurrentUser, type Accounts, type Sessions, type Users } from "@awthaq/core";
 import { Organization, type OrganizationHooks } from "@awthaq/organization";
 import { RateLimiter } from "@awthaq/ports";
 import { TestAuth } from "@awthaq/test";
@@ -45,9 +39,7 @@ const built = Auth.make([Organization.Organization, Saml.Saml]);
 
 /** A metadata fetcher over a fixed table: what a URL "serves", and (for a failing URL) the class it fails as. */
 export const fakeFetcher = (
-  table: Readonly<
-    Record<string, string | SamlMetadataFetcher.MetadataFetchFailed>
-  >,
+  table: Readonly<Record<string, string | SamlMetadataFetcher.MetadataFetchFailed>>,
 ) => {
   const requested: Array<string> = [];
   const layer = Layer.succeed(
@@ -64,9 +56,7 @@ export const fakeFetcher = (
             }),
           );
         }
-        return typeof answer === "string"
-          ? Effect.succeed(answer)
-          : Effect.fail(answer);
+        return typeof answer === "string" ? Effect.succeed(answer) : Effect.fail(answer);
       },
     }),
   );
@@ -85,9 +75,7 @@ export const SamlLive = <
 >(
   samlConfig: Partial<Omit<Saml.SamlConfigInput, "baseUrl">> = {},
   limiter: Layer.Layer<RateLimiter.RateLimiter> = RateLimiter.layerPermissive,
-  fetcher: Layer.Layer<SamlMetadataFetcher.SamlMetadataFetcher> = fakeFetcher(
-    {},
-  ).layer,
+  fetcher: Layer.Layer<SamlMetadataFetcher.SamlMetadataFetcher> = fakeFetcher({}).layer,
   coreOverride?: Layer.Layer<Wrapped, never, Wrapped>,
   taps: Layer.Layer<
     never,
@@ -204,9 +192,7 @@ export const startLogin = (connectionId: string, callbackURL?: string) =>
     const started = yield* saml.authnRequest(connectionId, { callbackURL });
     const url = new URL(started.location);
     const encoded = url.searchParams.get("SAMLRequest") ?? "";
-    const authnRequest = inflateRawSync(
-      Buffer.from(encoded, "base64"),
-    ).toString("utf8");
+    const authnRequest = inflateRawSync(Buffer.from(encoded, "base64")).toString("utf8");
     const requestId = /ID="([^"]+)"/.exec(authnRequest)?.[1] ?? "";
     const result: Started = {
       requestId,
