@@ -7,7 +7,9 @@
 import type { Keyset } from "@awthaq/ports";
 import assert from "node:assert/strict";
 import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
 import * as Ord from "effect/Order";
+import * as SqlClient from "effect/sql/SqlClient";
 
 /** One named property of a store. `R` is the store (and whatever the case needs besides). */
 export interface Case<R> {
@@ -30,11 +32,13 @@ type NonEmpty<A> = readonly [A, ...Array<A>];
 /**
  * What a `list` verdict's `arrange` leaves behind: the rows' names grouped by equal leading keys, groups in
  * ascending order of those keys (a row's name is the value of the order's last key when that is a string,
- * else any unique string), and an `Effect` that reads the listing and maps each row to its name.
+ * else any unique string), and an `Effect` that reads the listing and maps each row to its name. A paged
+ * listing adds `pages`, which walks every page of `limit` rows and concatenates the names.
  */
 export interface ListArrangement<R> {
   readonly groups: readonly [NonEmpty<string>, ...Array<NonEmpty<string>>];
   readonly listed: Effect.Effect<ReadonlyArray<string>, unknown, R>;
+  readonly pages?: (limit: number) => Effect.Effect<ReadonlyArray<string>, unknown, R>;
 }
 
 /** The audit's verdict on one operation, written where its cases are (ADR-EA-041 decision 9). */
@@ -84,8 +88,27 @@ const describe = (order: Keyset.Order<never>) =>
   order.keys.map((k) => `${k.column} ${k.direction}`).join(", ");
 
 /**
+ * `a < b` as the listing's ORDER BY would see it: the SQL client in context asks the backend (its default
+ * collation, no collation clause), otherwise two strings compare by code unit as every memory adapter's do.
+ */
+const backendBefore = Effect.gen(function* () {
+  const client = yield* Effect.serviceOption(SqlClient.SqlClient);
+  if (Option.isNone(client))
+    return (a: string, b: string): Effect.Effect<boolean, unknown> => Effect.succeed(a < b);
+  const sql = client.value;
+  return (a: string, b: string): Effect.Effect<boolean, unknown> =>
+    sql<{
+      readonly lt: number | string;
+    }>`SELECT CASE WHEN CAST(${a} AS TEXT) < CAST(${b} AS TEXT) THEN 1 ELSE 0 END AS lt`.pipe(
+      Effect.map((rows) => Number(rows[0]?.lt) === 1),
+    );
+});
+
+/**
  * The case every `list` verdict generates: arranges tied rows, derives the order the declaration predicts
- * from the arranged groups (not from any adapter's comparator), and reads the listing twice.
+ * from the arranged groups (not from any adapter's comparator), and reads the listing twice. A collation-defined
+ * last key is checked for self-consistency instead (contiguous tie groups, each pair ordered by the backend), and
+ * `pages` walks every page size against the first read.
  */
 export const orderCase = <R>(
   operation: string,
@@ -100,20 +123,16 @@ export const orderCase = <R>(
           `${operation} [list]: ${why}; expected [${expected.join(", ")}], listed [${listed.join(", ")}]`,
         ),
       );
-    const { groups, listed } = yield* arrange;
+    const { groups, listed, pages } = yield* arrange;
     const names = groups.flat();
     if (names.length < 2 || new Set(names).size !== names.length)
       return yield* refuse("the arrangement needs at least two unique names", names, []);
     const [first, ...rest] = order.keys;
     const last = rest.at(-1) ?? first;
-    if (last.text === "collation")
-      return yield* refuse(
-        "the last key is collation-defined, which only the collation branch checks",
-        names,
-        [],
-      );
     const text = last.text !== undefined;
     const grouping = text ? order.keys.slice(0, -1) : order.keys;
+    if (grouping.some((k) => k.text === "collation"))
+      return yield* refuse("a collation-defined key must be the last key", names, []);
     if (!text && groups.some((group) => group.length !== 1))
       return yield* refuse("every group of a non-text last key holds one name", names, []);
     if (text && grouping.length === 0 && groups.length !== 1)
@@ -125,16 +144,52 @@ export const orderCase = <R>(
     const direction = grouping[0]?.direction;
     if (grouping.some((k) => k.direction !== direction))
       return yield* refuse("the grouping keys do not share one direction", names, []);
-    const ascending = groups.map((group) => [...group].sort(Ord.String));
-    const expected = (direction === "desc" ? ascending.reverse() : ascending).flatMap((group) =>
-      last.direction === "desc" ? group.reverse() : group,
-    );
     const once = yield* listed;
-    if (once.join("\n") !== expected.join("\n"))
-      return yield* refuse("the listing is not in the declared order", expected, once);
+    if (last.text === "collation") {
+      // The backend's collation decides inside a tie group: each group must come back contiguous, in its
+      // place, and every adjacent pair must be ordered by the backend's own `<`.
+      const before = yield* backendBefore;
+      if (once.length !== names.length)
+        return yield* refuse("the listing does not hold exactly the arranged rows", names, once);
+      let offset = 0;
+      for (const group of direction === "desc" ? [...groups].reverse() : groups) {
+        const slice = once.slice(offset, offset + group.length);
+        offset += group.length;
+        if ([...slice].sort(Ord.String).join("\n") !== [...group].sort(Ord.String).join("\n"))
+          return yield* refuse("a tie group is not contiguous in its place", group, slice);
+        for (let at = 1; at < slice.length; at++) {
+          const previous = slice[at - 1] ?? "";
+          const next = slice[at] ?? "";
+          const ordered =
+            last.direction === "desc"
+              ? yield* before(next, previous)
+              : yield* before(previous, next);
+          if (!ordered)
+            return yield* refuse(
+              `the backend does not order "${previous}" before "${next}"`,
+              group,
+              slice,
+            );
+        }
+      }
+    } else {
+      const ascending = groups.map((group) => [...group].sort(Ord.String));
+      const expected = (direction === "desc" ? ascending.reverse() : ascending).flatMap((group) =>
+        last.direction === "desc" ? group.reverse() : group,
+      );
+      if (once.join("\n") !== expected.join("\n"))
+        return yield* refuse("the listing is not in the declared order", expected, once);
+    }
     const twice = yield* listed;
     if (twice.join("\n") !== once.join("\n"))
       return yield* refuse("two reads of the listing differ", once, twice);
+    if (pages !== undefined) {
+      for (let limit = 1; limit <= names.length; limit++) {
+        const walked = yield* pages(limit);
+        if (walked.join("\n") !== once.join("\n"))
+          return yield* refuse(`pages of ${limit} do not add up to the listing`, once, walked);
+      }
+    }
   }),
 });
 

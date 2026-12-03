@@ -91,8 +91,8 @@ describe("the generated list case", () => {
     const byTitle = (title: string) =>
       sink.failed.find((line) => line.startsWith(`${title} ::`)) ?? "";
     assert.include(byTitle(generated[0] ?? ""), "the listing is not in the declared order");
-    assert.include(byTitle(generated[1] ?? ""), "byName [list]:");
-    assert.include(byTitle(generated[2] ?? ""), "page [list]:");
+    assert.include(byTitle(generated[1] ?? ""), "the backend does not order");
+    assert.include(byTitle(generated[2] ?? ""), "pages of 1 do not add up to the listing");
   });
 });
 
