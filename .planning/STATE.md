@@ -5,16 +5,16 @@ milestone_name: Architecture Deepening, batch 4
 current_phase: 13
 current_phase_name: One declared order per Records listing
 status: executing
-stopped_at: Completed 13-10-PLAN.md
-last_updated: "2026-12-03T02:52:54.215Z"
+stopped_at: Completed 13-11-PLAN.md
+last_updated: "2026-12-03T03:02:48.701Z"
 last_activity: 2026-12-03
 last_activity_desc: Phase 13 execution started
-state_head: 9868e0af05bb662d2c905f8e842a8302f7937cb8
+state_head: 38381964b1bf2936304fcf2beae723fad45bae09
 progress:
   total_phases: 7
   completed_phases: 5
   total_plans: 45
-  completed_plans: 43
+  completed_plans: 44
   percent: 71
 ---
 
@@ -30,7 +30,7 @@ See: .planning/PROJECT.md (updated 2026-12-02)
 ## Current Position
 
 Phase: 13 (One declared order per Records listing) — EXECUTING
-Plan: 11 of 12
+Plan: 12 of 12
 Status: Ready to execute
 Last activity: 2026-12-03 — Phase 13 execution started
 
@@ -105,6 +105,7 @@ Progress: [███████░░░] 71%
 | Phase 13 P08 | about 35 min | 3 tasks | 10 files |
 | Phase 13 P09 | 25 min | 3 tasks | 7 files |
 | Phase 13 P10 | 11 min | 3 tasks | 10 files |
+| Phase 13 P11 | 25 min | 2 tasks | 9 files |
 
 ## Accumulated Context
 
@@ -178,6 +179,7 @@ Recent decisions affecting current work:
 - [Phase 13]: 13-09: passkey credential ids are collation-defined (credentialOrder, createdAt asc, id asc); template noteOrder uses canonical uuidV7 ids; six outside-census operations take the unordered list form with census reasons, no consumer order-dependent
 - [Phase 13]: 13-10: the census operation rows keep the Phase 13 base record; moved lines are cited by ## Adopted order sites and the 12 left-over hand-written lines by ## End state
 - [Phase 13]: 13-10: RecordsContract refuses read for any operation that returns rows (VerdictFor); Keyset.chronological removed; the four RecordOrderPins files deleted after pin-map --run and five mutations
+- [Phase 13]: 13-11: BEH-EA-036 rev 1.16 lists every adopted order; the kid follow-up is closed as accepted (self-consistent) with 13-08's observed per-backend order; COLLATE C stays unused
 
 ### Pending Todos
 
@@ -205,8 +207,8 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-12-03T02:52:52.543Z
-Stopped at: Completed 13-10-PLAN.md
+Last session: 2026-12-03T03:02:48.328Z
+Stopped at: Completed 13-11-PLAN.md
 Resume file: None
 
 ## Operator Next Steps
