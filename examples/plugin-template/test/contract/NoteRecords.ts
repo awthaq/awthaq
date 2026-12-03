@@ -73,23 +73,39 @@ export const noteRecords = RecordsContract.suite(Template.NoteRecords, {
       ],
     },
     listByOwner: {
-      read: [
-        {
-          name: "the owner's notes in the ambient tenant, oldest first",
-          run: Effect.gen(function* () {
-            const records = yield* Template.NoteRecords;
-            const first = yield* records.create({ owner: "o", text: "first" });
-            yield* TestClock.adjust("1 millis");
-            const second = yield* records.create({ owner: "o", text: "second" });
-            yield* records.create({ owner: "p", text: "other owner" });
-            const listed = yield* records.listByOwner("o");
-            assert.deepStrictEqual(
-              listed.map((row) => row.id),
-              [first.id, second.id],
-            );
-          }),
-        },
-      ],
+      list: {
+        order: Template.noteOrder,
+        // Two notes at one instant (tied, so by id) and one a millisecond later; another owner's note stays out.
+        arrange: Effect.gen(function* () {
+          const records = yield* Template.NoteRecords;
+          const tiedA = yield* records.create({ owner: "o", text: "tied a" });
+          const tiedB = yield* records.create({ owner: "o", text: "tied b" });
+          yield* records.create({ owner: "p", text: "other owner" });
+          yield* TestClock.adjust("1 millis");
+          const later = yield* records.create({ owner: "o", text: "later" });
+          return {
+            groups: [[tiedA.id, tiedB.id], [later.id]],
+            listed: Effect.map(records.listByOwner("o"), (listed) => listed.map((row) => row.id)),
+          };
+        }),
+        cases: [
+          {
+            name: "the owner's notes in the ambient tenant, oldest first",
+            run: Effect.gen(function* () {
+              const records = yield* Template.NoteRecords;
+              const first = yield* records.create({ owner: "o", text: "first" });
+              yield* TestClock.adjust("1 millis");
+              const second = yield* records.create({ owner: "o", text: "second" });
+              yield* records.create({ owner: "p", text: "other owner" });
+              const listed = yield* records.listByOwner("o");
+              assert.deepStrictEqual(
+                listed.map((row) => row.id),
+                [first.id, second.id],
+              );
+            }),
+          },
+        ],
+      },
     },
   },
   // Plan 05: the table is Partitioned. A note is stamped with the ambient tenant at insert and seen only
