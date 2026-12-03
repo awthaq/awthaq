@@ -21,7 +21,7 @@ export {
   PrincipalResolverLive,
   PrincipalResolverWithUserFactsLive,
 } from "./internal/PrincipalResolver.ts";
-export type { PrincipalResolverShape } from "./internal/PrincipalResolver.ts";
+export type { PrincipalFacts, PrincipalResolverShape } from "./internal/PrincipalResolver.ts";
 
 export {
   contribute,
@@ -47,6 +47,6 @@ export {
 export type { Carrier, Presented, SessionCarrier, Source, Tier } from "./internal/Presented.ts";
 
 export { make, principalFields } from "./internal/Resolution.ts";
-export type { Resolved, Rotation, Scope } from "./internal/Resolution.ts";
+export type { Resolved, ResolvedWithUser, Rotation, Scope } from "./internal/Resolution.ts";
 
 export { collecting, httpScope } from "./internal/Scopes.ts";
