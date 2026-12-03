@@ -60,10 +60,11 @@ import {
   OrganizationConnectionLifecycle,
   OrganizationDeletion,
   OrganizationDirectory,
+  OrganizationLiveGate,
   OrganizationMembers,
 } from "@awthaq/organization";
 import { SessionDelivery } from "@awthaq/server";
-import { TenantScoped } from "@awthaq/sql";
+import { StoreFailure, TenantScoped } from "@awthaq/sql";
 import * as Digest from "effect/crypto/Digest";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as DateTime from "effect/DateTime";
@@ -847,6 +848,7 @@ export class Saml extends AuthPlugin.Service<Saml, SamlShape>()("saml", {
       const records = yield* SamlRecords.SamlRecords;
       const lifecycle = yield* OrganizationConnectionLifecycle.OrganizationConnectionLifecycle;
       const directory = yield* OrganizationDirectory.OrganizationDirectory;
+      const liveGate = yield* OrganizationLiveGate.OrganizationLiveGate;
       // ADR-EA-040: the role mapping goes through the exposed members module, bounded by the connection's ceiling.
       const memberSystem = yield* OrganizationMembers.OrganizationMembers;
       const authority = yield* OrganizationAuthority.OrganizationAuthority;
@@ -1123,20 +1125,28 @@ export class Saml extends AuthPlugin.Service<Saml, SamlShape>()("saml", {
         make: Effect.succeed(
           (payload: typeof SamlContinuationPayload.Type, context: SignIn.ContinuationContext) =>
             Effect.gen(function* () {
-              if (payload.roles !== undefined) {
-                const connection = yield* usableConnection(payload.connectionId);
-                if (Option.isSome(connection)) {
-                  yield* applyRoles(connection.value, payload.roles, context.userId);
-                }
+              const connection = yield* usableConnection(payload.connectionId);
+              if (payload.roles !== undefined && Option.isSome(connection)) {
+                yield* applyRoles(connection.value, payload.roles, context.userId);
               }
-              // BEH-EA-315: remember which identity the IdP knows this session by, so a Single Logout can find it again.
-              yield* records.saveSession({
-                sessionId: context.sessionId,
-                connectionId: payload.connectionId,
-                nameId: payload.nameId,
-                nameIdFormat: payload.nameIdFormat,
-                sessionIndex: payload.sessionIndex,
-              });
+              // D-13: a gone or suspended organization, or a gone connection, skips the record; the sign-in still succeeds, as role mapping does.
+              if (Option.isSome(connection)) {
+                // BEH-EA-315: remember which identity the IdP knows this session by, so a Single Logout can find it again.
+                yield* liveGate
+                  .child(connection.value.organizationId)(
+                    records.saveSession({
+                      sessionId: context.sessionId,
+                      connectionId: payload.connectionId,
+                      nameId: payload.nameId,
+                      nameIdFormat: payload.nameIdFormat,
+                      sessionIndex: payload.sessionIndex,
+                    }),
+                  )
+                  .pipe(
+                    Effect.catchTag("OrganizationLiveGate/Gone", () => Effect.void),
+                    Effect.catchTag("SqlError", StoreFailure.storeUnavailable("Saml.saveSession")),
+                  );
+              }
             }),
         ),
       });

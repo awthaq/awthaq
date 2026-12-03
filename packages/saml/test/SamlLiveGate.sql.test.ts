@@ -314,7 +314,7 @@ describe.skipIf(process.env["AWTHAQ_POSTGRES_URL"] === undefined)(
       { timeout: 30_000 },
     );
 
-    it.live.fails(
+    it.live(
       "R17 F1b: an ACS sign-in parked at its session record insert while the organization is deleted leaves no session record",
       () => {
         const { layer, arrange } = world("saml_LiveGate_r17");
@@ -361,7 +361,7 @@ describe.skipIf(process.env["AWTHAQ_POSTGRES_URL"] === undefined)(
       { timeout: 30_000 },
     );
 
-    it.live.fails(
+    it.live(
       "R18 F1b: an ACS sign-in racing a deletion parked at its organization delete succeeds and records no session",
       () => {
         const { layer, arrange } = world("saml_LiveGate_r18");
@@ -418,7 +418,7 @@ describe.skipIf(process.env["AWTHAQ_POSTGRES_URL"] === undefined)(
 describe.skipIf(process.env["AWTHAQ_POSTGRES_URL"] !== undefined)(
   "SAML session record for a removed organization (SQLite, phase 14.1 F1b)",
   () => {
-    it.effect.fails(
+    it.effect(
       "R19 F1b twin: an organization removed between the ACS check and the continuation leaves no session record and the sign-in succeeds",
       () => {
         const { layer, arrange } = world("saml_LiveGate_r19");
