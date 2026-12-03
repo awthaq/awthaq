@@ -17,6 +17,7 @@ import * as Fiber from "effect/Fiber";
 import * as Option from "effect/Option";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as Organization from "../src/Organization.ts";
+import * as OrganizationActiveContext from "../src/OrganizationActiveContext.ts";
 import * as OrganizationActor from "../src/OrganizationActor.ts";
 import * as OrganizationDirectory from "../src/OrganizationDirectory.ts";
 import * as OrganizationInvitations from "../src/OrganizationInvitations.ts";
@@ -48,6 +49,18 @@ const countRows = (table: string, where: string) =>
 
 /** A plain number drawn per run, so two runs against one database never share it (and never a hashed text key). */
 const LATCH_KEY = randomInt(1, 2 ** 31);
+
+/** The organization live gate's key: `organization_live:org:<id>` (ADR-EA-041 decision 10), hashed as `SqlStore.atomically` does. */
+const gateKey = (organizationId: string) => `organization_live:org:${organizationId}`;
+
+/** The pointers at an organization: sessions whose active organization it is (CWM-003). */
+const pointerRows = (organizationId: string) =>
+  countRows("organization_active_context", `"activeOrganizationId" = '${organizationId}'`);
+
+const session = (sessionId: string): OrganizationActiveContext.SessionRef => ({
+  sessionId,
+  userId: OWNER,
+});
 
 /** The team forest's key: `organization_team:org:<id>` (ADR-EA-041 decision 9), hashed as `SqlStore.atomically` does. */
 const forestKey = (organizationId: string) => `organization_team:org:${organizationId}`;
@@ -296,5 +309,119 @@ describe.skipIf(process.env["AWTHAQ_POSTGRES_URL"] === undefined)(
       },
       { timeout: 30_000 },
     );
+    it.live.fails(
+      "R10 F1c: setOrganization parked at its pointer insert while the organization is deleted leaves no pointer",
+      () => {
+        const { layer, arrange } = world("organization_DeletionRaces_r10");
+        return Effect.gen(function* () {
+          const { directory, org } = yield* arrange;
+          const active = yield* OrganizationActiveContext.OrganizationActiveContext;
+          const latch = yield* Rendezvous.holdAdvisoryLatch(LATCH_KEY);
+          const [set, deleted] = yield* Rendezvous.withLatchTrigger({
+            name: "deletion_races_r10",
+            table: "organization_active_context",
+            event: "INSERT",
+            key: LATCH_KEY,
+          })(
+            Effect.gen(function* () {
+              const setting = yield* Effect.forkChild(
+                Effect.exit(active.setOrganization(session("r10-session"), Option.some(org.id))),
+              );
+              // The set is past its membership check and parked at the pointer insert.
+              yield* Rendezvous.waitForAdvisoryWaiter(LATCH_KEY);
+              const deleting = yield* Effect.forkChild(
+                Effect.exit(directory.delete(actor, { organizationId: org.id })),
+              );
+              // Before the fix the deletion runs to its end; after it, it waits on the gate the set holds shared.
+              yield* Effect.raceFirst(
+                Rendezvous.waitForAdvisoryWaiter(gateKey(org.id), { mode: "exclusive" }),
+                Effect.asVoid(Fiber.await(deleting)),
+              );
+              yield* latch.release;
+              return [yield* Fiber.join(setting), yield* Fiber.join(deleting)] as const;
+            }).pipe(Effect.ensuring(latch.release)),
+          );
+          assert.deepStrictEqual(
+            {
+              set: outcome(set),
+              deleted: outcome(deleted),
+              pointerRows: yield* pointerRows(org.id),
+              orgRows: yield* countRows("organization_org", `id = '${org.id}'`),
+            },
+            { set: "ok", deleted: "ok", pointerRows: 0, orgRows: 0 },
+          );
+        }).pipe(Effect.provide(layer));
+      },
+      { timeout: 30_000 },
+    );
+
+    it.live.fails(
+      "R11 F1c: setOrganization racing a deletion parked at its organization delete answers MembershipNotFound, no pointer",
+      () => {
+        const { layer, arrange } = world("organization_DeletionRaces_r11");
+        return Effect.gen(function* () {
+          const { directory, org } = yield* arrange;
+          const active = yield* OrganizationActiveContext.OrganizationActiveContext;
+          const latch = yield* Rendezvous.holdAdvisoryLatch(LATCH_KEY);
+          const [deleted, set] = yield* Rendezvous.withLatchTrigger({
+            name: "deletion_races_r11",
+            table: "organization_org",
+            event: "DELETE",
+            key: LATCH_KEY,
+          })(
+            Effect.gen(function* () {
+              const deleting = yield* Effect.forkChild(
+                Effect.exit(directory.delete(actor, { organizationId: org.id })),
+              );
+              yield* Rendezvous.waitForAdvisoryWaiter(LATCH_KEY);
+              const setting = yield* Effect.forkChild(
+                Effect.exit(active.setOrganization(session("r11-session"), Option.some(org.id))),
+              );
+              // Before the fix the set runs to its end; after it, it waits on the gate the deletion holds exclusive.
+              yield* Effect.raceFirst(
+                Rendezvous.waitForAdvisoryWaiter(gateKey(org.id), { mode: "shared" }),
+                Effect.asVoid(Fiber.await(setting)),
+              );
+              yield* latch.release;
+              return [yield* Fiber.join(deleting), yield* Fiber.join(setting)] as const;
+            }).pipe(Effect.ensuring(latch.release)),
+          );
+          assert.deepStrictEqual(
+            {
+              deleted: outcome(deleted),
+              set: outcome(set),
+              pointerRows: yield* pointerRows(org.id),
+              orgRows: yield* countRows("organization_org", `id = '${org.id}'`),
+            },
+            { deleted: "ok", set: "MembershipNotFound", pointerRows: 0, orgRows: 0 },
+          );
+        }).pipe(Effect.provide(layer));
+      },
+      { timeout: 30_000 },
+    );
   },
 );
+
+// SQLite and Postgres: no interleaving to force, the organization row is simply gone under a live membership.
+describe("organization deletion and the active-organization pointer (SQLite and Postgres, phase 14.1)", () => {
+  it.effect.fails(
+    "R12 F1c twin: setOrganization naming an organization whose row is gone answers MembershipNotFound, no pointer",
+    () => {
+      const { layer, arrange } = world("organization_DeletionRaces_r12");
+      return Effect.gen(function* () {
+        const { org } = yield* arrange;
+        const active = yield* OrganizationActiveContext.OrganizationActiveContext;
+        const sql = yield* SqlClient.SqlClient;
+        // Only the organization row: the membership stays, so the early membership check passes and the suspension check reads none.
+        yield* sql.unsafe(`DELETE FROM organization_org WHERE id = '${org.id}'`).pipe(Effect.orDie);
+        const set = yield* Effect.exit(
+          active.setOrganization(session("r12-session"), Option.some(org.id)),
+        );
+        assert.deepStrictEqual(
+          { set: outcome(set), pointerRows: yield* pointerRows(org.id) },
+          { set: "MembershipNotFound", pointerRows: 0 },
+        );
+      }).pipe(Effect.provide(layer));
+    },
+  );
+});
