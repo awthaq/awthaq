@@ -241,8 +241,7 @@ export class BrokenListings extends AuthPlugin.Service<BrokenListings, {}>()("li
 }
 
 /** `019a8f00-0000-7000-8000-00000000000N`: canonical ids, so the code-unit order is the numeric one. */
-const entryId = (n: number): string =>
-  `019a8f00-0000-7000-8000-${String(n).padStart(12, "0")}`;
+const entryId = (n: number): string => `019a8f00-0000-7000-8000-${String(n).padStart(12, "0")}`;
 
 const entry = (n: number, createdAt: number, owner = "o", name = `entry-${n}`): EntryRecord => ({
   id: entryId(n),
