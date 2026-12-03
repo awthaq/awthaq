@@ -3,6 +3,7 @@
 // the patched columns in one statement, so two concurrent patches of different fields both stay (plan 24 C4).
 import { RecordsContract, type TestAuth } from "@awthaq/test";
 import { assert } from "@effect/vitest";
+import * as Clock from "effect/Clock";
 import * as DateTime from "effect/DateTime";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
@@ -295,10 +296,14 @@ export const organizationRecords = RecordsContract.suite(OrganizationRecords.Org
         order: OrganizationRecords.pageOrder,
         arrange: Effect.gen(function* () {
           const records = yield* OrganizationRecords.OrganizationRecords;
-          const tiedFirst = yield* records.create({ name: "a", slug: "a" });
-          const tiedSecond = yield* records.create({ name: "b", slug: "b" });
+          // The later row goes in first and the tied rows after it, with the clock set back: the minted ids still rise with
+          // insertion, so the tied ids sit above the later row's and the insertion order is not the declared one.
+          const start = yield* Clock.currentTimeMillis;
           yield* TestClock.adjust(Duration.millis(1));
           const later = yield* records.create({ name: "c", slug: "c" });
+          yield* TestClock.setTime(start);
+          const tiedFirst = yield* records.create({ name: "a", slug: "a" });
+          const tiedSecond = yield* records.create({ name: "b", slug: "b" });
           return {
             groups: [[tiedFirst.id, tiedSecond.id], [later.id]],
             listed: Effect.map(
@@ -503,10 +508,14 @@ export const organizationRecords = RecordsContract.suite(OrganizationRecords.Org
         // The ids are asked for out of order, one twice and one unknown: the answer is chronological, each once.
         arrange: Effect.gen(function* () {
           const records = yield* OrganizationRecords.OrganizationRecords;
-          const tiedFirst = yield* records.create({ name: "a", slug: "a" });
-          const tiedSecond = yield* records.create({ name: "b", slug: "b" });
+          // The later row goes in first and the tied rows after it, with the clock set back: the minted ids still rise with
+          // insertion, so the tied ids sit above the later row's and the insertion order is not the declared one.
+          const start = yield* Clock.currentTimeMillis;
           yield* TestClock.adjust(Duration.millis(1));
           const later = yield* records.create({ name: "c", slug: "c" });
+          yield* TestClock.setTime(start);
+          const tiedFirst = yield* records.create({ name: "a", slug: "a" });
+          const tiedSecond = yield* records.create({ name: "b", slug: "b" });
           return {
             groups: [[tiedFirst.id, tiedSecond.id], [later.id]],
             listed: Effect.map(

@@ -5,6 +5,7 @@
 import { Users } from "@awthaq/core";
 import { RecordsContract, type TestAuth } from "@awthaq/test";
 import { assert } from "@effect/vitest";
+import * as Clock from "effect/Clock";
 import * as DateTime from "effect/DateTime";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
@@ -70,10 +71,15 @@ const arrangeInvitations = (
         expiresAt,
         tokenHash: nextHash(),
       });
-    const tiedFirst = yield* create(1, true);
-    const tiedSecond = yield* create(2, true);
+    // The later row goes in first and the tied pair after it, with the clock set back: the minted ids still rise
+    // with insertion, so the tied pair's ids sit above the later row's, and neither the insertion order nor an
+    // order by id alone is the declared one.
+    const start = yield* Clock.currentTimeMillis;
     yield* TestClock.adjust(Duration.millis(1));
     const later = yield* create(3, true);
+    yield* TestClock.setTime(start);
+    const tiedFirst = yield* create(1, true);
+    const tiedSecond = yield* create(2, true);
     yield* create(4, false);
     return {
       groups: [[tiedFirst.id, tiedSecond.id], [later.id]] as const,

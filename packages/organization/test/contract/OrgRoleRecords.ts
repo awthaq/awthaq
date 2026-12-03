@@ -3,6 +3,7 @@
 // insert.
 import { RecordsContract, type TestAuth } from "@awthaq/test";
 import { assert } from "@effect/vitest";
+import * as Clock from "effect/Clock";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
@@ -209,6 +210,12 @@ export const orgRoleRecords = RecordsContract.suite(OrgRoleRecords.OrgRoleRecord
         order: OrgRoleRecords.orgRoleOrder,
         arrange: Effect.gen(function* () {
           const records = yield* OrgRoleRecords.OrgRoleRecords;
+          // The later row goes in first and the tied rows after it, with the clock set back: the minted ids still rise with
+          // insertion, so the tied ids sit above the later row's and the insertion order is not the declared one.
+          const start = yield* Clock.currentTimeMillis;
+          yield* TestClock.adjust(Duration.millis(1));
+          const later = yield* records.create({ organizationId: orgId, role: "c", permission: {} });
+          yield* TestClock.setTime(start);
           const tiedFirst = yield* records.create({
             organizationId: orgId,
             role: "a",
@@ -219,8 +226,6 @@ export const orgRoleRecords = RecordsContract.suite(OrgRoleRecords.OrgRoleRecord
             role: "b",
             permission: {},
           });
-          yield* TestClock.adjust(Duration.millis(1));
-          const later = yield* records.create({ organizationId: orgId, role: "c", permission: {} });
           yield* records.create({ organizationId: "org-2", role: "d", permission: {} });
           return {
             groups: [[tiedFirst.id, tiedSecond.id], [later.id]],

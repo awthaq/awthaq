@@ -6,6 +6,7 @@
 import { Users } from "@awthaq/core";
 import { RecordsContract, type TestAuth, TestSql } from "@awthaq/test";
 import { assert } from "@effect/vitest";
+import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Option from "effect/Option";
@@ -448,10 +449,14 @@ export const teamRecords = RecordsContract.suite(TeamRecords.TeamRecords, {
         order: TeamRecords.teamOrder,
         arrange: Effect.gen(function* () {
           const records = yield* TeamRecords.TeamRecords;
-          const tiedFirst = yield* team("tied-a");
-          const tiedSecond = yield* team("tied-b");
+          // The later row goes in first and the tied rows after it, with the clock set back: the minted ids still rise with
+          // insertion, so the tied ids sit above the later row's and the insertion order is not the declared one.
+          const start = yield* Clock.currentTimeMillis;
           yield* TestClock.adjust("1 millis");
           const later = yield* team("later");
+          yield* TestClock.setTime(start);
+          const tiedFirst = yield* team("tied-a");
+          const tiedSecond = yield* team("tied-b");
           yield* records.createTeam({ organizationId: "another-organization", name: "other" });
           return {
             groups: [[tiedFirst.id, tiedSecond.id], [later.id]],
@@ -1058,6 +1063,12 @@ export const teamRecords = RecordsContract.suite(TeamRecords.TeamRecords, {
           const records = yield* TeamRecords.TeamRecords;
           const t = yield* team("T");
           const other = yield* team("Other");
+          // The later row goes in first and the tied rows after it, with the clock set back: the minted ids still rise with
+          // insertion, so the tied ids sit above the later row's and the insertion order is not the declared one.
+          const start = yield* Clock.currentTimeMillis;
+          yield* TestClock.adjust("1 millis");
+          const later = yield* records.addTeamMember({ teamId: t.id, userId: Users.UserId("u3") });
+          yield* TestClock.setTime(start);
           const tiedFirst = yield* records.addTeamMember({
             teamId: t.id,
             userId: Users.UserId("u1"),
@@ -1066,8 +1077,6 @@ export const teamRecords = RecordsContract.suite(TeamRecords.TeamRecords, {
             teamId: t.id,
             userId: Users.UserId("u2"),
           });
-          yield* TestClock.adjust("1 millis");
-          const later = yield* records.addTeamMember({ teamId: t.id, userId: Users.UserId("u3") });
           yield* records.addTeamMember({ teamId: other.id, userId: Users.UserId("u4") });
           return {
             groups: [[tiedFirst.id, tiedSecond.id], [later.id]],
@@ -1095,10 +1104,14 @@ export const teamRecords = RecordsContract.suite(TeamRecords.TeamRecords, {
         arrange: Effect.gen(function* () {
           const records = yield* TeamRecords.TeamRecords;
           const user = Users.UserId("user-1");
-          const tiedFirst = yield* team("tied-a");
-          const tiedSecond = yield* team("tied-b");
+          // The later row goes in first and the tied rows after it, with the clock set back: the minted ids still rise with
+          // insertion, so the tied ids sit above the later row's and the insertion order is not the declared one.
+          const start = yield* Clock.currentTimeMillis;
           yield* TestClock.adjust("1 millis");
           const later = yield* team("later");
+          yield* TestClock.setTime(start);
+          const tiedFirst = yield* team("tied-a");
+          const tiedSecond = yield* team("tied-b");
           const notJoined = yield* team("not-joined");
           const elsewhere = yield* records.createTeam({
             organizationId: "other-org",

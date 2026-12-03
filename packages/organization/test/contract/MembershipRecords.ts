@@ -5,6 +5,7 @@
 import { Users } from "@awthaq/core";
 import { RecordsContract, type TestAuth } from "@awthaq/test";
 import { assert } from "@effect/vitest";
+import * as Clock from "effect/Clock";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
@@ -286,13 +287,17 @@ export const membershipRecords = RecordsContract.suite(MembershipRecords.Members
           const records = yield* MembershipRecords.MembershipRecords;
           const tie = (id: string) =>
             records.create({ userId: Users.UserId(id), organizationId: orgId, role: ["member"] });
-          const [t1, t2, t3] = yield* Effect.all([tie("t1"), tie("t2"), tie("t3")]);
+          // The later row goes in first and the tied rows after it, with the clock set back: the minted ids still rise with
+          // insertion, so the tied ids sit above the later row's and the insertion order is not the declared one.
+          const start = yield* Clock.currentTimeMillis;
           yield* TestClock.adjust(Duration.millis(1));
           const later = yield* records.create({
             userId: Users.UserId("t4"),
             organizationId: orgId,
             role: ["member"],
           });
+          yield* TestClock.setTime(start);
+          const [t1, t2, t3] = yield* Effect.all([tie("t1"), tie("t2"), tie("t3")]);
           yield* records.create({
             userId: Users.UserId("t5"),
             organizationId: "org-other",
@@ -391,6 +396,16 @@ export const membershipRecords = RecordsContract.suite(MembershipRecords.Members
         order: MembershipRecords.membershipOrder,
         arrange: Effect.gen(function* () {
           const records = yield* MembershipRecords.MembershipRecords;
+          // The later row goes in first and the tied rows after it, with the clock set back: the minted ids still rise with
+          // insertion, so the tied ids sit above the later row's and the insertion order is not the declared one.
+          const start = yield* Clock.currentTimeMillis;
+          yield* TestClock.adjust(Duration.millis(1));
+          const later = yield* records.create({
+            userId: userA,
+            organizationId: "org-3",
+            role: ["member"],
+          });
+          yield* TestClock.setTime(start);
           const tiedFirst = yield* records.create({
             userId: userA,
             organizationId: "org-1",
@@ -399,12 +414,6 @@ export const membershipRecords = RecordsContract.suite(MembershipRecords.Members
           const tiedSecond = yield* records.create({
             userId: userA,
             organizationId: "org-2",
-            role: ["member"],
-          });
-          yield* TestClock.adjust(Duration.millis(1));
-          const later = yield* records.create({
-            userId: userA,
-            organizationId: "org-3",
             role: ["member"],
           });
           yield* records.create({ userId: userB, organizationId: "org-1", role: ["member"] });
