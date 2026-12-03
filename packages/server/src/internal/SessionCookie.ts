@@ -9,7 +9,7 @@
 // CSS-002: a response that ends the caller's own session must also expire the session cookie, with the
 // configured name/`Domain`/attributes so a mode other than the default still expires the cookie it wrote.
 // Pre-response handlers run in registration order and a later one wins, so an expiry registered by a handler
-// overrides the rotation registered at verify time for a session that just ended.
+// overrides the rotation registered when a session that just ended settled.
 
 import { SessionCookie } from "@awthaq/core";
 import type * as DateTime from "effect/DateTime";

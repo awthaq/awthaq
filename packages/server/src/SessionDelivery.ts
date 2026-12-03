@@ -118,8 +118,8 @@ export const land = (
 
 /**
  * `Ends` (CSS-002): the caller's own session ended. Expires the cookie (a browser), says so in
- * `x-awthaq-session-ended` (a bearer client clears its store), and drops a `set-auth-token` the verify-time
- * rotation registered for the session that just ended (registered later, so it wins).
+ * `x-awthaq-session-ended` (a bearer client clears its store), and drops a `set-auth-token` the rotation
+ * registered when the session that just ended settled (registered later, so it wins).
  */
 export const end = Effect.gen(function* () {
   const grant = yield* SessionLifecycle.EndGrant;
